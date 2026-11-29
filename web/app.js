@@ -2572,13 +2572,15 @@
     for (let i = 0; i < p.s.length; i++) if (p.s[i] === stop && p.d[i] / D * L >= s - near) return p.d[i] / D * L;
     return null;
   }
+  const stopTellsWay = (paths, stop) => !!stop && paths.some((p) => p.s && p.s.includes(stop)) && paths.some((p) => !p.s || !p.s.includes(stop));
   function placeOnPath(r, lonlat, bearing, prev, now, hint = null) {
     const paths = routePaths(r);
     if (!paths || !paths.length) return null;
     const m = toM(lonlat[0], lonlat[1]);
     const lastM = prev && prev.fixM, curS = prev && prev.pat ? pathS(prev, now) : null;
-    // the stop the vehicle is at or heading to counts only if one of the route's paths serves it
-    const byStop = hint && paths.some((p) => p.s && p.s.includes(hint.stop)) ? hint : null;
+    // the stop the vehicle is at or heading to counts only if it tells the way: some of the route's
+    // paths serve it and some don't (a stop both directions serve says nothing)
+    const byStop = hint && stopTellsWay(paths, hint.stop) ? hint : null;
     let best = null;
     for (const p of paths) {
       for (const h of pathHits(p, m)) {
@@ -2661,26 +2663,50 @@
       }
       await new Promise((ok) => setTimeout(ok, isOba ? 350 : 100));
     }
-    // on time or late: one agency's vehicle status per round (King County Metro every other round)
+    // On time or late: one agency's vehicle status per round (King County Metro every other round).
+    // The status is also the only thing that says which way a vehicle goes before it has moved:
+    // no OneBusAway feed sends a heading or a stop (Nov 29: none of 550 vehicles in seven feeds did).
+    // A train held at a station, or any vehicle in the first rounds after the page opened, showed a
+    // bare circle until its agency's turn came, one round in thirteen for Sound Transit (4 min).
+    // So each round also asks (up to four more) agencies that have vehicles whose way isn't known yet
+    // and that weren't asked in the last minute, most such vehicles first.
     if (LIVE.key && LIVE.status && Date.now() >= live.pauseUntil) {
       const order = LIVE.agencies.filter((a) => !(LIVE.rest || []).includes(a)).flatMap((a) => (a === "1" ? ["1"] : ["1", a]));
-      const a = order[live.statusTurn++ % order.length];
-      try {
-        const r = await fetch(`${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=false`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-        if (r.status === 429) live.pauseUntil = Date.now() + 60000;
-        else if (r.ok) {
-          const d = await r.json();
-          if (d?.code === 429) live.pauseUntil = Date.now() + 60000;
-          for (const x of (d.data && d.data.list) || []) {
-            const ts = x.tripStatus;
-            if (!ts) continue;
-            const o = ts.orientation; // degrees counterclockwise from east, along the trip's own path
-            live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
-              occ: occCode(ts.occupancyStatus), occN: ts.occupancyCount, occCap: ts.occupancyCapacity,
-              ori: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 : null, next: ts.nextStop || ts.closestStop || "", trip: plainId(ts.activeTripId || x.tripId || "") });
-          }
+      const asked = (live.statusAt = live.statusAt || {});
+      const turnAg = order[live.statusTurn++ % order.length];
+      const unsure = new Map();
+      for (const x of res) {
+        const ag = x.status === "fulfilled" && x.value[0];
+        if (!ag || ag === turnAg || !order.includes(ag) || Date.now() - (asked[ag] || 0) < 60000) continue;
+        for (const v of x.value[1]) {
+          if (!v.route || (v.bearing != null && v.bearing > 0) || v.stop || !RTMAP.get(`${ag}_${v.route}`)) continue;
+          const known = live.vehicles.get(`${ag}_${v.id || v.trip}`);
+          if (known && (known.sure || (!known.pat && known.b != null && known.b >= 0))) continue;
+          unsure.set(ag, (unsure.get(ag) || 0) + 1);
         }
-      } catch (e) { /* status is a bonus; positions still work */ }
+      }
+      const statusAgs = [turnAg, ...[...unsure].sort((p, q) => q[1] - p[1]).slice(0, 4).map((x) => x[0])];
+      for (const a of statusAgs) {
+        if (Date.now() < live.pauseUntil) break;
+        try {
+          const r = await fetch(`${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=false`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+          if (r.status === 429) live.pauseUntil = Date.now() + 60000;
+          else if (r.ok) {
+            const d = await r.json();
+            if (d?.code === 429) live.pauseUntil = Date.now() + 60000;
+            else asked[a] = Date.now(); // a failed answer is asked again next round
+            for (const x of (d.data && d.data.list) || []) {
+              const ts = x.tripStatus;
+              if (!ts) continue;
+              const o = ts.orientation; // degrees counterclockwise from east, along the trip's own path
+              live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
+                occ: occCode(ts.occupancyStatus), occN: ts.occupancyCount, occCap: ts.occupancyCapacity,
+                ori: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 : null, next: ts.nextStop || ts.closestStop || "", trip: plainId(ts.activeTripId || x.tripId || "") });
+            }
+          }
+        } catch (e) { /* status is a bonus; positions still work */ }
+        if (a !== statusAgs[statusAgs.length - 1]) await new Promise((ok) => setTimeout(ok, 350));
+      }
     }
     const now = performance.now(), wall = Date.now() / 1000;
     let ok = 0;
@@ -2710,16 +2736,18 @@
           const st = live.status.get(a + "_" + plainId(v.id));
           const stFresh = st && Date.now() - st.got < 120000 && (!st.trip || !v.trip || st.trip === plainId(v.trip)) ? st : null;
           let brg = v.bearing != null && isFinite(v.bearing) && v.bearing > 0 ? v.bearing : null;
-          if (brg == null && stFresh && stFresh.ori != null) brg = stFresh.ori;
           const hint = v.stop ? { stop: ownStopId(v.stop, a), near: 80 } : stFresh && stFresh.next ? { stop: ownStopId(stFresh.next, a), near: 600 } : null;
+          if (brg == null && stFresh && stFresh.ori != null) brg = stFresh.ori;
           const samePrev = prev && prev.r && prev.r.id === r.id ? prev : null;
           const placed = a !== "95" && CAT[dkey(r)]?.group !== "water" ? placeOnPath(r, to, brg, samePrev, now, hint && hint.stop ? hint : null) : null;
           const extra = { ts: v.ts, label: v.label || (prev && prev.label), vid: v.id, name, head: v.head || (prev && prev.head),
             occ: occCode(v.occ) != null ? occCode(v.occ) : prev && prev.occ, occPct: v.occPct != null ? v.occPct : prev && prev.occPct };
           if (placed) {
             const fixM = toM(to[0], to[1]);
-            if (samePrev && samePrev.fixM && Math.hypot(fixM[0] - samePrev.fixM[0], fixM[1] - samePrev.fixM[1]) < 1) {
-              // the same fix again (no new GPS reading yet): carry on as before
+            if (samePrev && samePrev.fixM && Math.hypot(fixM[0] - samePrev.fixM[0], fixM[1] - samePrev.fixM[1]) < 1
+              && (samePrev.sure || !placed.sure)) {
+              // the same fix again (no new GPS reading yet): carry on as before, unless this answer is
+              // the first to say which way it goes (a train held at a station, its status just in)
               Object.assign(prev, extra);
               continue;
             }
@@ -2798,6 +2826,8 @@
               b = (moveB != null && Math.abs(((v.bearing - moveB + 540) % 360) - 180) > 100) ? moveB : v.bearing;
             } else if (moveB != null) {
               b = moveB;
+            } else if ((b == null || b < 0) && brg != null) {
+              b = brg; // off its paths (to or from the garage) and not yet moved: OneBusAway's heading
             }
             const b0 = snap ? b : (prev.curB != null ? prev.curB : (prev.b != null && prev.b >= 0 ? prev.b : b));
             const occ = occCode(v.occ);
@@ -2805,7 +2835,7 @@
             Object.assign(prev, { from, to: targetTo, t0: now, dur, r, b0, b, ts: v.ts, label: v.label || prev.label, vid: v.id, name, head: v.head || prev.head,
               occ: occ != null ? occ : prev.occ, occPct: v.occPct != null ? v.occPct : prev.occPct, snap: false });
           } else {
-            const bInit = v.bearing != null && v.bearing >= 0 ? v.bearing : -1;
+            const bInit = brg != null ? brg : -1;
             live.vehicles.set(id, { id, agency: a, born: now, from: to, to, t0: now, dur: POLL_MS, r, b0: bInit, b: bInit, ts: v.ts, label: v.label, vid: v.id, name, head: v.head,
               occ: occCode(v.occ), occPct: v.occPct, snap: false });
           }
