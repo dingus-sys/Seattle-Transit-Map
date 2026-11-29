@@ -51,10 +51,13 @@
     rapidride: { group: "rapid", w: 2.7,  tier: 0, prio: 4,  inner: "dots" },
     swift:     { group: "rapid", w: 2.5,  tier: 0, prio: 5,  inner: "dots" },
     frequent:  { group: "bus",   w: 2.35, tier: 1, prio: 6,  inner: "glass" },
-    local:     { group: "bus",   w: 1.9,  tier: 2, prio: 7,  inner: "glass" },
-    peak:      { group: "bus",   w: 1.85, tier: 2, prio: 8,  dash: true },
-    shuttle:   { group: "bus",   w: 1.7,  tier: 2, prio: 9,  inner: "glass" },
-    dart:      { group: "bus",   w: 1.7,  tier: 2, prio: 10, dash: true },
+    // grow: the widest a shared street's band of this type gets (single-route widths; default 2.6).
+    // All-day and rush-hour bands grow less than frequent ones, so on a street like 3rd Avenue the
+    // frequent network is the boldest thing there and the rest reads as the layer under it.
+    local:     { group: "bus",   w: 1.9,  tier: 2, prio: 7,  inner: "glass", grow: 1.8 },
+    peak:      { group: "bus",   w: 1.85, tier: 2, prio: 8,  dash: true, grow: 1.55 },
+    shuttle:   { group: "bus",   w: 1.7,  tier: 2, prio: 9,  inner: "glass", grow: 1.8 },
+    dart:      { group: "bus",   w: 1.7,  tier: 2, prio: 10, dash: true, grow: 1.55 },
     watertaxi: { group: "water", w: 1.9,  tier: 0, prio: 11, dash: true },
     ferry:     { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true },
   };
@@ -483,7 +486,12 @@
   // network, RapidRide and trains read first in busy places like downtown. Focused routes use
   // their full service color below; a commuter route must never remain washed out on hover/tap.
   const LINE_OP = 1;
-  const SOFT = {}; // every service type at its full color (was local: 0.95, a slight wash toward the land)
+  // Service-level hierarchy, as on the printed Seattle Transit Map: frequent buses, RapidRide and
+  // trains in their full deep colors; all-day buses a lighter (still solid, fully opaque) blue, and
+  // rush-hour buses their dashes and a narrower band, so in a crowded downtown you can tell at a
+  // glance which lines run all the time. Only the network at rest: a hovered or selected route,
+  // its tags and the key's swatches keep the full service color (focusColors / LINE).
+  const SOFT = { local: 0.7, shuttle: 0.7 }; // (rush-hour stays full: dashed and washed out, it got lost)
   const mixHex = (a, b, t) => { // a toward b by (1 - t)
     const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16)), pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
     return "#" + pa.map((v, i) => Math.round(v * t + pb[i] * (1 - t)).toString(16).padStart(2, "0")).join("");
@@ -615,6 +623,13 @@
   ]);
   // one color per kind of bike line, for the lines that light up (hover and selection)
   const BIKE_COLOR = (th) => ["match", ["get", "k"], ...BIKE_KINDS.flatMap((d) => [d.k, d.c[th === "dark" ? 1 : 0]]), bikeCol("trail", th)];
+  // Zoomed out, the bike network is the quieter layer under the transit lines: each kind keeps its
+  // own hue but is washed toward the land (solid, never see-through), coming up to its full color
+  // by zoom 15.5, where streets are wide enough for both. A hovered or chosen bike route is always
+  // full color (bike-hl). (A zoom ramp on the color, not the opacity: the fades multiply opacity.)
+  const BIKE_SOFT = [[12.5, 0.5], [14, 0.62], [15.5, 1]];
+  const bikeNetColor = (c, th) => ["interpolate", ["linear"], ["zoom"],
+    ...BIKE_SOFT.flatMap(([z, t]) => [z, t === 1 ? c : mixHex(c, BASE[th].land, t)])];
   function areaLayers(P, th = theme) {
     const acc = th === "dark" ? "#bf9cf5" : "#7b5cc4";
     // (bike lanes are rose, not blue: the bus network already owns every shade of blue, so a blue
@@ -649,7 +664,7 @@
       ...BIKE_KINDS.slice().reverse().map((d) => ({ id: bikeLayerOf(d.k), type: "line", source: "trails", ...(d.min ? { minzoom: d.min } : {}),
         filter: ["==", ["get", "k"], d.k],
         layout: d.dash ? { "line-join": "round" } : { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": d.c[th === "dark" ? 1 : 0], "line-width": px("wm"), "line-opacity": 1, ...(d.dash ? { "line-dasharray": d.dash } : {}) } })),
+        paint: { "line-color": bikeNetColor(d.c[th === "dark" ? 1 : 0], th), "line-width": px("wm"), "line-opacity": 1, ...(d.dash ? { "line-dasharray": d.dash } : {}) } })),
       // 3. A hovered or chosen bike route, whole: a soft glow, a white casing and a solid line in its
       //    color, wider than the rest (dashes made a lit greenway as hard to follow as an unlit one)
       { id: "bike-hl-glow", type: "line", source: "trails", filter: ["in", ["get", "b"], ["literal", []]],
@@ -711,9 +726,18 @@
     // How soon each kind of place shows as you zoom in: landmarks first, then parks and colleges, then
     // schools, libraries and civic buildings. (A POI's own "rank" is only its order within a tile, so
     // it can't say which are important; every tier is its own layer so a zoom needs no expression.)
-    const TIERS = [[13, ["zoo", "museum", "stadium", "hospital", "ferry"]], [14, ["park"]], [15, ["school", "library", "civic", "sight"]]];
+    // The tiles file every public artwork, art studio and gallery under class "art_gallery", every
+    // clinic under "hospital" and every gym or dojo under "sports_centre", so the landmark tier was
+    // putting dozens of sculptures and doctors' offices ("Untitled (Kiosk)", "Pillar Arc") between
+    // downtown's lines at zoom 13. Those minor places wait for zoom 16, where there's room.
+    const TIERS = [[13, ["zoo", "museum", "stadium", "hospital", "ferry"]], [14, ["park"]], [15, ["school", "library", "civic", "sight"]],
+      [16, null]];
+    const MINOR = ["artwork", "art", "arts_centre", "gallery", "studio", "clinic", "doctors", "dentist", "sports_centre", "fitness_centre", "dojo"];
+    const minor = ["in", ["get", "subclass"], ["literal", MINOR]];
+    const majorKinds = TIERS.flatMap((t) => t[1] || []);
     const layer = (z, kinds, i) => ({ id: "poi" + z, type: "symbol", source: "base", "source-layer": "poi", minzoom: z,
-      filter: ["all", ["has", "name"], ["in", kind, ["literal", kinds]]],
+      filter: kinds ? ["all", ["has", "name"], ["in", kind, ["literal", kinds]], ["!", minor]]
+        : ["all", ["has", "name"], ["in", kind, ["literal", majorKinds]], minor],
       layout: { "icon-image": ["concat", "poi:", kind, ":", dark ? "d" : "l"], "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
         "text-field": ["get", "name"], "text-font": F_REG, "text-size": ["interpolate", ["linear"], ["zoom"], 13, 10.5, 17, 12],
         "text-anchor": "left", "text-offset": [0.95, 0], "text-max-width": 8, "text-padding": 4, "icon-padding": 3, "text-optional": true },
@@ -1097,7 +1121,7 @@
     ];
   }
 
-  const BASE_POI_LAYER_IDS = ["poi13", "poi14", "poi15"];
+  const BASE_POI_LAYER_IDS = ["poi13", "poi14", "poi15", "poi16"];
 
   function nearbyPoiRoutes(coords, radius = 450) {
     let destRoutes = [];
