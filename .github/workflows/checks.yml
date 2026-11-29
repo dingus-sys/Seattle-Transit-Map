@@ -64,3 +64,4 @@ jobs:
           node tools/test_hover_reach.js   # a hover card waits for the pointer and opens its page when clicked
           node tools/test_bikes.js   # bike lines flush beside the bands; hover and tap light the whole route
           node tools/test_live_tracking.js
+          node tools/test_live_direction.js   # every live vehicle, trains included, points its way from the first poll

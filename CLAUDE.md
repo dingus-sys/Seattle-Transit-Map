@@ -88,6 +88,8 @@ python3 tools/check_bikes.py                  # 10 checks: bikes.json matches ne
                                               #   meet where SDOT's meet (>= 96% of corners), county trails not cut out
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
                                               #   a bus waiting at a stop with no heading still points the way it goes
+node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
+                                              #   poll (status asked for every agency with unknown ways); same fix, late status
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 18 planner tests: every leg timetabled, 2-min buffers, walk caps
@@ -311,7 +313,12 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   `nextStop`, which only paths of its direction reach ahead of it, and OneBusAway's `orientation`
   along the trip, from the status call when it is the same trip and under 2 min old), the marker
   glides along the path between fixes (never a straight line that cuts corners), faces along the
-  path, and shows no pointer until the direction is known. Small backward GPS drift holds still; a
+  path, and shows no pointer until the direction is known. No OneBusAway feed sends a heading or a stop
+  (Nov 29: 0 of ~550 vehicles), so before a vehicle moves only the vehicle status (next stop, orientation)
+  says its way: each round asks the status of the turn's agency plus up to four agencies that have
+  vehicles of unknown way (not asked in the last minute). Sound Transit used to come one round in 13,
+  so every Link train was a bare circle for minutes after the page opened. A status that arrives while
+  the fix hasn't changed still sets the direction. Small backward GPS drift holds still; a
   big jump teleports. A bus missing from one answer is kept 60 s, and markers fade in and out over
   500 ms. Live and estimated vehicles share one 180 s freshness window (no swap at 90 s).
 - A vehicle heading a known way is one shape (`vdir:` image, `veh-dir`, turned to the heading): the
