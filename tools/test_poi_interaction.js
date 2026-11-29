@@ -14,7 +14,7 @@ assert.match(app, /restaurant: '<path d="[^"]*Z[^"]*Z"\/?>'/, 'restaurant icon p
 assert.match(app, /iconKind: "restaurant"/, 'place badges identify restaurant POIs');
 
 // Both curated wayfinding POIs and ordinary base-map POIs must produce a map-anchored callout.
-assert.match(app, /const BASE_POI_LAYER_IDS = \["poi13", "poi14", "poi15"\]/, 'base POI layers are interactive');
+assert.match(app, /const BASE_POI_LAYER_IDS = \["poi13", "poi14", "poi15", "poi16"\]/, 'base POI layers are interactive');
 assert.match(app, /function showDestinationPopup\(d\)/, 'curated destination popup exists');
 assert.match(app, /function showMapPoiPopup\(place\)/, 'ordinary POI popup exists');
 assert.match(app, /showDestinationPopup\(dObj\)/, 'destination map taps stay on the map');

@@ -875,7 +875,8 @@ const KCTMGeom = (() => {
     // one-way arrows: +1 points along the drawn line, -1 against it, 0 none (two-way)
     const arrow = (dir, fwd) => (!dir ? 0 : (dir === 1) === fwd ? 1 : -1);
     // A shared street is one readable band, growing gently with the number of routes.
-    const GROW = (n) => Math.min(2.6, 1 + 0.4 * Math.log2(Math.max(1, n)));
+    // (cap: the type's own limit, CAT[v].grow: all-day and rush-hour bands stay narrower than frequent)
+    const GROW = (n, cap = 2.6) => Math.min(cap, 1 + 0.4 * Math.log2(Math.max(1, n)));
 
     // One view. p: { z (zoom step), zNow, u (px per line unit), capU, keyOn {key: bool}, selIdx, routeFilter,
     //   view [x0, y0, x1, y1] in meters, tags { gap, every, busZ }, theme ("l"/"d"),
@@ -926,7 +927,7 @@ const KCTMGeom = (() => {
           const c = CAT[v];
           // (the shared line is a little bolder than one Link line, so both halves read)
           if (c.base === "link") return [v, nLink > 1 ? W(v) * 1.3 / nLink : W(v)];
-          return [v, c.group === "bus" || c.group === "rapid" ? W(v) * GROW(rl.get(v).length) : W(v)];
+          return [v, c.group === "bus" || c.group === "rapid" ? W(v) * GROW(rl.get(v).length, c.grow) : W(v)];
         }));
         let T = -GAP;
         for (const v of keys) T += wk.get(v) + GAP;

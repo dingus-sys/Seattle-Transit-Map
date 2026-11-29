@@ -135,16 +135,20 @@ const OVERLAP_SHARE = 0.03; // ...and at most this much runs over it
         return null;
       });
       if (!target) { console.log(`  (${name}: no bike route with several pieces clear of transit lines to point at)`); continue; }
-      // a spot with nothing on it, to come from and go back to
-      const clear = await page.evaluate(() => {
+      // a spot with nothing on it, to come from and go back to: the nearest one to the target, so the
+      // pointer's way there doesn't cross other bike routes (whose card would then rightly wait for it,
+      // over the target)
+      const clear = await page.evaluate((t) => {
         const map = window.__map, W = map.getCanvas().clientWidth, H = map.getCanvas().clientHeight;
+        let best = null;
         for (let y = 40; y < H - 40; y += 23) for (let x = 40; x < W - 40; x += 31) {
-          const p = { x, y };
+          const p = { x, y }, d = Math.hypot(x - t.x, y - t.y);
+          if (best && d >= best.d) continue;
           if (!map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]]).some((f) => ['trails', 'net', 'sel', 'netlabels', 'stops'].includes(f.layer.source) || f.layer.type === 'symbol')
-              && !window.__atlasPick(p) && !window.__atlas.bikeAt(p)) return p;
+              && !window.__atlasPick(p) && !window.__atlas.bikeAt(p)) best = { x, y, d };
         }
-        return { x: W - 5, y: H - 5 };
-      });
+        return best ? { x: best.x, y: best.y } : { x: W - 5, y: H - 5 };
+      }, target);
       hovered++;
       await page.mouse.move(clear.x, clear.y);
       await page.mouse.move(target.x, target.y, { steps: 6 });
