@@ -1457,7 +1457,12 @@
         if (m.type !== "built") return;
         clearTimeout(watchdog);
         inFlight = null;
-        if (map.isMoving() && lastFeats.length) { needsRebuild = true; drawStats.deferred++; }
+        const during = duringIds.delete(m.id);
+        if (map.isMoving() && lastFeats.length) {
+          needsRebuild = true; drawStats.deferred++;
+          // a layout asked for during a zoom: its lines go on screen now (the tags wait for the end)
+          if (during && !queued) { applyLines(m); requestAnimationFrame(zoomLayout); }
+        }
         else if (!queued) applyBuild(m);
         if (queued) { const q = queued; queued = null; if (map.isMoving()) needsRebuild = true; else send(q); }
         settleBuilds();
@@ -1500,6 +1505,32 @@
     if (routeFlight) queuedRoute = request;
     else sendRoute(request);
   }
+  // While a zoom is under way the lines of the zoom it has reached go on screen as soon as the
+  // worker has them: the GPU mesh and the bike lines, nothing that retiles labels. Lines used to
+  // wait for the gesture to end, so zooming in from the region kept the overview's bands, its
+  // bike lines and its shapes (simplified for 30x further out) until well after it stopped.
+  function applyLines(m) {
+    if (m.id < appliedSeq || !ribbons || !map.getSource("net")) return;
+    appliedSeq = m.id;
+    routeCache.clear();
+    drawStats.applied++;
+    lastFeats = m.feats;
+    lastSelFeats = m.selFeats;
+    appliedSelIdx = m.selIdx;
+    vehIx = vehIxSel = hitIx = null; snapMemo.clear();
+    ribbons.update("net", m.mesh || KCTMRibbons.compile(m.feats));
+    ribbons.update("sel", m.selMesh || KCTMRibbons.compile(m.selFeats, { selected: true }));
+    lastBikes = m.bikes || [];
+    if (map.getSource("trails")) map.getSource("trails").setData({ type: "FeatureCollection", features: lastBikes });
+  }
+  // Ask for the layout of the zoom reached so far, once the last one is back and the zoom has
+  // moved on by ZOOM_STEP: a few layouts over a long zoom, none over a short one.
+  const ZOOM_STEP = 0.6, duringIds = new Set();
+  function zoomLayout() {
+    if (!ribbons || !worker || inFlight || queued || !map.isZooming()) return;
+    if (Math.abs(map.getZoom() - lastZ) < ZOOM_STEP) return;
+    rebuild(true);
+  }
   function applyBuild(m) {
     if (m.id < appliedSeq || !map || !map.getSource("net")) return;
     appliedSeq = m.id;
@@ -1515,7 +1546,9 @@
       ribbons.update("net", m.mesh || KCTMRibbons.compile(m.feats));
       ribbons.update("sel", m.selMesh || KCTMRibbons.compile(m.selFeats, { selected: true }));
     }
-    map.getSource("net").setData({ type: "FeatureCollection", features: m.feats });
+    // the mesh draws the lines; the map's own source only carries the one-way arrows (it used to
+    // carry every line of the view, retiled after every layout for a layer that was hidden)
+    map.getSource("net").setData({ type: "FeatureCollection", features: ribbons ? m.feats.filter((f) => f.properties.ar) : m.feats });
     lastBikes = m.bikes || [];
     if (map.getSource("trails")) map.getSource("trails").setData({ type: "FeatureCollection", features: lastBikes });
     if (hoverKey) focusRoutes(hoverRoutes, true);
@@ -1612,10 +1645,10 @@
 
   // Ask for the lines of the current view. Only one request is in the worker at a time; while
   // it works, newer requests replace each other, so a fast zoom only lays out where it stops.
-  function rebuild() {
+  function rebuild(during = false) {
     if (!map || !map.getSource("net") || (!worker && !engine)) return;
-    if (map.isMoving() && lastFeats.length) { needsRebuild = true; queued = null; return; }
-    needsRebuild = false;
+    if (!during && map.isMoving() && lastFeats.length) { needsRebuild = true; queued = null; return; }
+    needsRebuild = during;
     const zNow = map.getZoom();
     const zs = zStep(zNow);
     // lanes are laid out for (nearly) the zoom on screen, so they follow a pinch closely
@@ -1650,6 +1683,7 @@
     lastParams = p;
     const msg = { id: ++buildSeq, p };
     buildZoom.set(msg.id, zNow);
+    if (during) duringIds.add(msg.id);
     if (!worker) {
       const t = performance.now();
       const out = engine.build(p); drawStats.requested++;
@@ -1661,6 +1695,7 @@
   // the final view, so the gesture never competes with a stream of obsolete geometry.
   function onZoom() {
     needsRebuild = true;
+    zoomLayout();
     if (labelZ == null || tagFade === 0) return;
     const dz = map.getZoom() - labelZ;
     if (dz < -TAG_OUT || dz > TAG_IN) setTagFade(0, 140);
@@ -3239,7 +3274,12 @@
     lastActiveTime = Date.now();
     // ~15 fps normally (enough for the eased glide); while a pan or pinch is under way the camera gets the frame, so the
     // markers refresh at ~8 fps (they are world-anchored, and settle fully on moveend)
-    if (now - lastAnimMs >= (map.isMoving() ? 120 : 66)) {
+    // Every redraw hands the map a new set of markers to lay out in its tile workers. While a zoom
+    // is under way the markers (anchored to the map) wait: a vehicle moves a few metres in that
+    // time, and the workers have the new zoom's streets, labels and lines to lay out first. Nor
+    // is a new set handed over before the last one is on the map, so a slow device never builds
+    // a queue of them (it was 15 a second, whatever the workers could keep up with).
+    if (now - lastAnimMs >= (map.isMoving() ? 120 : 66) && !map.isZooming() && map.isSourceLoaded("vehicles")) {
       lastAnimMs = now;
       renderVehicles(now);
     }
@@ -4446,6 +4486,11 @@
     if (trailHlCat != null) setTrailSelection(null);
     selected = { type: "route", id };
     setHash("route-" + id, push);
+    // The route under the pointer was just drawn for the hover: show that path as the selection
+    // at once, while the worker lays out the whole view around it (a click used to wait for that
+    // layout before anything changed, and only then fly).
+    const early = ribbons && routeCache.get(routeCacheKey([LINEIDX[id]]));
+    if (early) { ribbons.update("sel", KCTMRibbons.compile(early, { selected: true })); map.triggerRepaint(); }
     rebuild();
     applySelectionStyle();
     showRouteStops(r);
@@ -4465,7 +4510,7 @@
       pendingFit = go; pendingFitIdx = LINEIDX[id];
       clearTimeout(pendingFitTimer);
       pendingFitTimer = setTimeout(go, 450);
-      if (appliedSelIdx === pendingFitIdx) go();
+      if (appliedSelIdx === pendingFitIdx || early) go();
     }
   }
   let pendingFit = null, pendingFitIdx = -1, pendingFitTimer = 0, appliedSelIdx = -1;
@@ -10534,7 +10579,8 @@
         if (st) {
           const p = st.properties, lid = st.layer.id;
           // a stop of the route that is lit keeps the route lit (see onFocusLine)
-          if (lid !== "hov-stops" && !keepRoute) offLine();
+          const serves = hoverRoutes.length && (stopIndex[p.id]?.routes || []).some((rid) => hoverRoutes.some((r) => r && r.id === rid));
+          if (lid !== "hov-stops" && !keepRoute && !serves) offLine();
           cur = { kind: "stop", id: p.id };
           map.getCanvas().style.cursor = "pointer";
           if (lid === "flex") {
@@ -10546,6 +10592,8 @@
             const end = lid === "sel-stops" || lid === "hov-stops" ? p.end : 0;
             tipShow(`stop:${p.id}:${end}`, stopCard(p.id, end, p.ids), "tip-card tip-live", ev(e));
             tipLiveFeat = st; tipGroup = null; tipClick = () => selectStop(p.id, { fly: false });
+            // the route lit on the way here stays lit while the pointer is on the card, off its numbers
+            tipStopRoute = (serves || keepRoute) && hoverRoutes.length === 1 ? hoverRoutes[0] : null;
           }
           return;
         }
@@ -11049,7 +11097,7 @@
   // pointer: it stays where it appeared instead of following, waits a moment before closing,
   // and its route numbers light their route on the map when pointed at. tipLiveFeat is the stop
   // kept lit while the card is open; tipGroup the routes kept lit for a "+N" card.
-  let tipLive = false, tipLiveFeat = null, tipGroup = null, tipClick = null, tipLock = false, tipInside = false, tipEntered = false, tipChip = null, tipAnchor = null, tipRestore = 0, tipWired = false;
+  let tipLive = false, tipLiveFeat = null, tipStopRoute = null, tipGroup = null, tipClick = null, tipLock = false, tipInside = false, tipEntered = false, tipChip = null, tipAnchor = null, tipRestore = 0, tipWired = false;
   // A card that follows the pointer along what it describes (a route, a tag, a bus, a bike route,
   // a place) can be reached too: { key, on(pt): still on it, click(), anchor }. While the pointer
   // is on the thing the card glides after it; once it leaves toward the card, the card stops and
@@ -11060,7 +11108,7 @@
   const calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function clearTipLive() {
     clearTimeout(tipRestore); clearTimeout(tipRest);
-    tipLive = false; tipLiveFeat = null; tipGroup = null; tipClick = null;
+    tipLive = false; tipLiveFeat = null; tipStopRoute = null; tipGroup = null; tipClick = null;
     tipLock = false; tipInside = false; tipEntered = false; tipChip = null; tipAnchor = null;
     tipReach = null;
   }
@@ -11162,7 +11210,9 @@
       clearTimeout(tipRestore); clearTimeout(hoverTimer);
       if (el) { focusChip(el); return; }
       // off the numbers: back to the whole group (or nothing, for a stop)
-      tipRestore = setTimeout(() => { if (tipGroup) focusRoutes(tipGroup, false, { glow: true, widthScale: 1.65 }); else if (tipReach) { if (tipReach.restore) tipReach.restore(); } else if (hoverKey) setHover(null); }, 90);
+      tipRestore = setTimeout(() => { if (tipGroup) focusRoutes(tipGroup, false, { glow: true, widthScale: 1.65 }); else if (tipReach) { if (tipReach.restore) tipReach.restore(); }
+        else if (tipStopRoute) { if (hoverRoutes.length !== 1 || hoverRoutes[0] !== tipStopRoute) focusRoute(tipStopRoute); }
+        else if (hoverKey) setHover(null); }, 90);
     });
     tip.addEventListener("mouseleave", (e) => {
       tipInside = false; tipChip = null;
@@ -11189,6 +11239,7 @@
   function tipShow(key, html, cls, ev, reach) {
     const tip = $("#tip");
     tipWire();
+    tipStopRoute = null;
     clearTimeout(tipOut);
     tip.classList.remove("tip-leaving");
     const live = /\btip-live\b/.test(cls || "");
@@ -11415,7 +11466,10 @@
           sellabels: { type: "geojson", data: empty, tolerance: 0.5 },
           stations: { type: "geojson", data: empty },
           stops: { type: "geojson", data: empty },
-          trails: { type: "geojson", data: empty, tolerance: 0.3 },
+          // bike lines are native lines: tiled to the map's deepest zoom with little simplification, or
+          // the gentle arcs their curves are drawn with fold back into corners (0.3 px at the default
+          // z18 tiles dropped every arc point under ~0.2 m off the chord)
+          trails: { type: "geojson", data: empty, tolerance: 0.08, maxzoom: 19 },
           dart: { type: "geojson", data: AREAS.dart },
           darthl: { type: "geojson", data: empty },
           access: { type: "geojson", data: AREAS.access },

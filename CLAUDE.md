@@ -79,6 +79,7 @@ node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every st
 node tools/test_hover_trace.js                # 4 checks: pointer walked along 128/8/106/5 never lets go or goes street-only
 node tools/test_hover_reach.js                # 17 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
+node tools/test_smooth_curves.js              # 9 checks: gentle bends are arcs, no BG spike, lines laid out mid-zoom
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
@@ -188,8 +189,14 @@ one file for the artifact):
 - `ribbons.js` compiles the finished paths and their widths into a world-space GPU mesh in the
   worker. It is drawn as a custom MapLibre layer, with separate casing, color and pattern passes.
   Width and lane spacing use the same camera transform, so overzoomed parent tiles cannot pull
-  strands apart. During a gesture the current mesh follows the camera; layout/source replacement
-  waits for moveend and keeps only the latest request. Simplified shapes and tag spacing use the
+  strands apart. During a gesture the current mesh follows the camera; a pan's layout waits for
+  moveend and keeps only the latest request, but a zoom is laid out again every `ZOOM_STEP` 0.6
+  zoom while it moves (`zoomLayout`, `applyLines`: only the mesh and the bike lines swap mid-zoom,
+  tags and the rest wait for moveend). Nov 29: "five seconds until the road thicknesses show" was
+  the overview layout stretched through the whole zoom. Vehicles don't re-render while zooming (their
+  15 fps setData kept MapLibre's workers busy), and with ribbons the `net` source carries only the
+  arrow features (it re-tiled the whole layout for one symbol layer). `selectRoute` draws a cached
+  hover path at once and flies right away. Simplified shapes and tag spacing use the
   quarter step `zs`. Native line layers are a fallback (`?noribbons`); `?noworker` tests main-page
   layout. The mesh uses its own VAO, transfers typed buffers, and releases superseded GPU buffers.
 - Hover dim (`setHoverDim`/`syncHoverDim` in `app.js`): hovering a route eases everything else
@@ -231,11 +238,11 @@ one file for the artifact):
   so never use it to decide whether a band is shared: that made 72 and 128 light one block (Nov 27).
   Hold rules: the held route wins only when it is under the pointer or within 1.5 px (or 1 px of the
   best), never against a line that is under the pointer. Pointing at a stop or place label on the lit
-  route keeps the route lit (`onFocusLine`). `window.__atlasPick(pt)` is the test hook.
+  route keeps the route lit (`onFocusLine`), and so does any stop the hovered route serves. `window.__atlasPick(pt)` is the test hook.
 - Bike lines (`BIKES` in `geom.js`, drawn with the same `drawPath` as routes): an attached step sits
   flush outside the edge's bundle in the current view (`lane`: half the bundle plus half the bike
   width, which is a little under a bus); the offset is "rigid" so corner squeeze never pulls it onto
-  the band; joins between attached and free steps glide over `ease` metres instead of hooking.
+  the band; a free step meets an attached one through `joinBikeParts` (see Curves below).
   Hover/tap: a band under the pointer wins over a bike line unless the pointer is outside the band
   (`pickLineOrBike`, `bikeAt`); stops and places come first. Hover lights the whole bike route solid
   (no dashes) and dims everything else like a route hover. Hooks: `__atlas.lastBikes()`,
@@ -250,6 +257,15 @@ one file for the artifact):
   offset line a short glide later (it used to slant from the fold to the next point, a block away:
   a bike lane on N 45th St lay on the 44's band for 300 m). The corner squeeze also widens back
   within its reach (`scaleAt`), not at the next point of the line.
+- Curves (Nov 29: "every corner is a sharp corner, not a smooth line"): `curve()` in `geom.js` turns
+  every gentle bend (under ~34°) of a whole edge shape into a cubic arc before lanes are cut from it,
+  so bands and the bike lines beside them bend together; intersections (over ~55°) keep the tight
+  fillet in `drawPath`. Output is thinned by `thin()` (drops only near-straight points), not by
+  Douglas-Peucker, which deleted the arcs; the trails source uses `tolerance: 0.08, maxzoom: 19`
+  for the same reason. Bikes: consecutive attached steps are one `drawPath`; a free piece meets an
+  attached one through `joinBikeParts` (a tangent cubic bridge), which fixed the Burke-Gilman spike
+  at Montlake (the free path ended on the street centre, the attached lane 28 m off it).
+  `tools/test_smooth_curves.js` gates it (no gentle turn over 13° between 6 px pieces).
 - Bike kinds are one table, `BIKE_KINDS` in `app.js` (name, color light/dark, dashes, width, min zoom,
   family: separated / painted / shared, description): the map layers (`trail-<k>`), widths, swatches,
   the key (a row per kind grouped by family, each kind's share of SDOT's miles; filters by kind or
