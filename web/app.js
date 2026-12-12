@@ -424,6 +424,9 @@
   }
   async function liveTiles() {
     if (MODE === "bundled") return null;
+    // offline: the saved base map at once (not after a 3.5 s wait for OpenFreeMap; and a TileJSON a
+    // cache or proxy still answers must not pick live tiles that cannot load)
+    if (navigator.onLine === false) return null;
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 3500);
@@ -11794,7 +11797,7 @@
       setupInteraction();
       showHome();
       applyHash();
-            loadSchedule().then(() => {
+      loadSchedule().then(() => {
         if (selected?.type === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
         if (typeof warmOfflineCache === "function") warmOfflineCache();
       });

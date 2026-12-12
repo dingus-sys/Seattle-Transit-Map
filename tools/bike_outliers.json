@@ -1,0 +1,30 @@
+{
+  "_about": "Known bike-map outliers, checked by tools/check_bikes.py. Every corner gap wider than corner_wide_m and every sharp corner must be listed here with why; a new one, or a listed gap grown by more than grow_m, fails the check. Corners in must_meet were repaired (Dec 12) and must stay within 1 m. Positions are SDOT's corner [lon, lat].",
+  "corner_wide_m": 8.0,
+  "grow_m": 3.0,
+  "corners": [
+    {"at": [-122.325713, 47.679817], "max_m": 17.7, "streets": "NE Ravenna Blvd / NE 71st St / East Green Lake Dr N / East Green Lake Way N", "why": "Ravenna Blvd's two one-way sides are one SDOT line that runs to the intersection and back; the map draws its U-turn at the end of the median, 17 m short. Not yet repaired."},
+    {"at": [-122.370607, 47.542832], "max_m": 12.8, "streets": "SW Holly St / Sylvan Way SW / High Point Dr SW", "why": "Five-way junction; SW Holly St's end matches onto the far side of Sylvan Way. Not yet repaired."},
+    {"at": [-122.337336, 47.590732], "max_m": 12.3, "streets": "Portside Trail / Alaskan Way S", "why": "Trail end matched onto the sidewalk path beside the cycle track. Not yet repaired."},
+    {"at": [-122.340002, 47.586683], "max_m": 11.3, "streets": "East Marginal Way S / Alaskan Way S", "why": "Two off-street paths that meet across a driveway; OpenStreetMap draws them on separate ways. Not yet repaired."},
+    {"at": [-122.316675, 47.657478], "max_m": 10.8, "streets": "Eastlake Ave NE / 11th Ave NE", "why": "Couplet split under the University Bridge approach; each side matches its own way. Not yet repaired."},
+    {"at": [-122.332133, 47.534148], "max_m": 10.7, "streets": "West Duwamish Trail / Duwamish River Trail / S Holden St", "why": "Trail ends at a parking lot; the two trails match onto ways 10 m apart. Not yet repaired."},
+    {"at": [-122.349744, 47.647066], "max_m": 10.2, "streets": "Fremont Bridge / Ship Canal Trail", "why": "Bridge sidewalk meets the trail by a ramp; carrying it across draws a 63 degree kink, so it is left 10 m apart."},
+    {"at": [-122.286862, 47.537296], "max_m": 8.6, "streets": "Chief Sealth Trail / S Holly Park Dr", "why": "Trail matched onto its own path beside the street. Not yet repaired."},
+    {"at": [-122.317227, 47.5975], "max_m": 8.4, "streets": "S Weller St / 12th Ave S", "why": "Lane ends at the far side of 12th Ave S's cycle track. Not yet repaired."}
+  ],
+  "angles": [
+    {"at": [-122.179354, 47.580371], "deg": 114, "name": "I-90 Trail (Mountains to Sound)", "why": "Real Y junction: the I-90 Trail from the west meets the north-south cycleway; OpenStreetMap shows the same turn."}
+  ],
+  "must_meet": [
+    {"at": [-122.316577, 47.594282], "streets": "S Charles St / Golf Dr S / Mountains to Sound Trail", "was_m": 31.6},
+    {"at": [-122.314425, 47.656], "streets": "NE Campus Pkwy (pbl / sharrow)", "was_m": 26.1},
+    {"at": [-122.315773, 47.671897], "streets": "12th Ave NE / 11th Ave NE", "was_m": 23.9},
+    {"at": [-122.339964, 47.669344], "streets": "West / East Green Lake Way N", "was_m": 20.2},
+    {"at": [-122.325703, 47.654889], "streets": "Latona Ave NE / Burke-Gilman Trail", "was_m": 13.0},
+    {"at": [-122.327516, 47.579809], "streets": "S Lander St (pbl / sharrow) at the SODO Trail", "was_m": 9.0}
+  ],
+  "no_angle_near": [
+    {"at": [-122.087608, 47.912818], "name": "Centennial Trail at 84th St NE", "was_deg": 31}
+  ]
+}

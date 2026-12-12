@@ -68,6 +68,7 @@ jobs:
           python3 tools/check_repair.py
           python3 tools/check_parallel_copies.py
           python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks, angles or hooks
+          python3 tools/check_trail_identity.py   # no two named trails in one route; known splits only
           python3 tools/jogscan.py       # junction jogs and route stubs stay under their limits
           EOF
       - name: Build the keyless website

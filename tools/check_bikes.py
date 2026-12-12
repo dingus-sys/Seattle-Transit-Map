@@ -40,6 +40,7 @@ from shapely.strtree import STRtree
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 fwd = Transformer.from_crs(4326, 32610, always_xy=True)
+inv = Transformer.from_crs(32610, 4326, always_xy=True)
 NODE_M = 7.5        # (pipeline/clean_bikes.py joins ends within 8 m)
 DOUBLE_M = 6.0        # two bike lines closer than this, the same way, are one line drawn twice
 DOUBLE_LIMIT = 300.0   # metres of doubled line allowed in all (short shared bits at junctions)
@@ -49,8 +50,9 @@ SDOT_SHARE = 0.98      # share of each kind of SDOT's network drawn as that kind
 SDOT_M = 15.0          # (its lines run down the street's middle; the map's follow OpenStreetMap's)
 NETWORK = {"pbl", "offst", "buffered", "lane", "climb", "greenway", "sharrow", "unknown"}
 HOOK_DEG = 135       # the sharpest turn back allowed where two steps of a piece meet
-CORNER_SHARE = 0.96    # share of SDOT's corners where the map's lines meet too (within CORNER_M)
+CORNER_SHARE = 0.97    # share of SDOT's corners where the map's lines meet too (within CORNER_M)
 CORNER_M = 1.0
+OUTLIERS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bike_outliers.json")))
 TRAIL_SHARE = 0.92     # share of each county trail through Seattle drawn, as that trail or beside SDOT's line
 SDOT_KIND = {"BKF-NGW": "greenway", "BKF-PBL": "pbl", "BKF-BBL": "buffered", "BKF-BL": "lane",
              "BKF-CLMB": "climb", "BKF-SHW": "sharrow", "BKF-OFFST": "offst"}
@@ -60,6 +62,12 @@ def to_m(c):
     a = np.asarray(c, float)
     x, y = fwd.transform(a[:, 0], a[:, 1])
     return np.column_stack([x, y])
+
+
+def to_ll(m):
+    a = np.asarray(m, float)
+    x, y = inv.transform(a[:, 0], a[:, 1])
+    return np.column_stack([x, y]).tolist()
 
 
 def resample(p, step):
@@ -75,12 +83,11 @@ def heading(p):
 
 
 def main():
-    fails = []
+    fails, passed = [], []
 
     def check(name, ok, info=""):
         print(f"{'PASS' if ok else 'FAIL'}: {name}{' (' + info + ')' if info else ''}")
-        if not ok:
-            fails.append(name)
+        (passed if ok else fails).append(name)
 
     bikes = json.loads(pathlib.Path(os.path.join(ROOT, "site", "data", "bikes.json")).read_text())
     net_raw = pathlib.Path(os.path.join(ROOT, "site", "data", "network.json")).read_bytes()
@@ -184,6 +191,9 @@ def main():
     split, gaps = [], []
     kind = [f["properties"].get("k") for f in feats]
     name = [re.sub(r"\s*\(.*?\)", "", (f["properties"].get("name") or "")).strip().lower() for f in feats]
+    sys.path.insert(0, os.path.join(ROOT, "pipeline"))
+    from clean_bikes import ident
+    tid = [ident(f["properties"].get("name")) if kind[x] in ("trail", "unpaved") else "" for x, f in enumerate(feats)]
     for x, ys in near.items():
         if len(ys) != 1:
             continue  # a junction of three or more: the routes may part there
@@ -194,7 +204,10 @@ def main():
         if B[i] != B[j]:
             # two kinds with two names (a trail ending where a bike lane starts) are two routes, and
             # two of SDOT's street kinds are two networks (pipeline/clean_bikes.py NETWORK_KINDS)
-            if kind[i] == kind[j] or (name[i] and name[i] == name[j] and not (kind[i] in NETWORK and kind[j] in NETWORK)):
+            # two trails meeting end to end are two routes (clean_bikes.ident: Snoqualmie Valley and
+            # Palouse to Cascades at Rattlesnake Lake); tools/check_trail_identity.py checks those
+            two_trails = tid[i] and tid[j] and tid[i] != tid[j]
+            if not two_trails and (kind[i] == kind[j] or (name[i] and name[i] == name[j] and not (kind[i] in NETWORK and kind[j] in NETWORK))):
                 split.append(f"{K[i]} / {K[j]} at {feats[i]['geometry']['coordinates'][0 if x % 2 == 0 else -1]}")
         elif np.hypot(*(ends[x][1] - ends[y][1])) > 0.5:
             gaps.append(K[i])
@@ -211,8 +224,17 @@ def main():
         long2 = (ln[:-1] > 15) & (ln[1:] > 15)
         for t in np.nonzero(long2 & (turn > 20))[0]:
             angles.append((K[i], round(float(turn[t])), feats[i]["geometry"]["coordinates"][t + 1]))
-    check("no sharp corners on long straight stretches (curves are curves)", len(angles) <= ANGLE_LIMIT,
-          f"{len(angles)}, limit {ANGLE_LIMIT}: {'; '.join(f'{n} {a} deg at {c}' for n, a, c in angles[:3])}")
+    # every sharp corner must be a known real turn (tools/bike_outliers.json): a count let a new kink in
+    # beside an old one (Dec 12: the Centennial Trail's 31 degrees at 84th St NE passed under "limit 8")
+    def near_ll(a, b, m=25.0):
+        pa, pb = to_m([a])[0], to_m([b])[0]
+        return float(np.hypot(*(pa - pb))) <= m
+    new_angles = [x for x in angles if not any(near_ll(x[2], k["at"]) for k in OUTLIERS["angles"])]
+    check("no sharp corners on long straight stretches (curves are curves)", len(angles) <= ANGLE_LIMIT and not new_angles,
+          f"{len(angles)} ({len(angles) - len(new_angles)} known real turns), limit {ANGLE_LIMIT}; not known: "
+          + ("; ".join(f'{n} {a} deg at {c}' for n, a, c in new_angles[:3]) or "none"))
+    kinked = [k["name"] for k in OUTLIERS["no_angle_near"] if any(near_ll(x[2], k["at"], 60) for x in angles)]
+    check("repaired kinks stay repaired", not kinked, ", ".join(kinked) or "Centennial Trail at 84th St NE straight")
 
     # 6. the Burke-Gilman
     bg = defaultdict(float)
@@ -283,11 +305,31 @@ def main():
                 corners += 1
                 d = min(a.distance(b) for a in A for b in B)
                 if d > CORNER_M:
-                    apart.append((d, ka[0], kb[0]))
+                    apart.append((d, ka[0], kb[0], ka[1], kb[1], [round(x, 6) for x in to_ll([e])[0]]))
     apart.sort(reverse=True)
+    # each corner wider than corner_wide_m is a known one (no wider than it was), and the repaired ones meet
+    wide = OUTLIERS["corner_wide_m"]
+    unknown, grown = [], []
+    for d, a, b, ka, kb, at in apart:
+        if d <= wide:
+            continue
+        k = next((k for k in OUTLIERS["corners"] if near_ll(at, k["at"], 5)), None)
+        if k is None:
+            unknown.append(f"{a} / {b} {d:.0f} m at {at}")
+        elif d > k["max_m"] + OUTLIERS["grow_m"]:
+            grown.append(f"{a} / {b} {d:.0f} m (was {k['max_m']} m)")
+    check(f"every corner gap over {wide:.0f} m is a known one (tools/bike_outliers.json), none grown",
+          not unknown and not grown, "; ".join(unknown[:3] + grown[:3]) or f"{sum(1 for x in apart if x[0] > wide)} known")
+    still = [k["streets"] for k in OUTLIERS["must_meet"] if any(near_ll(x[5], k["at"], 5) for x in apart)]
+    check("repaired corners stay repaired (S Charles St, Campus Pkwy, 12th Ave NE, Green Lake Way, Latona, Lander)",
+          not still, ", ".join(still) or f"{len(OUTLIERS['must_meet'])} meet")
+    if "--corners" in sys.argv:
+        # every corner where the map's lines stay apart, widest first (the inventory in docs/bike-corners.md)
+        for d, a, b, ka, kb, at in apart:
+            print(f"CORNER {d:5.1f} m  {a} ({ka}) / {b} ({kb})  at {at}")
     check("where SDOT's lines meet at a corner, the map's lines meet (no gaps)", 1 - len(apart) / max(corners, 1) >= CORNER_SHARE,
           f"{1 - len(apart) / max(corners, 1):.1%} of {corners} corners, at least {CORNER_SHARE:.0%}; widest: "
-          + "; ".join(f"{a} / {b} {d:.0f} m" for d, a, b in apart[:3]))
+          + "; ".join(f"{a} / {b} {d:.0f} m" for d, a, b, *_ in apart[:3]))
 
     # 9. the county trails through Seattle (the Green Lake loop is not in SDOT's trail layer)
     ct = json.loads(pathlib.Path(os.path.join(ROOT, "pipeline", "trails_saved.json")).read_text())["features"]
@@ -322,7 +364,7 @@ def main():
     check("every county trail through Seattle is drawn its whole length (no gaps)", not short,
           "; ".join(f"{n} {s:.0%} of {L / 1000:.1f} km" for s, n, L in short[:5]))
 
-    print(f"{len(fails)} of 11 checks failed" if fails else "all 11 bike checks passed")
+    print(f"{len(fails)} of {len(passed) + len(fails)} checks failed" if fails else f"all {len(passed)} bike checks passed")
     sys.exit(1 if fails else 0)
 
 

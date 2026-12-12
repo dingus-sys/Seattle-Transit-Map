@@ -82,11 +82,15 @@ node tools/test_hover_reach.js                # 21 checks: route, tag and bike c
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
-python3 tools/check_bikes.py                  # 11 checks: bikes.json matches network.json, pieces join without hooks
+python3 tools/check_trail_identity.py         # trails: no two named trails in one route, known splits only
+                                              #   (SPLIT_OK), each whole trail at least its length (WHOLE)
+python3 tools/check_bikes.py [--corners]      # 14 checks: bikes.json matches network.json, pieces join without hooks
                                               #   (as the page slices them, in Web Mercator), on OSM ways, no doubles,
                                               #   no breaks or angles, Burke-Gilman one route, Seattle is SDOT's own map
                                               #   (each of its kinds drawn as itself along >= 97% of its length), lines
-                                              #   meet where SDOT's meet (>= 96% of corners), county trails not cut out
+                                              #   meet where SDOT's meet (>= 97% of corners; every gap over 8 m and
+                                              #   every sharp corner listed with why in tools/bike_outliers.json,
+                                              #   repaired ones must stay met), county trails not cut out
 node tools/test_offline_sw.js                 # 8 checks: after one visit, a reload with no network still draws the map
 node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen, no nested controls, date picker and
                                               #   timetable fit
@@ -164,7 +168,12 @@ then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site
   junctions included (a sharrow network up Discovery Park Blvd and 43rd Ave W lights as one, not
   0.1 mi of it after a turn); kinds never merge into one route. Trails join same name end to end,
   the only two at a junction, and one named trail across a gap under 800 m (the Burke-Gilman's
-  missing link). Names are tidied (`sdot_name`, `TIDY`). `stats.sdot_miles` (each kind's miles in
+  missing link). A trail's identity is `ident(name)` (`TRAIL_ALIAS`: "Cross Kirkland Corridor" is the
+  Eastrail, "Mountains to Sound" the I-90 Trail); two different named trails never share a route, however
+  they meet (Dec 12: the Snoqualmie Valley Trail and Palouse to Cascades were one 82 km "route", the
+  Sammamish River, SR 520 and Bill Dawson trails another). `close_gaps` carries an end over 12 m along
+  OSM's path (`Ways.route`), onto a line that only passes its corner (a T), and leaves an end that already
+  sits on the corner its source meets. Names are tidied (`sdot_name`, `TIDY`). `stats.sdot_miles` (each kind's miles in
   SDOT's data) goes to bikes.json for the key's shares. Then `build_bikes.py` ties every stretch that runs along a
   transit edge (within `ATTACH_M` 35 m, same way) to that edge: `site/data/bikes.json` steps are
   `[edge, f0, f1, side(, off)]` or `[-1, lon/lat...]` for its own line. Side is per run of steps:

@@ -85,10 +85,10 @@ jobs:
       # artifact called "github-pages" to the same run, and deploy-pages refuses to choose
       # between two ("Multiple artifacts named github-pages were unexpectedly found").
       - uses: actions/upload-pages-artifact@v3
-        if: steps.current.outputs.publish == 'true'
         with:
           name: github-pages-${{ github.run_attempt }}
           path: site
+        if: steps.current.outputs.publish == 'true'
 
   # Deploying in its own job: in the same job, deploy-pages looked up the artifact seconds after
   # the upload and sometimes found none yet ("Found 0 artifact(s)", Nov 27, three runs in a row).

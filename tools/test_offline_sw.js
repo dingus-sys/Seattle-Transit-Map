@@ -30,6 +30,8 @@ async function routeOutside(ctx, mode) {
   const local = resolveMapLibrePath();
   await ctx.route(/^https:\/\//, (r) => {
     const u = r.request().url();
+    // a route answers even with the context offline, so an offline page must be refused here too
+    if (ctx.__offline) return r.abort('internetdisconnected');
     if (/maplibre-gl/.test(u)) {
       if (local && /\.js$/.test(u)) return r.fulfill({ path: local, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
       return r.continue();
@@ -119,6 +121,7 @@ async function firstVisit(browser, mode, check) {
 
 async function offlineVisit(ctx, label, check, { expectBase = true, url = '/', route = null } = {}) {
   await ctx.setOffline(true);
+  ctx.__offline = true;
   const page = await ctx.newPage(); // a new tab: nothing of the first visit is left in memory
   const errors = [], fromNetwork = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -190,6 +193,7 @@ async function offlineVisit(ctx, label, check, { expectBase = true, url = '/', r
     await offlineVisit(live, 'offline deep link', check, { url: '/#route-metro-7', route: 'metro-7' });
     // 3: take the saved base map away: the same view must now lack water and roads
     await live.setOffline(false);
+    live.__offline = false;
     const p = await live.newPage();
     await p.goto(SITE + '/', { waitUntil: 'domcontentloaded' });
     await p.evaluate(async () => {
