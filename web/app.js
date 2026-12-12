@@ -328,10 +328,11 @@
     const roundCls = isRound(r) ? " round" : "";
     const sizeCls = size ? " " + size : "";
     const suspCls = isRouteSuspended(r) ? " suspended" : "";
+    const codeCls = r.cat === "swift" && swiftCode(r) ? " code" : "";
     const style = everyday
       ? `background:${color};color:${textColor}`
       : `--badge-c:${color};border-color:${color};color:${color}`;
-    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}" style="${style}" aria-hidden="true">${esc(tagLabel(r))}</span>`;
+    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}${codeCls}" style="${style}" aria-hidden="true"><span class="bt">${esc(tagLabel(r))}</span></span>`;
   };
   const freqText = (r) => {
     const w = r.sched.weekday;
@@ -1754,6 +1755,15 @@
     const ctx = cv.getContext("2d", { willReadFrequently: true });
     const font = `650 ${10.5 * dpr}px ${FONT}`;
     ctx.font = font;
+    // Centre the letters by their ink, not the font's line box: with textBaseline "middle" capitals
+    // and figures sat 1-2 px high (BL and GN, Nicholas, Dec 12). The cap height of "H" puts every
+    // tag's baseline in the same place; each label is also centred across its own ink.
+    const capH = ctx.measureText("H").actualBoundingBoxAscent || 7.5 * dpr;
+    const inkX = (t, w) => {
+      const m = ctx.measureText(t);
+      const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight;
+      return Number.isFinite(l) && Number.isFinite(r) && r > -l ? (w - (l + r)) / 2 + l : 0;
+    };
     for (const g of groups) {
       g.ws = g.items.map((t) => ctx.measureText(t).width);
       g.w = Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
@@ -1774,7 +1784,7 @@
       const H = rows * h + (rows - 1) * cellGap + halo * 2;
       cv.width = Math.ceil(W); cv.height = Math.ceil(H);
       ctx.font = font;
-      ctx.textBaseline = "middle";
+      ctx.textBaseline = "alphabetic";
       const layout = { w: cv.width / dpr, h: cv.height / dpr, axis: "y", items: [] };
       cells.forEach((cell, index) => {
         const col = index % cols, row = Math.floor(index / cols);
@@ -1793,7 +1803,7 @@
         }
         const tx = x + (cellW - cell.width) / 2;
         ctx.fillStyle = cell.fg;
-        ctx.fillText(cell.label, tx, y + h / 2 + 0.5 * dpr);
+        ctx.fillText(cell.label, tx + inkX(cell.label, cell.width), y + (h + capH) / 2);
         const rRef = cell.ref && cell.ref.r != null ? LINES[cell.ref.r] : null;
         if (rRef && isRouteSuspended(rRef)) {
           ctx.strokeStyle = "#d0213b";
@@ -1814,7 +1824,7 @@
     const H = h + halo * 2;
     cv.width = Math.ceil(W); cv.height = Math.ceil(H);
     ctx.font = font;
-    ctx.textBaseline = "middle";
+    ctx.textBaseline = "alphabetic";
     let x = halo;
     const layout = { w: cv.width / dpr, h: cv.height / dpr, items: [] };
     for (const g of groups) {
@@ -1841,7 +1851,7 @@
       let tx = x + (g.w - (g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1))) / 2;
       g.items.forEach((t, k) => {
         ctx.fillStyle = g.fg;
-        ctx.fillText(t, tx, halo + h / 2 + 0.5 * dpr);
+        ctx.fillText(t, tx + inkX(t, g.ws[k]), halo + (h + capH) / 2);
         const ref = g.refs[k];
         const rRef = ref && ref.r != null ? LINES[ref.r] : null;
         if (rRef && isRouteSuspended(rRef)) {
@@ -5520,15 +5530,15 @@
             <h3 class="legend-sec-title">Bus Runs & Badge Types</h3>
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge" style="background:${busBlue};color:#fff">128</span>
-                <span class="badge" style="background:${freqColor};color:#fff">44</span>
+                <span class="badge" style="background:${busBlue};color:#fff"><span class="bt">128</span></span>
+                <span class="badge" style="background:${freqColor};color:#fff"><span class="bt">44</span></span>
               </div>
               <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
             </div>
 
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge suspended" style="background:${busBlue};color:#fff">111</span>
+                <span class="badge suspended" style="background:${busBlue};color:#fff"><span class="bt">111</span></span>
               </div>
               <div><strong>Suspended service</strong><br><span class="muted">Line through badge or red stop circle indicates closed/suspended service</span></div>
             </div>

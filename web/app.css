@@ -920,6 +920,8 @@ td.sched-cell-now {
   display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 7px; box-sizing: border-box; flex: none;
   border-radius: 6px; font: 700 13.5px/1 var(--font-display); color: #fff; letter-spacing: -.01em; white-space: nowrap;
 }
+.badge > .bt { text-box: trim-both cap alphabetic; } /* centre the capitals and figures, not the font's line box */
+.badge.code { min-width: 2.6em; } /* Swift OR, BL and GN: one width, like the agency's own tags */
 .badge.round { border-radius: 50%; width: 26px; min-width: 26px; height: 26px; padding: 0; }
 .badge.xl { min-width: 46px; height: 40px; font-size: 21px; border-radius: 9px; padding: 0 10px; }
 .badge.xl.round { width: 44px; min-width: 44px; height: 44px; border-radius: 50%; }
