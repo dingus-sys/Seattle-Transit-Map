@@ -212,7 +212,10 @@ inlines it all into one file for the artifact):
   continuous route path; the overview draws one solid band per service type, growing gently
   with route count (at most 2.6 single-route widths). Individual lanes are kept for route selection and preview through
   junctions by sliding whole bundles sideways; `optimizeBundleGraph()` orders strands via barycenter sweeps, exact small-component search, and component-preserving local refinements to eliminate swaps (`0` on the current network). The 1 and 2 Lines
-  on shared track are one line, green and blue halves. Boats are one line per crossing.
+  on shared track are one line, green and blue halves. Swift Orange, Blue and Green have their own
+  colors (`swiftOR/BL/GN` in `CAT` and `LINE`, `base: "swift"`) and read OR, BL and GN on their tags
+  (`tagLabel`; cards keep "Swift Blue"); where two share a street they are split the same way (Dec 12,
+  colors from Community Transit's own line list). Boats are one line per crossing.
 - `app.js` has the MapLibre layers (street stack, then the rail stack on top, each with shadow,
   casing and line; strand dividers; places; stops; vehicles), hover and click, tags, the panel, live
   vehicles, alerts and the settings.

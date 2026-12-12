@@ -23,7 +23,10 @@ const KCTMGeom = (() => {
   const toM = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
   const toLL = (p) => [Math.round((LON0 + p[0] / KX) * 1e6) / 1e6, Math.round((LAT0 + p[1] / KY) * 1e6) / 1e6];
   const VKEY = (cat) => (cat === "amtrak" ? "sounder" : cat); // Amtrak shares Sounder's tracks and line
-  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2") : VKEY(r.cat));
+  const SWIFT_CODE = { Orange: "OR", Blue: "BL", Green: "GN" };
+  const swiftCode = (r) => SWIFT_CODE[String(r.label || r.short || "").replace(/^Swift\s+/i, "")] || "";
+  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
+    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : VKEY(r.cat));
 
   function simplify(pts, tol) {
     if (pts.length < 3) return pts.slice();
@@ -1084,11 +1087,13 @@ const KCTMGeom = (() => {
         // how wide each corridor is: a street line grows with the number of routes on it (two
         // routes, twice as wide; then more slowly), each route a strand of it. Trains sharing
         // track are one line split lengthwise (1 Line green on one half, 2 Line blue on the other).
-        const nLink = keys.filter((v) => CAT[v].base === "link").length;
+        // (Swift lines sharing a street are split the same way)
+        const nBase = new Map();
+        for (const v of keys) if (CAT[v].base) nBase.set(CAT[v].base, (nBase.get(CAT[v].base) || 0) + 1);
         const wk = new Map(keys.map((v) => {
           const c = CAT[v];
           // (the shared line is a little bolder than one Link line, so both halves read)
-          if (c.base === "link") return [v, nLink > 1 ? W(v) * 1.3 / nLink : W(v)];
+          if (c.base) { const nb = nBase.get(c.base); return [v, nb > 1 ? W(v) * 1.3 / nb : W(v)]; }
           return [v, c.group === "bus" || c.group === "rapid" ? W(v) * GROW(rl.get(v).length) : W(v)];
         }));
         let T = -GAP;
@@ -1102,7 +1107,7 @@ const KCTMGeom = (() => {
           const w = wk.get(v), list = rl.get(v), n = list.length;
           pos.set(v, E.layer === "w" ? 0 : (x + w / 2) * s);
           // each route's strand inside its corridor (Link lines: the whole half that is theirs)
-          const own = CAT[v].base === "link" ? 1 : n;
+          const own = CAT[v].base ? 1 : n;
           list.forEach((i, j) => { sp.set(i, E.layer === "w" ? 0 : (x + (own === 1 ? w / 2 : (j + 0.5) * w / n)) * s); sw.set(i, (own === 1 ? w : w / n) * s); });
           x += w + GAP;
         }

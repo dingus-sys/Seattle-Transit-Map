@@ -50,6 +50,11 @@
     monorail:  { group: "rapid", w: 2.2,  tier: 0, prio: 3,  inner: "solid" },
     rapidride: { group: "rapid", w: 2.7,  tier: 0, prio: 4,  inner: "dots" },
     swift:     { group: "rapid", w: 2.5,  tier: 0, prio: 5,  inner: "dots" },
+    // each Swift line has its own color, like the Link lines; on a street they share, they are
+    // one line split lengthwise, as Link's are
+    swiftOR:   { group: "rapid", w: 2.5,  tier: 0, prio: 5,  inner: "dots", base: "swift" },
+    swiftBL:   { group: "rapid", w: 2.5,  tier: 0, prio: 5.1, inner: "dots", base: "swift" },
+    swiftGN:   { group: "rapid", w: 2.5,  tier: 0, prio: 5.2, inner: "dots", base: "swift" },
     frequent:  { group: "bus",   w: 2.35, tier: 1, prio: 6,  inner: "glass" },
     local:     { group: "bus",   w: 1.9,  tier: 2, prio: 7,  inner: "glass" },
     peak:      { group: "bus",   w: 1.85, tier: 2, prio: 8,  dash: true },
@@ -59,8 +64,12 @@
     ferry:     { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true },
   };
   const VKEY = (cat) => (cat === "amtrak" ? "sounder" : cat); // Amtrak shares Sounder's tracks and line
-  // a route's line on the map: its service type, except that each Link line has its own color
-  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2") : VKEY(r.cat));
+  // a route's line on the map: its service type, except that each Link line and each Swift line
+  // has its own color
+  const SWIFT_CODE = { Orange: "OR", Blue: "BL", Green: "GN" };
+  const swiftCode = (r) => SWIFT_CODE[String(r.label || r.short || "").replace(/^Swift\s+/i, "")] || "";
+  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
+    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : VKEY(r.cat));
   const isRailRoute = (r) => !!(r && (CAT[dkey(r)]?.group === "rail" || r.cat === "link" || r.cat === "sounder" || r.cat === "amtrak" || r.cat === "streetcar" || r.cat === "monorail"));
   const CAT_NAME = {
     link: "Link light rail", sounder: "Sounder train", amtrak: "Amtrak Cascades", streetcar: "Streetcar",
@@ -71,13 +80,13 @@
   const LINE = {
     light: {
       link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#e8772e", monorail: "#8a8f98", rapidride: "#c8102e",
-      swift: "#c8102e", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
+      swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
       dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a",
       soundtransit: "#173d7a",
     },
     dark: {
       link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff9450", monorail: "#b5bac2", rapidride: "#ff5468",
-      swift: "#ff5468", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
+      swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
       dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8",
       soundtransit: "#86a8f2",
     },
@@ -306,6 +315,9 @@
     if (r.label === "Easy Loop") return "Loop";
     return r.label;
   };
+  // what a route's tag says: its short name, except that each Swift line reads OR, BL or GN
+  // (its full name, "Swift Blue", sits beside the tag in cards and lists)
+  const tagLabel = (r) => (r.cat === "swift" && swiftCode(r)) || shortLabel(r);
   // Every route tag is a solid badge: outlined "part-time" tags read as faded next to solid ones
   // (Nicholas, Nov 27). Whether a route runs every day is in its card and tooltip instead.
   const badgeHTML = (r, size = "") => {
@@ -319,7 +331,7 @@
     const style = everyday
       ? `background:${color};color:${textColor}`
       : `--badge-c:${color};border-color:${color};color:${color}`;
-    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}" style="${style}" aria-hidden="true">${esc(shortLabel(r))}</span>`;
+    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}" style="${style}" aria-hidden="true">${esc(tagLabel(r))}</span>`;
   };
   const freqText = (r) => {
     const w = r.sched.weekday;
@@ -1729,7 +1741,7 @@
       const everyday = true; // solid like every other tag (see badgeHTML)
       let g = groups.find((x) => x.c === c && x.everyday === everyday);
       if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, items: [], refs: [] }));
-      g.items.push(shortLabel(r));
+      g.items.push(tagLabel(r));
       g.refs.push({ r: LINEIDX[r.id] });
     }
     if (extra) {
@@ -3159,7 +3171,7 @@
         if (!markerGrid.has(key)) markerGrid.set(key, []);
         markerGrid.get(key).push(p);
       }
-      feats.push({ type: "Feature", properties: { id: v.id, r: r.id, c, tc: c, lab: v.name || shortLabel(r), b: Math.round(b), m: vehKind(r),
+      feats.push({ type: "Feature", properties: { id: v.id, r: r.id, c, tc: c, lab: v.name || tagLabel(r), b: Math.round(b), m: vehKind(r),
         s: 20 - CAT[dkey(r)].prio, est: v.est ? 1 : 0, o: +(fadeOf(r.id) * (v.fade != null ? v.fade : 1)).toFixed(3) }, geometry: { type: "Point", coordinates: pos } });
     }
     let liveCount = 0, estCount = 0;
