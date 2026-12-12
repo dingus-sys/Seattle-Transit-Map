@@ -27,8 +27,8 @@ from skimage.draw import polygon as fill_polygon
 sys.path.insert(0, os.path.dirname(__file__))
 from config import REGION, SITE  # noqa: E402
 
-Z = 11          # tile zoom the water is read from (about 104 m a pixel at 128 pixels a tile)
-PX = 128        # pixels a tile gets in the picture (about 104 m each: small enough to decode on a phone)
+Z = 11          # tile zoom the water is read from (about 52 m a pixel at 256 pixels a tile)
+PX = 256        # pixels a tile gets in the picture (about 52 m each: tight enough for seawall walks)
 OUT = os.path.join(SITE, "data", "water.json")
 
 
@@ -42,7 +42,8 @@ def lat2y(lat):
 
 
 def read_archive(path):
-    raw = base64.b64decode(open(path).read())
+    with open(path) as fp:
+        raw = base64.b64decode(fp.read())
     n = struct.unpack("<I", raw[:4])[0]
     index = json.loads(raw[4:4 + n])
     return index, raw[4 + n:]
@@ -95,8 +96,9 @@ def main():
     if not 0.01 < frac < 0.5:
         raise SystemExit("water picture looks wrong")
     png = png_gray(img)
-    json.dump({"z": Z, "x0": x0, "y0": y0, "px": PX, "w": w, "h": h,
-               "png": base64.b64encode(png).decode()}, open(OUT, "w"), separators=(",", ":"))
+    with open(OUT, "w") as fp:
+        json.dump({"z": Z, "x0": x0, "y0": y0, "px": PX, "w": w, "h": h,
+                   "png": base64.b64encode(png).decode()}, fp, separators=(",", ":"))
     print(f"water.json {os.path.getsize(OUT) / 1e3:.0f} KB")
 
 

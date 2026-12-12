@@ -55,14 +55,31 @@ def main():
     else:
         print(f"PASS: {len(stops)} stops, {len(stations)} stations verified")
 
-    # 2. Key agencies representation
+    # 2. Key agencies representation + per-agency weekday/category integrity
+    from collections import defaultdict
+    required_agencies = {"Metro", "Sound Transit", "CT", "PT", "WSF", "KT", "IT", "Everett", "WTA", "Skagit"}
     agencies = {r.get("agencyShort") for r in routes if r.get("agencyShort")}
-    required_agencies = {"Metro", "Sound Transit", "CT", "PT", "WSF"}
     missing_agencies = required_agencies - agencies
     if missing_agencies:
         errors.append(f"Missing key agency feeds: {missing_agencies}")
     else:
-        print(f"PASS: Key transit agencies verified: {agencies & required_agencies}")
+        print(f"PASS: Key transit agencies verified: {sorted(agencies & required_agencies)}")
+
+    pat_route = [p["r"] for p in patterns]
+    wd_by_route = defaultdict(int)
+    for item in days.get("weekday", []):
+        if item and item[0] < len(pat_route):
+            wd_by_route[pat_route[item[0]]] += 1
+    by_agency = defaultdict(list)
+    for i, r in enumerate(routes):
+        by_agency[r.get("agencyShort", r.get("agency", ""))].append((i, r))
+    for ag, items in sorted(by_agency.items()):
+        wd_trips = sum(wd_by_route[i] for i, _ in items)
+        peak_only = sum(1 for _, r in items if r.get("cat") == "peak")
+        if ag in required_agencies and wd_trips == 0:
+            errors.append(f"Agency {ag} has 0 weekday trips")
+        if len(items) > 3 and peak_only == len(items):
+            errors.append(f"Agency {ag} misclassified as 100% peak ({peak_only}/{len(items)} routes)")
 
     # 3. Timetable schedule integrity
     if len(patterns) < 900:
@@ -84,43 +101,135 @@ def main():
                 errors.append(f"Invalid coordinate in network edge: {pt}")
                 break
 
-    # 5. Stop-to-route association alignment check
+    # 5. Stop-to-route segment alignment, unresolved pattern stops, station proximity & connectivity
+    region = routes_data.get("meta", {}).get("region", {"west": -123.6, "east": -121.4, "south": 46.8, "north": 48.95})
     net_lines = net_data.get("lines", [])
     line_to_r = set(net_lines)
-    r_to_pts = {r: [] for r in net_lines}
+    r_to_segs = {r: [] for r in net_lines}
+    edges_by_line = defaultdict(list)
     for e in net_data.get("edges", []):
+        coords = e.get("c", [])
         for li in e.get("l", []):
             if li < len(net_lines):
                 r_id = net_lines[li]
-                r_to_pts[r_id].extend(e.get("c", []))
+                r_to_segs[r_id].append(coords)
+                edges_by_line[li].append(coords)
+
+    def seg_dist_m(lon, lat, segs):
+        kx = 111320.0 * math.cos(math.radians(lat))
+        best = 1e9
+        for coords in segs:
+            for i in range(len(coords) - 1):
+                ax, ay = (coords[i][0] - lon) * kx, (coords[i][1] - lat) * 110574.0
+                bx, by = (coords[i + 1][0] - lon) * kx, (coords[i + 1][1] - lat) * 110574.0
+                dx, dy = bx - ax, by - ay
+                l2 = dx * dx + dy * dy
+                t = max(0.0, min(1.0, -(ax * dx + ay * dy) / l2)) if l2 > 0 else 0.0
+                d = math.hypot(ax + t * dx, ay + t * dy)
+                if d < best:
+                    best = d
+        return best
+
+    stop_ids = {s.get("id") for s in stops} | {st.get("id") for st in stations}
+    for s in stops:
+        stop_ids.update(s.get("alias", []))
+    for st in stations:
+        stop_ids.update(st.get("stops", []))
+    unresolved_pats = [
+        (r.get("id"), sid)
+        for r in routes
+        for p in r.get("patterns", [])
+        for sid in p.get("stops", [])
+        if sid not in stop_ids
+    ]
+    if unresolved_pats:
+        errors.append(f"Unresolved pattern stop IDs ({len(unresolved_pats)}): {unresolved_pats[:5]}")
+    else:
+        print("PASS: All pattern stop IDs resolve cleanly")
 
     pat_stops_by_slug = {r.get("id"): set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in routes}
 
-    discrepancy_count = 0
-    severe_discrepancies = []
+    off_pattern_far = []
     for s in stops:
+        if s.get("ext"):
+            continue
         slat, slon = s.get("lat", 0), s.get("lon", 0)
         sid = s.get("id")
         for rid in s.get("routes", []):
-            if rid not in line_to_r:
+            if rid == "amtrak-cascades" or rid not in line_to_r:
                 continue
-            # Legitimate route stops in the route patterns are expected
             if sid in pat_stops_by_slug.get(rid, set()):
                 continue
-            pts = r_to_pts.get(rid, [])
-            if not pts:
+            segs = r_to_segs.get(rid, [])
+            if not segs:
                 continue
-            min_d = min(math.hypot((px - slon) * 75000, (py - slat) * 111000) for px, py in pts)
-            if min_d > 3000:
-                severe_discrepancies.append((min_d, sid, s.get("name"), rid))
-            if min_d > 500:
-                discrepancy_count += 1
+            min_d = seg_dist_m(slon, slat, segs)
+            if min_d > 250.0:
+                off_pattern_far.append((min_d, sid, s.get("name"), rid))
 
-    if severe_discrepancies:
-        for d, sid, sname, rid in severe_discrepancies[:10]:
-            errors.append(f"Severe stop-route discrepancy ({d/1000:.1f} km): {sid} ({sname}) -> {rid}")
+    if off_pattern_far:
+        off_pattern_far.sort(reverse=True)
+        for d, sid, sname, rid in off_pattern_far[:10]:
+            errors.append(f"Off-pattern stop > 250 m ({d:.1f} m): {sid} ({sname}) -> {rid}")
     else:
-        print(f"PASS: No severe stop-route discrepancies (> 3 km) found in network")
+        print("PASS: All non-Amtrak off-pattern stops sit <= 250 m from their route")
+
+    far_stations = []
+    for st in stations:
+        slon, slat = st.get("lon", 0), st.get("lat", 0)
+        if not (region["west"] <= slon <= region["east"] and region["south"] <= slat <= region["north"]):
+            continue
+        segs = [c for rid in st.get("routes", []) for c in r_to_segs.get(rid, [])]
+        if not segs:
+            continue
+        d = seg_dist_m(slon, slat, segs)
+        if d > 60.0:
+            far_stations.append((d, st.get("id"), st.get("name")))
+    if far_stations:
+        for d, stid, stname in far_stations[:10]:
+            errors.append(f"Station > 60 m from served edges ({d:.1f} m): {stid} ({stname})")
+    else:
+        print(f"PASS: All in-region stations sit <= 60 m from served route edges")
+
+    def node_key(pt):
+        return (round(pt[0], 5), round(pt[1], 5))
+
+    route_by_id = {r.get("id"): r for r in routes}
+    disconnected_surface = []
+    for li, rid in enumerate(net_lines):
+        r = route_by_id.get(rid)
+        if not r or r.get("cat") in {"ferry", "watertaxi", "amtrak", "sounder"}:
+            continue
+        segs = edges_by_line.get(li, [])
+        if not segs:
+            disconnected_surface.append((rid, 0))
+            continue
+        adj = defaultdict(set)
+        for coords in segs:
+            a, b = node_key(coords[0]), node_key(coords[-1])
+            adj[a].add(b)
+            adj[b].add(a)
+        seen = set()
+        comps = 0
+        for a in adj:
+            if a in seen:
+                continue
+            comps += 1
+            stack = [a]
+            seen.add(a)
+            while stack:
+                u = stack.pop()
+                for v in adj[u]:
+                    if v not in seen:
+                        seen.add(v)
+                        stack.append(v)
+        if comps > 1:
+            disconnected_surface.append((rid, comps))
+    if disconnected_surface:
+        for rid, comps in disconnected_surface[:10]:
+            errors.append(f"Disconnected surface route {rid} ({comps} components)")
+    else:
+        print("PASS: Zero disconnected surface routes")
 
     # 6. Long skinny self-loop check (catches collapsed divided-highway/couplet lassos)
     skinny_loops = []

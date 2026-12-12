@@ -69,7 +69,7 @@ const SAMPLE = +process.env.SAMPLE || 12; // real pointer moves per view
       const aimable = strands.filter((s) => s.px >= 1.5 && s.clear);
       const wrong = aimable.filter((s) => s.pick !== s.id);
       // a stop, tag or vehicle can sit on a strand: those points are judged by what they are, so only the line pick counts here
-      check(`${name}: each strand picks its own route`, aimable.length > 0 && wrong.length <= Math.max(1, aimable.length * 0.02),
+      check(`${name}: each strand picks its own route`, aimable.length > 0 && wrong.length === 0,
         `${aimable.length - wrong.length}/${aimable.length} strands${wrong.length ? '; e.g. ' + wrong.slice(0, 4).map((w) => `${w.id} picked ${w.pick}`).join(', ') : ''}`);
 
       // 2. each route's hover path runs over every street piece the map draws it on (in and around the view)
@@ -94,8 +94,14 @@ const SAMPLE = +process.env.SAMPLE || 12; // real pointer moves per view
       const bad = [];
       let onStop = 0;
       for (const s of sample) {
-        await page.mouse.move(1275, 815); await page.waitForTimeout(450); // the last route's stops are gone
-        await page.mouse.move(s.x, s.y); await page.waitForTimeout(650);
+        await page.mouse.move(1275, 815);
+        await page.waitForFunction(() => !window.__atlas.hoverState().key, null, { timeout: 1000, polling: 20 }).catch(() => {});
+        await page.mouse.move(s.x, s.y);
+        await page.waitForFunction((id) => {
+          const st = window.__atlas.hoverState(), tip = document.getElementById('tip');
+          return st.key === `r:${id}:g` || (tip && !tip.hidden && tip.classList.contains('tip-card'));
+        }, s.id, { timeout: 1000, polling: 20 }).catch(() => {});
+        await page.waitForTimeout(80);
         const h = await page.evaluate(() => {
           const m = window.__map, st = window.__atlas.hoverState(), src = m.getSource(['hover', 'hover2'][st.slot]);
           const fs = (src && src._data && src._data.features) || [];

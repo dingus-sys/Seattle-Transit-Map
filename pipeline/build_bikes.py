@@ -30,6 +30,7 @@ from collections import defaultdict
 
 import numpy as np
 import shapely
+import shapely.ops
 from pyproj import Transformer
 from shapely.geometry import LineString
 from shapely.strtree import STRtree
@@ -51,7 +52,8 @@ FAR_RUN = 120.0     # ...and a path further off than SLACK_M runs beside the str
 BRIDGE_M = 150.0    # a stretch off the bundle shorter than this, between two runs along it, stays on it
 TAIL_M = 40.0       # ...and so does one at either end of a line
 END_M = 20.0        # a line ending this close to a transit street runs on to it
-RAIL_WATER = {"link", "sounder", "amtrak", "ferry", "watertaxi"}
+WATER_CATS = {"ferry", "watertaxi"}
+SKIP_RAIL = {"sounder", "amtrak"}
 
 
 def to_m(coords):
@@ -122,20 +124,68 @@ def chains(feats):
     return [ch for ch in out if ch]
 
 
+CHORD_M = 15.0  # longest arm a sharp corner between two steps is cut back by
+
+
+def _prune_spikes_m(pts, max_ang=125.0, max_arm=50.0):
+    """Drop sharp out-and-back foldback spurs (>max_ang with arm <max_arm) cleanly."""
+    if len(pts) < 3:
+        return pts
+    arr = np.asarray(pts, float)
+    min_cos = math.cos(math.radians(max_ang))
+    changed = True
+    while changed and len(arr) >= 3:
+        changed = False
+        kept = [arr[0]]
+        i = 1
+        while i < len(arr) - 1:
+            ax, ay = arr[i][0] - kept[-1][0], arr[i][1] - kept[-1][1]
+            bx, by = arr[i + 1][0] - arr[i][0], arr[i + 1][1] - arr[i][1]
+            la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+            if la < 0.3 or lb < 0.3:
+                changed = True
+                i += 1
+                continue
+            if (ax * bx + ay * by) / (la * lb) < min_cos and min(la, lb) < max_arm:
+                changed = True
+                i += 1
+                continue
+            kept.append(arr[i])
+            i += 1
+        kept.append(arr[-1])
+        arr = np.asarray(kept, float)
+    return arr
+
+
 def main():
     net_path = os.path.join(SITE, "data", "network.json")
-    net = json.load(open(net_path))
-    cats = {r["id"]: r["cat"] for r in json.load(open(os.path.join(SITE, "data", "routes.json")))["routes"]}
+    with open(net_path) as fp:
+        net = json.load(fp)
+    with open(os.path.join(SITE, "data", "routes.json")) as fp:
+        cats = {r["id"]: r["cat"] for r in json.load(fp)["routes"]}
     lines = net["lines"]
-    edges, eidx = [], []
+    # Surface transit streets come first; grade-parallel Link corridors follow so trails beside
+    # Light Rail (SODO Trail, East Lake Sammamish) can align outside Link ribbons, and crowded()
+    # sees both surface and rail corridors.
+    edges, eidx, rail_edges, rail_eidx = [], [], [], []
     for k, e in enumerate(net["edges"]):
-        if cats.get(lines[e["l"][0]]) in RAIL_WATER:
-            continue  # the page draws rail and boats in their own layers; bikes go beside streets
-        edges.append(LineString(to_m(e["c"])))
-        eidx.append(k)
+        c0 = cats.get(lines[e["l"][0]])
+        if c0 in WATER_CATS or c0 in SKIP_RAIL:
+            continue
+        ls = LineString(to_m(e["c"]))
+        if c0 == "link":
+            rail_edges.append(ls)
+            rail_eidx.append(k)
+        else:
+            edges.append(ls)
+            eidx.append(k)
+    n_surf = len(edges)
+    edges.extend(rail_edges)
+    eidx.extend(rail_eidx)
     tree, E = STRtree(edges), np.asarray(edges, dtype=object)
     ends = [(tuple(net["edges"][k]["c"][0]), tuple(net["edges"][k]["c"][-1])) for k in eidx]
-    clean = json.load(open(CLEAN))
+    with open(CLEAN) as fp:
+        clean = json.load(fp)
     feats = clean["features"]
     props, routes, pieces = [], {}, []
     pkey = {}
@@ -154,7 +204,7 @@ def main():
         for i, rev in ch:
             c = to_m(feats[i]["geometry"]["coordinates"])
             parts.append(c[::-1] if rev else c)
-        line = np.vstack([parts[0]] + [p[1:] for p in parts[1:]])
+        line = _prune_spikes_m(np.vstack([parts[0]] + [p[1:] for p in parts[1:]]))
         if LineString(line).length < 1:
             continue
         # the chain's own details: those of its longest piece
@@ -185,13 +235,16 @@ def main():
             dd = np.abs((eh - hd[pi] + np.pi) % (2 * np.pi) - np.pi)
             par = np.minimum(dd, np.pi - dd) < math.radians(22)
             dist = np.hypot(q[:, 0] - pts[pi, 0], q[:, 1] - pts[pi, 1])
+            is_trail = p["k"] in ("trail", "unpaved")
             for t in np.nonzero(par)[0]:
+                w = wi[t]
+                if w >= n_surf and not is_trail:
+                    continue
                 i = pi[t]
-                # stay on the segment already followed when it is about as close (no flicker
-                # between two segments meeting at a junction)
-                d = dist[t] - (1.5 if i and best[i - 1] == wi[t] else 0)
+                # Stay on the segment already followed when about as close; prefer surface streets over Link when both fit.
+                d = dist[t] - (1.5 if i and best[i - 1] == w else 0) + (8.0 if w >= n_surf else 0.0)
                 if d < bestd[i]:
-                    bestd[i], best[i] = d, wi[t]
+                    bestd[i], best[i] = d, w
                     loc[i] = lc[t] / max(L[t], 1e-9)
                     along[i] = dd[t] < math.pi / 2
                     # left of the segment's own direction is positive in x-east/y-north metres
@@ -246,6 +299,118 @@ def main():
                     s = 1 if along[j] else -1
                     best[i:j], along[i:j], sd[i:j] = B, along[j], sd[j]
                     loc[i:j] = np.clip(loc[j] - s * STEP * np.arange(j - i, 0, -1) / L, 0, 1)
+        local_tmp = {k: i for i, k in enumerate(eidx)}
+
+        def clean_free_coords(pts_m):
+            c = _prune_spikes_m(pts_m)
+            c = _prune_spikes_m(to_m(to_ll(c)))
+            return to_ll(c)
+
+        def push_step(st):
+            if steps:
+                p_prev = to_m([steps[-1][-1]])[0] if steps[-1][0] < 0 else np.asarray(
+                    E[local_tmp[steps[-1][0]]].interpolate(steps[-1][2] * E[local_tmp[steps[-1][0]]].length).coords[0]
+                )
+                p_cur = to_m([st[1]])[0] if st[0] < 0 else np.asarray(
+                    E[local_tmp[st[0]]].interpolate(st[1] * E[local_tmp[st[0]]].length).coords[0]
+                )
+                gap_m = float(np.hypot(*(p_cur - p_prev)))
+                if gap_m > 3.0:
+                    if st[0] < 0 and steps[-1][0] >= 0:
+                        ll = clean_free_coords(np.vstack([p_prev, to_m(st[1:])]))
+                        if len(ll) < 2:
+                            return
+                        st = [-1] + ll
+                    elif st[0] >= 0 and steps[-1][0] < 0:
+                        ll = clean_free_coords(np.vstack([to_m(steps[-1][1:]), p_cur]))
+                        if len(ll) >= 2:
+                            steps[-1] = [-1] + ll
+                    elif gap_m < 200.0:
+                        steps.append([-1] + to_ll(np.vstack([p_prev, p_cur])))
+            steps.append(st)
+
+        def step_line(st):
+            """A step along a segment as metres in travel order, and the segment's length."""
+            g = E[local_tmp[st[0]]]
+            L = g.length
+            a, z = st[1] * L, st[2] * L
+            c = np.asarray(shapely.ops.substring(g, min(a, z), max(a, z)).coords)
+            return (c[::-1] if a > z else c), L
+
+        def end_at(st, f):
+            g = E[local_tmp[st[0]]]
+            return np.asarray(g.interpolate(f * g.length).coords[0])
+
+        def sharp(u, w, deg=135):
+            lu, lw = float(np.hypot(*u)), float(np.hypot(*w))
+            return lu >= 0.5 and lw >= 0.5 and float(u @ w) / (lu * lw) < math.cos(math.radians(deg))
+
+        def trim_folds(steps):
+            """Where two steps meet, the line must not turn back on itself or turn sharper than 135
+            degrees. A junction whose node overshoots the corner (both segments run on a few metres
+            past where the line turns) sent the line out to the node and straight back: both steps
+            stop where they part instead. A sharp corner between two short arms at a junction is cut
+            with a short straight chord, as push_step bridges a gap (Dec 2026: 5th Ave NE, Eastrail,
+            Lake to Lake Trail, Beacon Ave S, 16th Ave SW, MLK Jr Way S, Sammamish River Trail)."""
+            k = 0
+            while k < len(steps) - 1:
+                s1, s2 = steps[k], steps[k + 1]
+                if s1[0] >= 0 and s2[0] >= 0:
+                    orig = (s1[2], s2[1])
+                    for _ in range(8):  # an overshoot traced both ways: trim the overlap
+                        c1, L1 = step_line(s1)
+                        c2, L2 = step_line(s2)
+                        if len(c1) < 2 or len(c2) < 2 or not sharp(c1[-1] - c1[-2], c2[1] - c2[0], 170):
+                            break
+                        d = min(float(np.hypot(*(c1[-1] - c1[-2]))), float(np.hypot(*(c2[1] - c2[0]))))
+                        if d + 1.0 >= abs(s1[2] - s1[1]) * L1 or d + 1.0 >= abs(s2[2] - s2[1]) * L2:
+                            break
+                        s1[2] = round(s1[2] - math.copysign(d / L1, s1[2] - s1[1]), 5)
+                        s2[1] = round(s2[1] + math.copysign(d / L2, s2[2] - s2[1]), 5)
+                    if float(np.hypot(*(end_at(s1, s1[2]) - end_at(s2, s2[1])))) > 3.0:
+                        s1[2], s2[1] = orig
+                    c1, L1 = step_line(s1)
+                    c2, L2 = step_line(s2)
+                    if len(c1) >= 2 and len(c2) >= 2 and sharp(c1[-1] - c1[-2], c2[1] - c2[0]):
+                        a1 = min(CHORD_M, float(np.hypot(*(c1[-1] - c1[-2]))))
+                        a2 = min(CHORD_M, float(np.hypot(*(c2[1] - c2[0]))))
+                        if a1 + 1.0 < abs(s1[2] - s1[1]) * L1 and a2 + 1.0 < abs(s2[2] - s2[1]) * L2:
+                            s1[2] = round(s1[2] - math.copysign(a1 / L1, s1[2] - s1[1]), 5)
+                            s2[1] = round(s2[1] + math.copysign(a2 / L2, s2[2] - s2[1]), 5)
+                            steps.insert(k + 1, [-1] + to_ll(np.vstack([end_at(s1, s1[2]), end_at(s2, s2[1])])))
+                            k += 1
+                elif s1[0] >= 0 and s2[0] < 0 and len(s1) == 4:  # on to its own line: drop its points that go back
+                    F = to_m(s2[1:])
+                    q = end_at(s1, s1[2])
+                    if float(np.hypot(*(F[0] - q))) >= 0.5:  # the join itself is a segment of the line
+                        F = np.vstack([q, F])
+                    for _ in range(8):
+                        c1, L1 = step_line(s1)
+                        if len(F) < 3 or len(c1) < 2 or not sharp(c1[-1] - c1[-2], F[1] - F[0]):
+                            break
+                        d = min(float(np.hypot(*(c1[-1] - c1[-2]))), float(np.hypot(*(F[1] - F[0]))))
+                        if d + 1.0 >= abs(s1[2] - s1[1]) * L1:
+                            break
+                        s1[2] = round(s1[2] - math.copysign(d / L1, s1[2] - s1[1]), 5)
+                        F = np.vstack([end_at(s1, s1[2]), F[2:]])
+                    steps[k + 1] = [-1] + to_ll(F)
+                elif s1[0] < 0 and s2[0] >= 0 and len(s2) == 4:  # off its own line onto a segment: the same, mirrored
+                    F = to_m(s1[1:])
+                    q = end_at(s2, s2[1])
+                    if float(np.hypot(*(F[-1] - q))) >= 0.5:
+                        F = np.vstack([F, q])
+                    for _ in range(8):
+                        c2, L2 = step_line(s2)
+                        if len(F) < 3 or len(c2) < 2 or not sharp(F[-1] - F[-2], c2[1] - c2[0]):
+                            break
+                        d = min(float(np.hypot(*(c2[1] - c2[0]))), float(np.hypot(*(F[-1] - F[-2]))))
+                        if d + 1.0 >= abs(s2[2] - s2[1]) * L2:
+                            break
+                        s2[1] = round(s2[1] + math.copysign(d / L2, s2[2] - s2[1]), 5)
+                        F = np.vstack([F[:-2], end_at(s2, s2[1])])
+                    steps[k] = [-1] + to_ll(F)
+                k += 1
+
         total_m += n * STEP
         steps = []
         rr = runs(best.tolist())
@@ -263,19 +428,24 @@ def main():
                 # band there, or the street itself) runs on to the street, so its end is under the
                 # band rather than stopping short of the lines drawn beside it
                 for at_end in ((i == 0, False), (j >= n, True)):
-                    if not at_end[0]:
+                    if not at_end[0] or len(seg) < 2:
                         continue
                     q = seg[-1] if at_end[1] else seg[0]
+                    q_prev = seg[-2] if at_end[1] else seg[1]
                     hit = tree.query(shapely.Point(q), predicate="dwithin", distance=END_M)
                     if len(hit):
                         dd = shapely.distance(E[hit], shapely.Point(q))
                         g = E[hit[int(np.argmin(dd))]]
                         if float(dd.min()) > 0.5:
                             p2 = np.asarray(g.interpolate(g.project(shapely.Point(q))).coords[0])
-                            seg = np.vstack([seg, p2]) if at_end[1] else np.vstack([p2, seg])
-                seg = np.asarray(LineString(seg).simplify(0.15).coords)
+                            u1, u2 = q - q_prev, p2 - q
+                            lu1, lu2 = float(np.hypot(*u1)), float(np.hypot(*u2))
+                            if lu1 > 0.5 and lu2 > 0.5 and float(u1 @ u2) / (lu1 * lu2) > math.cos(math.radians(100)):
+                                seg = np.vstack([seg, p2]) if at_end[1] else np.vstack([p2, seg])
+                seg = _prune_spikes_m(np.asarray(LineString(seg).simplify(0.15).coords))
+                seg = _prune_spikes_m(to_m(to_ll(seg)))
                 if len(seg) >= 2:
-                    steps.append([-1] + to_ll(seg))
+                    push_step([-1] + to_ll(seg))
                 continue
             attached_m += (j - i) * STEP
             f0, f1 = float(loc[i]), float(loc[j - 1])
@@ -293,7 +463,8 @@ def main():
             # a trail a little way off the street: how far, and on which side (a lane on the street
             # itself is placed by the side rule below)
             d = float(np.median(sd[i:j]))
-            steps.append([int(eidx[v]), round(f0, 5), round(f1, 5), 1] + ([round(d * 2) / 2] if abs(d) > SLACK_M else []))
+            push_step([int(eidx[v]), round(f0, 5), round(f1, 5), 1] + ([round(d * 2) / 2] if abs(d) > SLACK_M else []))
+        trim_folds(steps)
         if steps:
             pieces.append({"b": b, "p": prop_index(p), "k": p["k"], "n": len(ch), "s": steps})
     # Which sides of a stretch of street have another transit street running alongside close by (the
@@ -316,7 +487,7 @@ def main():
         out = set()
         for side in (1, -1):
             hit = np.zeros(len(p), bool)
-            for r in (10.0, 20.0, 30.0):
+            for r in (10.0, 20.0, 30.0, 42.0):
                 probe = p + side * r * right
                 pi, wi = tree.query(shapely.points(probe), predicate="dwithin", distance=6.0)
                 for i, w in zip(pi.tolist(), wi.tolist()):
@@ -327,7 +498,7 @@ def main():
                     u0, u1 = G.interpolate(max(0, lc - 2)), G.interpolate(min(G.length, lc + 2))
                     dh = abs((math.atan2(u1.y - u0.y, u1.x - u0.x) - hd[i] + math.pi) % (2 * math.pi) - math.pi)
                     hit[i] = min(dh, math.pi - dh) < math.radians(25)
-            if hit.mean() > 0.4:
+            if hit.mean() > 0.35:
                 out.add(side)
         return out
 
@@ -347,32 +518,64 @@ def main():
                 cur = []
         for run in runs_:
             busyR = busyL = 0.0
+            busies = []
             for st in run:
                 busy = crowded(st[0], st[1], st[2])
+                busies.append(busy)
                 r = 1 if st[2] >= st[1] else -1  # right of travel, as a side of the segment
                 busyR += seglen(st) * (r in busy)
                 busyL += seglen(st) * (-r in busy)
             total = sum(seglen(st) for st in run)
-            travel = -1 if busyR > 0.5 * total and busyL < 0.5 * busyR else 1
+            travel = -1 if busyR > 0.4 * total and busyL < 0.7 * busyR else 1
             moved += travel < 0
-            for st in run:
+            for st, busy in zip(run, busies):
                 fwdE = st[2] >= st[1]
                 sideE = travel if fwdE else -travel  # as a side of the segment
                 prev = taken.get(st[0])
-                if travel > 0 and prev is not None and prev[1] == sideE and prev[0] != pc["b"]:
+                # Avoid flipping a second bike route onto a side that collides with a parallel corridor.
+                if travel > 0 and prev is not None and prev[1] == sideE and prev[0] != pc["b"] and (-sideE not in busy):
                     sideE = -sideE
                 taken.setdefault(st[0], (pc["b"], sideE))
                 st[3] = sideE if fwdE else -sideE
         for st in pc["s"]:
             if st[0] >= 0 and len(st) > 4:  # a path off to one side: that side
                 st[3] = 1 if st[4] > 0 else -1
+    # The steps were measured in UTM metres; the page measures a segment's length in Web Mercator
+    # (geom.js subPath, app.js sliceEdgeByArc). The scale of each changes differently along a long
+    # segment, so one fraction fell up to 4 m apart in the two (a hook where a step met the next
+    # line). Each fraction is the same point, carried segment by segment into Mercator lengths.
+    def merc_cum(k):
+        c = np.asarray(net["edges"][k]["c"], float)
+        y = np.degrees(np.log(np.tan(np.pi / 4 + np.radians(c[:, 1]) / 2)))
+        return np.concatenate([[0], np.cumsum(np.hypot(np.diff(c[:, 0]), np.diff(y)))])
+
+    utm_cum = {}
+    for pc in pieces:
+        for st in pc["s"]:
+            if st[0] < 0:
+                continue
+            k = st[0]
+            if k not in utm_cum:
+                u = to_m(net["edges"][k]["c"])
+                utm_cum[k] = (np.concatenate([[0], np.cumsum(np.hypot(*np.diff(u, axis=0).T))]), merc_cum(k))
+            cu, cm = utm_cum[k]
+            if cu[-1] <= 0 or cm[-1] <= 0:
+                continue
+            for j in (1, 2):
+                d = min(max(st[j], 0.0), 1.0) * cu[-1]
+                i = int(np.clip(np.searchsorted(cu, d, side="right") - 1, 0, len(cu) - 2))
+                span = cu[i + 1] - cu[i]
+                t = (d - cu[i]) / span if span > 1e-9 else 0.0
+                st[j] = round(float((cm[i] + t * (cm[i + 1] - cm[i])) / cm[-1]), 5)
     # which network the segment numbers refer to (tools/check_bikes.py checks they still match)
-    net_id = hashlib.sha1(open(net_path, "rb").read()).hexdigest()[:16]
+    with open(net_path, "rb") as fp:
+        net_id = hashlib.sha1(fp.read()).hexdigest()[:16]
     # (a route's index is its number b)
     rlist = [routes.get(b, {"n": "", "k": "pbl", "km": 0}) for b in range(max(routes) + 1)] if routes else []
     out = {"net": net_id, "routes": rlist, "pieces": pieces, "props": props, "stats": clean.get("stats", {})}
     path = os.path.join(SITE, "data", "bikes.json")
-    json.dump(out, open(path, "w"), separators=(",", ":"))
+    with open(path, "w") as fp:
+        json.dump(out, fp, separators=(",", ":"))
     print(f"bikes: {len(routes)} routes, {len(pieces)} lines; {attached_m / max(total_m, 1):.0%} of "
           f"{total_m / 1000:.0f} km runs beside transit lines ({moved} runs on the far side from a street "
           f"alongside); {os.path.getsize(path) / 1e6:.1f} MB")

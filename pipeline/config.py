@@ -53,7 +53,7 @@ FEEDS = [
     {"key": "pt", "url": "https://prod.piercetransit.org/GTFS/gtfs.zip",
      "fallback": "https://gtfs.sound.obaweb.org/prod/3_gtfs.zip",
      "agency": {"3": "3", "40": "40"}, "default": "3"},
-    {"key": "et", "url": "https://everett.prod.mapstrat.com/current/google_transit.zip",
+    {"key": "et", "url": "https://everett.mapstrat.com/current/google_transit.zip",
      "fallback": "https://gtfs.sound.obaweb.org/prod/97_gtfs.zip",
      "agency": {"1": "97"}, "default": "97"},
     {"key": "wsf", "url": "https://business.wsdot.wa.gov/Transit/csv_files/wsf/google_transit.zip",

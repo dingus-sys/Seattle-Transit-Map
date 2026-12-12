@@ -35,26 +35,45 @@ const limits = (frame) => ({ start: 40 + 4 * frame, gone: 40 + FADE_MS + 6 * fra
     await page.waitForTimeout(500);
     const hs = () => page.evaluate(() => window.__atlas.hoverState());
 
-    // two single-route lines that really take the hover, and a spot well away from every line
-    // (and from stops and place names, which take the pointer before a line does: a route held from
-    // a slow approach keeps it there, but one jumped onto from another route does not)
+    // two single-route compiled strands that really take the hover, and a spot well away from every line
+    // (sampled along the compiled offset strand coordinate rather than raw centerlines, and away from
+    // stops and place names which take the pointer before a line does)
     const cands = await page.evaluate(() => {
-      const out = [], map = window.__map;
-      for (let y = 260; y < 700; y += 7) for (let x = 560; x < 1150; x += 7) {
-        const rs = window.__atlas.routesAt({ x, y }, 2);
-        if (!(rs && rs.length === 1) || out.some((p) => p.id === rs[0].id || Math.hypot(p.x - x, p.y - y) < 90)) continue;
-        if (window.__atlasStopAt({ x, y }) || map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]])
-          .some((f) => (f.layer.type === 'symbol' && !/^(net|sel|hov)/.test(f.layer.id)) || /^(destinations|poi)/.test(f.layer.id))) continue;
-        out.push({ x, y, id: rs[0].id });
+      const out = [], map = window.__map, A = window.__atlas, R = 6378137;
+      for (const f of A.lastFeats()) {
+        const p = f.properties;
+        if (p.g === 'water' || f.geometry.coordinates.length < 2) continue;
+        const so = p.so ? p.so.split(',').map((x) => x.split(':').map(Number)) : [[p.r, 0]];
+        const cs = f.geometry.coordinates;
+        for (let k = 0; k < cs.length - 1; k++) {
+          const a = cs[k], b = cs[k + 1];
+          const kx = Math.cos(a[1] * Math.PI / 180) * Math.PI * R / 180, ky = Math.PI * R / 180;
+          const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky, L = Math.hypot(dx, dy);
+          if (L < 8) continue;
+          const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          for (const [idx, off] of so) {
+            if (idx < 0) continue;
+            const id = A.lineId(idx);
+            if (!id || out.some((q) => q.id === id)) continue;
+            const s = map.project([mid[0] + (dy / L) * off / kx, mid[1] - (dx / L) * off / ky]);
+            if (s.x < 460 || s.x > 1150 || s.y < 140 || s.y > 700) continue;
+            if (out.some((q) => Math.hypot(q.x - s.x, q.y - s.y) < 90)) continue;
+            const pk = window.__atlasPick({ x: s.x, y: s.y }) || {};
+            if (pk.r !== id) continue;
+            if (window.__atlasStopAt({ x: s.x, y: s.y }) || map.queryRenderedFeatures([[s.x - 9, s.y - 9], [s.x + 9, s.y + 9]])
+              .some((h) => (h.layer.type === 'symbol' && !/^(net|sel|hov)/.test(h.layer.id)) || /^(destinations|poi|stop|badge)/.test(h.layer.id))) continue;
+            out.push({ x: s.x, y: s.y, id });
+          }
+        }
       }
       return out;
     });
     const pts = [];
     for (const c of cands) {
-      await page.mouse.move(c.x - 25, c.y - 25); await page.mouse.move(c.x, c.y, { steps: 4 });
+      await page.mouse.move(1270, 810); await page.waitForTimeout(300);
+      await page.mouse.move(c.x, c.y);
       await page.waitForTimeout(600);
       if ((await hs()).key.includes(c.id)) pts.push(c);
-      await page.mouse.move(1270, 810); await page.waitForTimeout(400);
       if (pts.length >= 2) break;
     }
     // (not on the way from the first route to its card: there the card waits for the pointer, and
@@ -70,7 +89,7 @@ const limits = (frame) => ({ start: 40 + 4 * frame, gone: 40 + FADE_MS + 6 * fra
       const away = (x, y) => !p0 || !c || x < Math.min(p0.x, c.l) - 40 || x > Math.max(p0.x, c.r) + 40 || y < Math.min(p0.y, c.t) - 40 || y > Math.max(p0.y, c.b) + 40;
       for (let y = 300; y < 700; y += 10) for (let x = 600; x < 1150; x += 10) {
         const rs = window.__atlas.routesAt({ x, y }, 40);
-        if ((!rs || !rs.length) && away(x, y)) return { x, y };
+        if ((!rs || !rs.length) && !window.__atlasPick({ x, y }) && away(x, y)) return { x, y };
       }
       return null;
     }, [pts[0] || null, card]);

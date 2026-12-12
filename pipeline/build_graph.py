@@ -17,6 +17,7 @@ smear. Fix, in four steps:
 
 The web page draws each (edge, route) pair with a pixel offset derived from that order.
 """
+import pathlib
 import json
 import math
 import os
@@ -86,7 +87,8 @@ def freeway_lines():
             continue
         out, tunnels = [], []
         for tx, ty in tiles:
-            d = mapbox_vector_tile.decode(open(path(tx, ty), "rb").read(), default_options={"y_coord_down": True})
+            with open(path(tx, ty), "rb") as fp:
+                d = mapbox_vector_tile.decode(fp.read(), default_options={"y_coord_down": True})
             tr = d.get("transportation")
             if not tr:
                 continue
@@ -119,10 +121,12 @@ def freeway_lines():
             merged = linemerge([LineString(t) for t, p in zip(tunnels, parts) if blob.intersects(p)])
             out += [[list(c) for c in m.coords] for m in getattr(merged, "geoms", [merged])]
         if out:
-            json.dump({"source": f"OpenFreeMap {v}, z{z}", "lines": out}, open(FREEWAYS, "w"), separators=(",", ":"))
+            with open(FREEWAYS, "w") as fp:
+                json.dump({"source": f"OpenFreeMap {v}, z{z}", "lines": out}, fp, separators=(",", ":"))
             return out
     if os.path.exists(FREEWAYS):
-        return json.load(open(FREEWAYS))["lines"]
+        with open(FREEWAYS) as fp:
+            return json.load(fp)["lines"]
     return []
 
 
@@ -151,8 +155,10 @@ def load_routes(*, prefer_matched=True):
     # the shapes matched to the street network (match_shapes.py), else the agencies' own
     matched = os.path.join(CACHE, "route_shapes_matched.json")
     source = matched if prefer_matched and os.path.exists(matched) else os.path.join(CACHE, "route_shapes.json")
-    shapes = json.load(open(source))
-    meta = json.load(open(os.path.join(SITE, "data", "routes.json")))
+    with open(source) as fp:
+        shapes = json.load(fp)
+    with open(os.path.join(SITE, "data", "routes.json")) as fp:
+        meta = json.load(fp)
     rank = {r["id"]: i for i, r in enumerate(meta["routes"])}
     region = box(REGION["west"], REGION["south"], REGION["east"], REGION["north"])
     rail_box = box(RAIL_REGION["west"], RAIL_REGION["south"], RAIL_REGION["east"], RAIL_REGION["north"])
@@ -389,43 +395,51 @@ def merge_chains(g, same=lambda e1, e2: True):
 
 def contract_short(g, max_len):
     """Collapse short junction-to-junction edges into a single node."""
-    changed = True
-    while changed:
-        changed = False
-        for eid in sorted(g.edges, key=lambda k: g.length(k) if k in g.edges else 0):
-            if eid not in g.edges:
-                continue
-            e = g.edges[eid]
-            a, b = e["a"], e["b"]
-            if a == b or g.length(eid) >= max_len or g.deg(a) < 3 and g.deg(b) < 3:
-                continue
-            if g.deg(a) == 1 or g.deg(b) == 1:
-                continue
-            if any(g.other(k, b) == a for k in g.adj[b] if k != eid):
-                # b also reaches a some other way (a bubble: a loop ramp, a couplet, a divided
-                # carriageway): folding b into a would turn that other edge into a self-loop,
-                # with no second path left for collapse_bubbles to fold it onto instead.
-                continue
-            g.remove(eid)
-            pa, pb = g.pos[a], g.pos[b]
-            mid = ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2)
-            g.pos[a] = mid
-            for other in list(g.adj[b]):
-                oe = g.edges[other]
-                if oe["a"] == b:
-                    oe["a"] = a
-                if oe["b"] == b:
-                    oe["b"] = a
-                g.adj[a].add(other)
-            del g.adj[b]
-            for k in g.adj[a]:
-                oe = g.edges[k]
-                if oe["a"] == a:
-                    oe["c"][0] = mid
-                if oe["b"] == a:
-                    oe["c"][-1] = mid
-            changed = True
-            break
+    import heapq
+    ver = {k: 0 for k in g.edges}
+    pq = []
+    for k in g.edges:
+        L = g.length(k)
+        if L < max_len:
+            pq.append((L, k, 0))
+    heapq.heapify(pq)
+    while pq:
+        L, eid, v = heapq.heappop(pq)
+        if eid not in g.edges or ver.get(eid) != v:
+            continue
+        e = g.edges[eid]
+        a, b = e["a"], e["b"]
+        if a == b or L >= max_len or (g.deg(a) < 3 and g.deg(b) < 3):
+            continue
+        if g.deg(a) == 1 or g.deg(b) == 1:
+            continue
+        if any(g.other(k, b) == a for k in g.adj[b] if k != eid):
+            # b also reaches a some other way (a bubble: a loop ramp, a couplet, a divided
+            # carriageway): folding b into a would turn that other edge into a self-loop,
+            # with no second path left for collapse_bubbles to fold it onto instead.
+            continue
+        g.remove(eid)
+        pa, pb = g.pos[a], g.pos[b]
+        mid = ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2)
+        g.pos[a] = mid
+        for other in list(g.adj[b]):
+            oe = g.edges[other]
+            if oe["a"] == b:
+                oe["a"] = a
+            if oe["b"] == b:
+                oe["b"] = a
+            g.adj[a].add(other)
+        del g.adj[b]
+        for k in g.adj[a]:
+            oe = g.edges[k]
+            if oe["a"] == a:
+                oe["c"][0] = mid
+            if oe["b"] == a:
+                oe["c"][-1] = mid
+            nk = g.length(k)
+            ver[k] = ver.get(k, 0) + 1
+            if nk < max_len:
+                heapq.heappush(pq, (nk, k, ver[k]))
 
 
 def chaikin(coords, n=2):
@@ -458,19 +472,26 @@ def split_at_line_ends(g, routes, near=None):
     from shapely.geometry import Point
     near = near or SNAP
     eids = list(g.edges)
-    tree = shapely.STRtree([LineString(g.edges[k]["c"]) for k in eids])
-    fresh = []  # edges made by splits in this pass (not in the tree)
+    geoms = [LineString(g.edges[k]["c"]) for k in eids]
+    geom_map = dict(zip(eids, geoms))
+    tree = shapely.STRtree(geoms)
+    fresh = {}  # newly split edges: eid -> (minx, miny, maxx, maxy)
     split = 0
     for slug, rg in routes.items():
         for part in getattr(rg, "geoms", [rg]):
             for pt in (part.coords[0], part.coords[-1]):
+                px, py = pt
                 P = Point(pt)
-                cands = [eids[i] for i in tree.query(P, predicate="dwithin", distance=near)] + fresh
+                cands = [eids[i] for i in tree.query(P, predicate="dwithin", distance=near)]
+                cands.extend(
+                    fid for fid, (x0, y0, x1, y1) in fresh.items()
+                    if x0 - near <= px <= x1 + near and y0 - near <= py <= y1 + near
+                )
                 best = None
                 for eid in cands:
-                    if eid not in g.edges:
+                    line = geom_map.get(eid)
+                    if line is None:
                         continue
-                    line = LineString(g.edges[eid]["c"])
                     d = line.distance(P)
                     if d < near and (best is None or d < best[0]):
                         best = (d, eid, line)
@@ -498,8 +519,13 @@ def split_at_line_ends(g, routes, near=None):
                 g.pos[nid] = (q.x, q.y)
                 a, b = e["a"], e["b"]
                 g.remove(eid)
-                fresh.append(g.add(a, nid, first + [(q.x, q.y)]))
-                fresh.append(g.add(nid, b, [(q.x, q.y)] + list(rest)))
+                fresh.pop(eid, None)
+                geom_map.pop(eid, None)
+                for u, v, nc in ((a, nid, first + [(q.x, q.y)]), (nid, b, [(q.x, q.y)] + list(rest))):
+                    k = g.add(u, v, nc)
+                    ls = LineString(nc)
+                    geom_map[k] = ls
+                    fresh[k] = ls.bounds
                 split += 1
     return split
 
@@ -831,6 +857,75 @@ def _peel_folded_stubs(g, routes, before_edges, before_deg):
     return peeled
 
 
+def _prep_parts(routes):
+    """Precompute segment vectors and bounding boxes per route for fast tangent queries."""
+    out = {}
+    for slug, rg in routes.items():
+        parts = []
+        for p in getattr(rg, "geoms", [rg]):
+            if len(p.coords) < 2:
+                continue
+            c = np.asarray(p.coords)
+            a, b = c[:-1], c[1:]
+            ab = b - a
+            l2 = (ab ** 2).sum(1)
+            sx0, sx1 = np.minimum(a[:, 0], b[:, 0]), np.maximum(a[:, 0], b[:, 0])
+            sy0, sy1 = np.minimum(a[:, 1], b[:, 1]), np.maximum(a[:, 1], b[:, 1])
+            parts.append((a, ab, l2, sx0, sy0, sx1, sy1,
+                          float(sx0.min()), float(sy0.min()), float(sx1.max()), float(sy1.max())))
+        out[slug] = parts
+    return out
+
+
+def _poly_mid_tangent(coords):
+    """Midpoint and unit tangent (over a +/-15 m window) of a polyline, or None if degenerate."""
+    if len(coords) < 2:
+        return None
+    pts = np.asarray(coords, dtype=float)
+    seg = np.diff(pts, axis=0)
+    d = np.hypot(seg[:, 0], seg[:, 1])
+    cum = np.concatenate(([0.0], np.cumsum(d)))
+    L = float(cum[-1])
+    if L < 2.0:
+        return None
+
+    def interp(s):
+        i = min(max(int(np.searchsorted(cum, s, side="right")) - 1, 0), len(pts) - 2)
+        den = float(d[i])
+        f = (s - float(cum[i])) / den if den > 1e-9 else 0.0
+        return pts[i] + f * seg[i]
+
+    m = interp(L * 0.5)
+    t = interp(min(L, L * 0.5 + 15.0)) - interp(max(0.0, L * 0.5 - 15.0))
+    tn = float(np.linalg.norm(t))
+    if tn < 1e-6:
+        return None
+    return m, t / tn
+
+
+def _poly_dir(mt, parts_list, snap):
+    """Direction of travel of `parts_list` along tangent sample `mt`: 1=fwd, 2=back, 0=both/unknown."""
+    if mt is None or not parts_list:
+        return 0
+    m, t = mt
+    mx, my = float(m[0]), float(m[1])
+    fwd_hit = back_hit = False
+    for a, ab, l2, sx0, sy0, sx1, sy1, x0, y0, x1, y1 in parts_list:
+        if mx < x0 - snap or mx > x1 + snap or my < y0 - snap or my > y1 + snap:
+            continue
+        mask = (mx >= sx0 - snap) & (mx <= sx1 + snap) & (my >= sy0 - snap) & (my <= sy1 + snap)
+        if not mask.any():
+            continue
+        am, abm, l2m = a[mask], ab[mask], l2[mask]
+        tt = np.clip(((m - am) * abm).sum(1) / np.maximum(l2m, 1e-9), 0, 1)
+        dist = np.hypot(*(am + abm * tt[:, None] - m).T)
+        cos = (abm @ t) / np.sqrt(np.maximum(l2m, 1e-9))
+        near = (dist < snap) & (np.abs(cos) > 0.6)
+        fwd_hit |= bool((cos[near] > 0).any())
+        back_hit |= bool((cos[near] < 0).any())
+    return 1 if fwd_hit and not back_hit else 2 if back_hit and not fwd_hit else 0
+
+
 def collapse_bubbles(g, mask=None, routes=None):
     """Fold side-by-side detours into one line.
 
@@ -838,12 +933,13 @@ def collapse_bubbles(g, mask=None, routes=None):
     interchange, a loop ramp, a pair of parallel carriageways) the network has a "bubble": two
     paths between the same junctions. When the second path carries every route of the first,
     the first is dropped and its routes move over. Near freeways bubbles up to 1.2 km long and
-    160 m wide are folded. In town they are folded up to 900 m long and 130 m apart: a block or
-    a bit more, so a one-way pair or a route that takes the next street over for a stretch is
-    drawn as one bundle on the busier street instead of two lines that part and rejoin. (Wider
-    pairs, such as 2nd and 4th Ave, stay apart.)"""
+    160 m wide are folded. In town they are folded up to 900 m long and 130 m apart, except
+    opposing one-way street couplets wider than 45 m (e.g. Terry Ave N & Westlake Ave N in SLU),
+    which stay on separate streets."""
     import heapq
     near_fwy = mask.buffer(150) if mask is not None else None
+    route_parts = _prep_parts(routes) if routes is not None else None
+    edge_dir_cache, path_dir_cache = {}, {}
     before_edges = {k: (e["a"], e["b"], e["lines"]) for k, e in g.edges.items()} if routes is not None else None
     before_deg = defaultdict(lambda: defaultdict(int))
     if routes is not None:
@@ -898,8 +994,34 @@ def collapse_bubbles(g, mask=None, routes=None):
                 c = g.coords_from(k, n)
                 coords += c if not coords else c[1:]
                 n = g.other(k, n)
-            if line.hausdorff_distance(LineString(coords)) > max_sep:
+            hd = line.hausdorff_distance(LineString(coords))
+            if hd > max_sep:
                 continue
+            if not fwy and route_parts is not None and hd > 45.0:
+                pkey = (a, tuple(path))
+                e_mt = p_mt = None
+                opposing = False
+                for slug in e["lines"]:
+                    parts = route_parts.get(slug, ())
+                    ek = (eid, a, slug)
+                    if ek not in edge_dir_cache:
+                        if e_mt is None:
+                            e_mt = _poly_mid_tangent(g.coords_from(eid, a))
+                        edge_dir_cache[ek] = _poly_dir(e_mt, parts, SNAP + 8)
+                    de = edge_dir_cache[ek]
+                    if de not in (1, 2):
+                        continue
+                    pk = (pkey, slug)
+                    if pk not in path_dir_cache:
+                        if p_mt is None:
+                            p_mt = _poly_mid_tangent(coords)
+                        path_dir_cache[pk] = _poly_dir(p_mt, parts, SNAP + 8)
+                    dp = path_dir_cache[pk]
+                    if dp in (1, 2) and de != dp:
+                        opposing = True
+                        break
+                if opposing:
+                    continue
             for k in path:
                 g.edges[k]["lines"] = g.edges[k]["lines"] | e["lines"]
             g.remove(eid)
@@ -982,7 +1104,7 @@ def refine_geometry(g, routes, rank):
     moved = pinned = 0
     street_jn = None
     if os.path.exists(JUNCTIONS):
-        pts = json.load(open(JUNCTIONS))
+        pts = json.loads(pathlib.Path(JUNCTIONS).read_text())
         xs, ys = fwd.transform([q[0] for q in pts], [q[1] for q in pts])
         geoms = [Point(x, y) for x, y in zip(xs, ys)]
         street_jn = (geoms, shapely.STRtree(geoms))
@@ -1360,7 +1482,7 @@ def water_direct(routes):
             part = part.simplify(8)
             if part.length < 50:
                 continue
-            if kept and part.difference(unary_union(kept).buffer(120)).length < 0.2 * part.length:
+            if kept and part.difference(unary_union(kept).buffer(120)).length < 80.0:
                 continue  # the same crossing again (return trip)
             kept.append(part)
             c = list(part.coords)
@@ -1410,7 +1532,8 @@ def main():
     extend_rail(out_edges, beyond, li)
     out = {"lines": lines, "edges": out_edges}
     path = os.path.join(SITE, "data", "network.json")
-    json.dump(out, open(path, "w"), separators=(",", ":"))
+    with open(path, "w") as fp:
+        json.dump(out, fp, separators=(",", ":"))
     multi = sum(1 for e in out_edges if len(e["l"]) > 1)
     print(f"wrote {len(out_edges)} edges ({multi} shared), {os.path.getsize(path)/1e6:.2f} MB")
 

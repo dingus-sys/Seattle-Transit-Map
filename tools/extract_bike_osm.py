@@ -10,6 +10,7 @@ to pipeline/bike_osm.json.gz, which pipeline/clean_bikes.py snaps the bike netwo
 Needs the network (it downloads the z14 tiles if they are not cached):
     python3 tools/extract_bike_osm.py
 """
+import pathlib
 import gzip
 import json
 import math
@@ -35,7 +36,7 @@ NEAR = 40.0
 def main():
     if not ms.tile_dir():
         ms.download_tiles()
-    feats = json.load(open(TRAILS))["features"]
+    feats = json.loads(pathlib.Path(TRAILS).read_text())["features"]
     if os.path.exists(SDOT):
         sd = json.load(gzip.open(SDOT, "rt"))
         feats = feats + [f for lay in sd["layers"].values() for f in lay["features"]]
@@ -53,7 +54,7 @@ def main():
         f = os.path.join(base, str(tx), f"{ty}.pbf")
         if not os.path.exists(f):
             continue
-        d = mapbox_vector_tile.decode(open(f, "rb").read(), default_options={"y_coord_down": True})
+        d = mapbox_vector_tile.decode(pathlib.Path(f).read_bytes(), default_options={"y_coord_down": True})
         tr = d.get("transportation")
         if not tr:
             continue

@@ -9,6 +9,7 @@ import json
 import math
 import os
 
+from config import REGION  # noqa: E402
 import build_graph as graph
 import numpy as np
 import shapely
@@ -102,7 +103,9 @@ def load_stops_by_route():
     with open(path) as f:
         data = json.load(f)
     stops_by_slug = {}
-    for s in data.get("stops", []):
+    for s in data.get("stops", []) + data.get("stations", []):
+        if s.get("ext"):
+            continue
         pt = Point(graph.fwd.transform(s["lon"], s["lat"]))
         for r in s.get("routes", []):
             stops_by_slug.setdefault(r, []).append((pt, s["id"]))
@@ -266,36 +269,67 @@ def bridge_route_components(g, surface, max_gap=25000.0):
                                     best = (part, s1, n1, d1, s2, n2, d2, gap)
 
             if not best:
-                break
-            part, s1, n1, d1, s2, n2, d2, gap = best
-            lo, hi = min(s1, s2), max(s1, s2)
-            sub = substring(part, lo, hi)
-            a = n1 if s1 < s2 else n2
-            b = n2 if s1 < s2 else n1
-            # Avoid drawing a sideways V-detour when the matched shape sits farther to the side than the bridge.
-            if d1 + d2 > gap and gap < 80:
+                # If REGION clipping severed an excursion just outside the map border (e.g. wta-27 at 48.85),
+                # connect component endpoints that both lie right on the REGION border within 1 km.
+                # Test border proximity in lon/lat so UTM convergence across REGION does not skew edges.
+                on_border = set()
+                for comp in comps:
+                    for n in comp:
+                        lon, lat = graph.inv.transform(*g.pos[n])
+                        if min(abs(lon - REGION["west"]), abs(lon - REGION["east"]),
+                               abs(lat - REGION["south"]), abs(lat - REGION["north"])) <= 0.001:
+                            on_border.add(n)
+                b_pair = None
+                b_dist = 1000.0
+                for c1_idx in range(len(comps)):
+                    for c2_idx in range(c1_idx + 1, len(comps)):
+                        for n1 in comps[c1_idx]:
+                            x1, y1 = g.pos[n1]
+                            for n2 in comps[c2_idx]:
+                                x2, y2 = g.pos[n2]
+                                d_b = math.hypot(x2 - x1, y2 - y1)
+                                lim = b_dist if (n1 in on_border and n2 in on_border) else min(b_dist, 80.0)
+                                if 5.0 < d_b < lim:
+                                    b_dist = d_b
+                                    b_pair = (n1, n2)
+                if not b_pair:
+                    break
+                a, b = b_pair
                 coords = [g.pos[a], g.pos[b]]
             else:
-                coords = [g.pos[a]] + list(sub.coords)[1:-1] + [g.pos[b]]
+                part, s1, n1, d1, s2, n2, d2, gap = best
+                lo, hi = min(s1, s2), max(s1, s2)
+                sub = substring(part, lo, hi)
+                a = n1 if s1 < s2 else n2
+                b = n2 if s1 < s2 else n1
+                # Avoid drawing a sideways V-detour when the matched shape sits farther to the side than the bridge.
+                if d1 + d2 > gap and gap < 80:
+                    coords = [g.pos[a], g.pos[b]]
+                else:
+                    coords = [g.pos[a]] + list(sub.coords)[1:-1] + [g.pos[b]]
 
+            comp_of = {n: idx for idx, comp in enumerate(comps) for n in comp}
             key = frozenset((a, b))
-            existing = None
-            for k, e in g.edges.items():
-                if frozenset((e["a"], e["b"])) == key:
-                    existing = k
-                    break
-                elif LineString(e["c"]).hausdorff_distance(LineString(coords)) < 30:
-                    existing = k
-                    break
+            existing = next((k for k, e in g.edges.items() if frozenset((e["a"], e["b"])) == key), None)
+            if existing is None:
+                bridge_ls = LineString(coords)
+                for k, e in g.edges.items():
+                    ca, cb = comp_of.get(e["a"]), comp_of.get(e["b"])
+                    if ca is not None and cb is not None and ca != cb and LineString(e["c"]).hausdorff_distance(bridge_ls) < 30:
+                        existing = k
+                        break
 
             if existing is not None:
-                g.edges[existing]["lines"] |= {slug}
+                ge = g.edges[existing]
+                ge["lines"] |= {slug}
+                ea, eb = ge["a"], ge["b"]
             else:
                 g.add(a, b, coords, frozenset({slug}))
+                ea, eb = a, b
             bridged += 1
 
-            adj.setdefault(a, []).append(b)
-            adj.setdefault(b, []).append(a)
+            adj.setdefault(ea, []).append(eb)
+            adj.setdefault(eb, []).append(ea)
             comps = _connected_components()
     return bridged
 
@@ -332,6 +366,89 @@ def open_skinny_loops(g, min_roundness=0.15, min_stub=15.0):
         g.edges[k].update(order=list(e.get("order", sorted(e["lines"]))), dirs={s: 0 for s in e["lines"]})
         opened += 1
     return opened, removed
+
+
+def prune_micro_loops(g, max_len=150.0, max_routes=2, min_stub=20.0):
+    """Collapse non-P&R micro-loops (<80 m overall, or <150 m with <=2 routes) at existing junctions."""
+    opened = removed = 0
+    for eid in [k for k, e in g.edges.items() if e["a"] == e["b"]]:
+        e = g.edges[eid]
+        c = e["c"]
+        if len(c) < 3:
+            continue
+        L = LineString(c).length
+        if L >= 80.0 and not (L < max_len and len(e["lines"]) <= max_routes):
+            continue
+        if len(g.adj.get(e["a"], ())) < 2:
+            continue
+        far = max(range(len(c)), key=lambda i: math.dist(c[0], c[i]))
+        span = math.dist(c[0], c[far])
+        g.remove(eid)
+        if span < min_stub:
+            removed += 1
+            continue
+        tip = max(g.pos) + 1
+        g.pos[tip] = tuple(c[far])
+        k = g.add(e["a"], tip, [c[0], c[far]] if far == 1 else c[:far + 1], e["lines"])
+        g.edges[k].update(order=list(e.get("order", sorted(e["lines"]))), dirs={s: 0 for s in e["lines"]})
+        opened += 1
+    return opened, removed
+
+
+def _clean_poly_pts(pts, max_ang=135.0, max_arm=45.0):
+    """Drop <0.5 m near-duplicate vertices, <1 deg collinear vertices (<20 m), and sharp >135 deg zig-zag hooks."""
+    pts = [tuple(p) for p in pts]
+    if len(pts) < 3:
+        return pts
+    changed = True
+    while changed and len(pts) >= 3:
+        changed = False
+        out = [pts[0]]
+        for p in pts[1:-1]:
+            if math.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) < 0.5:
+                changed = True
+                continue
+            out.append(p)
+        if math.hypot(pts[-1][0] - out[-1][0], pts[-1][1] - out[-1][1]) < 0.5 and len(out) >= 2:
+            out.pop()
+            changed = True
+        out.append(pts[-1])
+        pts = out
+        if len(pts) < 3:
+            break
+        kept = [pts[0]]
+        i = 1
+        while i < len(pts) - 1:
+            ax, ay = pts[i][0] - kept[-1][0], pts[i][1] - kept[-1][1]
+            bx, by = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+            la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+            if la < 0.5 or lb < 0.5:
+                changed = True
+                i += 1
+                continue
+            dot = max(-1.0, min(1.0, (ax * bx + ay * by) / (la * lb)))
+            ang = math.degrees(math.acos(dot))
+            if (ang < 1.0 and min(la, lb) < 20.0) or (ang > max_ang and min(la, lb) < max_arm):
+                changed = True
+                i += 1
+                continue
+            kept.append(pts[i])
+            i += 1
+        kept.append(pts[-1])
+        pts = kept
+    return pts
+
+
+def prune_spikes(g, max_ang=135.0, max_arm=45.0):
+    """Remove sharp intra-edge reversals (>135 deg with short arm <45 m) and redundant vertices."""
+    pruned = 0
+    for e in g.edges.values():
+        before = len(e["c"])
+        cleaned = _clean_poly_pts(e["c"], max_ang=max_ang, max_arm=max_arm)
+        if len(cleaned) >= 2 and len(cleaned) < before:
+            e["c"] = cleaned
+            pruned += before - len(cleaned)
+    return pruned
 
 
 def load_network(path):
@@ -381,6 +498,31 @@ def write_network(path, net, g, other, surface, rank, mask):
         lon, lat = graph.inv.transform(*zip(*simple.coords))
         coords = [[round(x, 6), round(y, 6)] for x, y in zip(lon, lat)]
         coords = [coords[0]] + [c for p, c in zip(coords, coords[1:]) if c != p]
+        if len(coords) >= 3:
+            mx, my = graph.fwd.transform(*zip(*coords))
+            mpts = list(zip(mx, my))
+            # Filter indices keeping endpoints, matching _clean_poly_pts after 6-dec rounding
+            keep_idx = list(range(len(mpts)))
+            changed = True
+            while changed and len(keep_idx) >= 3:
+                changed = False
+                nxt = [keep_idx[0]]
+                for pos in range(1, len(keep_idx) - 1):
+                    p0, p1, p2 = mpts[nxt[-1]], mpts[keep_idx[pos]], mpts[keep_idx[pos + 1]]
+                    ax, ay = p1[0] - p0[0], p1[1] - p0[1]
+                    bx, by = p2[0] - p1[0], p2[1] - p1[1]
+                    la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+                    if la < 0.5 or lb < 0.5:
+                        changed = True
+                        continue
+                    ang = math.degrees(math.acos(max(-1.0, min(1.0, (ax * bx + ay * by) / (la * lb)))))
+                    if (ang < 1.0 and min(la, lb) < 20.0) or (ang > 135.0 and min(la, lb) < 45.0):
+                        changed = True
+                        continue
+                    nxt.append(keep_idx[pos])
+                nxt.append(keep_idx[-1])
+                keep_idx = nxt
+            coords = [coords[i] for i in keep_idx]
         if len(coords) < 2:
             continue
         rec = {"c": coords, "l": [line_index[s] for s in slugs]}
@@ -388,6 +530,13 @@ def write_network(path, net, g, other, surface, rank, mask):
         if any(directions):
             rec["d"] = directions
         other.append(rec)
+    for rec in other:
+        if len(rec["c"]) >= 3:
+            mpts = list(zip(*graph.fwd.transform(*zip(*rec["c"]))))
+            cleaned = _clean_poly_pts(mpts, max_ang=135.0, max_arm=70.0)
+            if 2 <= len(cleaned) < len(rec["c"]):
+                lon, lat = graph.inv.transform(*zip(*cleaned))
+                rec["c"] = [[round(x, 6), round(y, 6)] for x, y in zip(lon, lat)]
     net["edges"] = other
     with open(path, "w") as f:
         json.dump(net, f, separators=(",", ":"))
@@ -416,8 +565,15 @@ def main():
     # repaired along one street are separate copies a few meters apart: put them on one edge.
     stretches, duplicates, welded = merge_parallel_copies(g, mask=mask)
     opened, spikes = open_skinny_loops(g)
+    ml_open, ml_drop = prune_micro_loops(g)
+    comp_bridged2 = bridge_route_components(g, surface, max_gap=25000.0)
+    if comp_bridged2:
+        stretches2, duplicates2, welded2 = merge_parallel_copies(g, mask=mask)
+        stretches, duplicates, welded = stretches + stretches2, duplicates + duplicates2, welded + welded2
+    pruned_pts = prune_spikes(g)
     print(f"shared streets: {stretches} stretches and {duplicates} duplicate edges merged onto one "
-          f"bundle, {welded} pieces welded; {opened} more dead ends, {spikes} more spikes removed", flush=True)
+          f"bundle, {welded} pieces welded; {opened + ml_open} more dead ends, {spikes + ml_drop} more spikes removed, "
+          f"{comp_bridged2} post-merge gaps bridged, {pruned_pts} reversal/redundant vertices pruned", flush=True)
     write_network(path, net, g, other, surface, rank, mask)
 
 

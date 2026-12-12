@@ -28,6 +28,7 @@ Output: pipeline/bikes_clean.json (a FeatureCollection of pieces; properties kee
 add `b`, the route id, and `bn`, the route's name; `stats.sdot_miles` holds the miles of each kind in
 SDOT's own network, for the key's shares). build_bikes.py places it beside the transit lines.
 """
+import pathlib
 import gzip
 import json
 import math
@@ -69,7 +70,11 @@ MEET_COUNTY = 15.0
 CROSS_M = 40.0      # one street's bike route is carried across a crossing this wide
 MIN_PIECE = 25.0    # leftovers shorter than this are dropped
 NODE_M = 8.0        # ends within 8 m meet
-TRAIL_GAP_M = 800.0 # two pieces of one named trail this close are one route (a gap where streets carry it)
+TRAIL_GAP_M = 4500.0  # named regional trails broken across a bridge or street stretch (e.g. I-90, Eastrail, Ship Canal)
+STREET_GAP_M = 250.0  # collinear same-street SDOT bike route gaps across intersections/bridges
+KIND_FAMILY = {"trail": "trail", "unpaved": "trail", "pbl": "sep", "offst": "sep",
+               "buffered": "lane", "lane": "lane", "climb": "lane", "greenway": "greenway",
+               "sharrow": "sharrow", "unknown": "unknown"}
 ROAD = {"motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "busway"}
 PATHS = {"path", "track", "cycleway"}
 # SDOT's kinds (its CATEGORY codes; no code is "Unidentified"), with its own names
@@ -123,8 +128,10 @@ def kind(p):
 
 def norm_name(n):
     n = (n or "").lower()
-    n = re.sub(r"\(.*?\)", "", n).replace("-", " ").replace("trail", "").replace("connector", "")
-    return re.sub(r"\s+", " ", n).strip()
+    n = re.sub(r"\(.*?\)", "", n).replace("-", " ")
+    n = re.sub(r"\b(?:trail|connector)\b", "", n)
+    n = re.sub(r"^sr\s+", "", re.sub(r"\s+", " ", n).strip())
+    return n
 
 
 TIDY = {"Ne": "NE", "Nw": "NW", "Se": "SE", "Sw": "SW", "Bv": "Blvd", "Py": "Pkwy", "Av": "Ave", "Wy": "Way",
@@ -446,6 +453,39 @@ def snap(pts, k, ways):
     return out, on
 
 
+def _prune_foldbacks(pts, keep_ends=True, max_ang=125.0, max_arm=45.0):
+    """Drop sharp out-and-back foldback spurs (>max_ang with short arm <max_arm) cleanly."""
+    if len(pts) < 3:
+        return pts
+    arr = np.asarray(pts, float)
+    changed = True
+    while changed and len(arr) >= 3:
+        changed = False
+        kept = [arr[0]]
+        i = 1
+        while i < len(arr) - 1:
+            ax, ay = arr[i][0] - kept[-1][0], arr[i][1] - kept[-1][1]
+            bx, by = arr[i + 1][0] - arr[i][0], arr[i + 1][1] - arr[i][1]
+            la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+            if la < 0.3 or lb < 0.3:
+                changed = True
+                i += 1
+                continue
+            dot = max(-1.0, min(1.0, (ax * bx + ay * by) / (la * lb)))
+            ang = math.degrees(math.acos(dot))
+            if (ang > max_ang and min(la, lb) < max_arm) or (ang < 1.0 and min(la, lb) < 15.0):
+                changed = True
+                i += 1
+                continue
+            kept.append(arr[i])
+            i += 1
+        kept.append(arr[-1])
+        arr = np.asarray(kept, float)
+    if not keep_ends and len(arr) >= 3:
+        pass
+    return arr
+
+
 def finish(out, on, raw):
     """Round the stretches left off OSM through the source's own points, and ease the joins."""
     res, i, n = [], 0, len(out)
@@ -470,7 +510,7 @@ def finish(out, on, raw):
     pts = np.vstack([r for r in res if len(r)])
     keep = np.r_[True, np.hypot(*np.diff(pts, axis=0).T) > 0.3]
     # the corners left (OSM's own chords round a curve, a turn at a street corner) become arcs
-    return simplify(fillet(simplify(pts[keep], 0.6)), 0.15)
+    return _prune_foldbacks(simplify(fillet(simplify(pts[keep], 0.6)), 0.15))
 
 
 # ---------------------------------------------------------------- doubles
@@ -560,11 +600,13 @@ def close_gaps(pieces):
     tree = STRtree(lines)
     n = 0
 
-    def heading_ok(c, end, t, d):
+    def heading_ang(c, end, t):
         a, b = c[end], c[1 if end == 0 else -2]
         out, to = a - b, t - a
-        ang = math.acos(max(-1.0, min(1.0, float(out @ to) / (np.hypot(*out) * np.hypot(*to) + 1e-9))))
-        return d <= 10 or ang <= math.radians(60)  # (a corner within 10 m is reached whichever way the end turns)
+        return math.acos(max(-1.0, min(1.0, float(out @ to) / (np.hypot(*out) * np.hypot(*to) + 1e-9))))
+
+    def heading_ok(c, end, t, d):
+        return d <= 10 or heading_ang(c, end, t) <= math.radians(60)  # (a corner within 10 m is reached whichever way the end turns)
 
     for i, p in [(i, p) for _ in range(2) for i, p in enumerate(pieces)]:  # twice: a corner reached by one line
         for end in (0, -1):                                                # is then there for the next
@@ -607,7 +649,14 @@ def close_gaps(pieces):
             if best is None or best[0] < 0.3:
                 continue
             t = best[1]
-            p["pts"] = np.vstack([t[None], c]) if end == 0 else np.vstack([c, t[None]])
+            # If the corner point lies behind the current tip (piece overshot the corner), snap the
+            # tip back onto the corner rather than appending a backwards needle spike.
+            if best[0] <= 10 and heading_ang(c, end, t) > math.radians(95):
+                pts_new = c.copy()
+                pts_new[end] = t
+                p["pts"] = _prune_foldbacks(pts_new)
+            else:
+                p["pts"] = _prune_foldbacks(np.vstack([t[None], c]) if end == 0 else np.vstack([c, t[None]]))
             lines[i] = LineString(p["pts"])
             n += 1
     return n
@@ -713,15 +762,48 @@ def join_routes(pieces):
             for j in lt.query(shapely.Point(e), predicate="dwithin", distance=NODE_M):
                 if j != i and pieces[j]["k"] == p["k"]:
                     parent[find(i)] = find(int(j))
-    # one named trail across a short gap
-    tr = [e for e in ends if pieces[e[0]]["k"] in OFF_ROAD and names[e[0]]]
+    # one named trail across a wider bridge/street interruption (same norm_name + trail family)
+    tr = [e for e in ends if pieces[e[0]]["k"] in {"trail", "unpaved"} and names[e[0]]]
     if tr:
         pts = np.array([e[2] for e in tr])
         a, b = STRtree(shapely.points(pts)).query(shapely.points(pts), predicate="dwithin", distance=TRAIL_GAP_M)
         for x, y in zip(a.tolist(), b.tolist()):
             A, B = tr[x], tr[y]
-            if names[A[0]] == names[B[0]] and find(A[0]) != find(B[0]):
+            if A[0] != B[0] and names[A[0]] == names[B[0]] and KIND_FAMILY.get(pieces[A[0]]["k"]) == KIND_FAMILY.get(pieces[B[0]]["k"]):
+                if find(A[0]) != find(B[0]):
+                    parent[find(A[0])] = find(B[0])
+    # collinear same-street SDOT / street gaps (<= 250 m), strictly gated by facing headings
+    st_names = [norm_name(p["p"].get("street") or p["p"].get("name")) for p in pieces]
+    st_ends = [e for e in ends if pieces[e[0]]["k"] not in {"trail", "unpaved"} and len(st_names[e[0]]) >= 2]
+    if st_ends:
+        pts = np.array([e[2] for e in st_ends])
+        a, b = STRtree(shapely.points(pts)).query(shapely.points(pts), predicate="dwithin", distance=STREET_GAP_M)
+        cos30 = math.cos(math.radians(30))
+        for x, y in zip(a.tolist(), b.tolist()):
+            if x >= y:
+                continue
+            A, B = st_ends[x], st_ends[y]
+            if A[0] == B[0] or st_names[A[0]] != st_names[B[0]]:
+                continue
+            if KIND_FAMILY.get(pieces[A[0]]["k"]) != KIND_FAMILY.get(pieces[B[0]]["k"]):
+                continue
+            if find(A[0]) == find(B[0]):
+                continue
+            dx, dy = float(B[2][0] - A[2][0]), float(B[2][1] - A[2][1])
+            d = math.hypot(dx, dy)
+            if d < 1e-3:
                 parent[find(A[0])] = find(B[0])
+                continue
+            ux, uy = dx / d, dy / d
+            hax, hay = math.cos(A[3]), math.sin(A[3])
+            hbx, hby = math.cos(B[3]), math.sin(B[3])
+            # Facing across the gap along the same corridor axis, or tiny <25 m opposite-kerb step with parallel heading.
+            collinear = (ux * hax + uy * hay) > cos30 and (-ux * hbx - uy * hby) > cos30
+            lateral_jog = d <= 25.0 and abs(hax * hbx + hay * hby) > cos30
+            if collinear or lateral_jog:
+                parent[find(A[0])] = find(B[0])
+    for p in pieces:
+        p["pts"] = _prune_foldbacks(p["pts"])
     groups = defaultdict(list)
     for i in range(len(pieces)):
         groups[find(i)].append(i)
@@ -731,7 +813,7 @@ def join_routes(pieces):
 def main():
     ways = Ways(OSM)
     sdot, stats = sdot_lines()
-    feats = json.load(open(TRAILS))["features"]
+    feats = json.loads(pathlib.Path(TRAILS).read_text())["features"]
     if sdot:
         # Seattle from SDOT's own data; the regional trails beyond it from the counties'
         feats = [f for f in feats if f["properties"].get("region") != "Seattle"] + sdot

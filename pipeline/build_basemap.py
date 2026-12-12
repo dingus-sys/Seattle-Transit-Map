@@ -10,6 +10,7 @@ can serve it:
     ...      concatenated gzip-compressed tiles
 Label fonts go in fonts/glyphs.json: {"regular/0-255": "<base64 pbf>", ...}.
 """
+import pathlib
 import base64
 import gzip
 import io
@@ -179,7 +180,7 @@ def main():
     groups = {"base": []}
     raw_total = kept_total = 0
     for z, x, y in tiles:
-        raw = open(os.path.join(RAW, version, f"{z}/{x}/{y}.pbf"), "rb").read()
+        raw = pathlib.Path(os.path.join(RAW, version, f"{z}/{x}/{y}.pbf")).read_bytes()
         data = strip_tile(raw, z)
         raw_total += len(raw)
         kept_total += len(data)
@@ -204,7 +205,7 @@ def main():
         for rng in ["0-255", "256-511", "8192-8447"]:
             dest = os.path.join(CACHE, "fonts", slug, f"{rng}.pbf")
             fetch(FONTS_URL.format(fontstack=stack.replace(" ", "%20"), range=rng), dest)
-            glyphs[f"{slug}/{rng}"] = base64.b64encode(open(dest, "rb").read()).decode()
+            glyphs[f"{slug}/{rng}"] = base64.b64encode(pathlib.Path(dest).read_bytes()).decode()
     os.makedirs(FONT_OUT, exist_ok=True)
     for old in os.listdir(FONT_OUT):
         full = os.path.join(FONT_OUT, old)

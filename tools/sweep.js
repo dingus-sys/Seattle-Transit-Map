@@ -35,7 +35,7 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   // ---------- desktop
   let page = await open(browser, { width: 1280, height: 820 });
   check('loads without console errors', page.errors.length === 0, page.errors.join(' | '));
-  check('title', (await page.title()) === 'King County Transit Map', await page.title());
+  check('title', (await page.title()) === 'Puget Sound Transit Map', await page.title());
   check('home is simple (no switches)', (await page.locator('.layer').count()) === 0 && (await page.locator('#openLayers').count()) === 1);
   check('map key lists visible line types', (await page.locator('.key-grid li').count()) >= 8, String(await page.locator('.key-grid li').count()));
   check('filter bar has 8 chips', (await page.locator('.fchip').count()) === 8, String(await page.locator('.fchip').count()));

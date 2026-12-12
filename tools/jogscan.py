@@ -1,7 +1,8 @@
 # Counts jogged junctions and per-route stubs left in site/data/network.json (what tidy_junctions.py cleans up).
+import pathlib
 import os
 import json, math, collections, sys
-n=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "network.json")))
+n=json.loads(pathlib.Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "network.json")).read_text())
 E=n["edges"]; L=n["lines"]
 LAT0=47.61; KX=111320*math.cos(math.radians(LAT0)); KY=110574
 m=lambda c:((c[0]+122.33)*KX,(c[1]-LAT0)*KY)
@@ -48,3 +49,8 @@ for k,e in enumerate(E):
         if sorted(deg)[0]==1 and sorted(deg)[1]>=3: stubs.append((k,r))
 print("route stubs", len(stubs), "on", len(set(k for k,_ in stubs)), "edges")
 for k,r in stubs[:10]: print(" ", k, L[r], round(lens[k]), E[k]["c"][0])
+MAX_JOGS = int(sys.argv[sys.argv.index("--max-jogs") + 1]) if "--max-jogs" in sys.argv else 550
+MAX_STUBS = int(sys.argv[sys.argv.index("--max-stubs") + 1]) if "--max-stubs" in sys.argv else 140
+if len(jk) > MAX_JOGS or len(stubs) > MAX_STUBS:
+    print(f"FAIL: jog edges {len(jk)} (limit {MAX_JOGS}) or route stubs {len(stubs)} (limit {MAX_STUBS})")
+    sys.exit(1)

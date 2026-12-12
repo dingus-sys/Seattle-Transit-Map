@@ -1,19 +1,24 @@
-/* King County Transit Map service worker - Reliable Offline & Dynamic Cache (v11) */
-const CACHE_PREFIX = "seattle-transit-";
-const CACHE_NAME = "seattle-transit-v11";
-// The page shell only. The data files (about 4 MB compressed) are cached as the page itself
-// fetches them (network-first, below), so a first visit doesn't download them twice.
+/* Puget Sound Transit Map service worker - Reliable Offline & Dynamic Cache */
+const CACHE_PREFIX = "seattle-transit-shell-";
+const CACHE_NAME = "seattle-transit-shell-/*SW_VERSION*/";
+const DATA_CACHE = "seattle-transit-data-v1";
+const TILE_CACHE = "seattle-transit-tiles-v1";
+// The page shell only. Core data files (~4-5 MB) are cached from the browser's preload/HTTP
+// cache after boot() finishes so the first visit never downloads them twice.
 const STATIC_ASSETS = [
   "manifest.json",
   "logo-mark.svg",
+  "icon-180.png",
   "icon-192.png",
+  "icon-512.png",
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css"
+  "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css",
+  "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"
 ];
 
 // Cache a response without ever letting a storage failure escape as an unhandled rejection.
-function safePut(req, response) {
-  return caches.open(CACHE_NAME).then((cache) => cache.put(req, response)).catch(() => {});
+function safePut(cacheName, req, response) {
+  return caches.open(cacheName).then((cache) => cache.put(req, response)).catch(() => {});
 }
 
 // The built page links its scripts, styles, logos and preloaded data with ?v=hash URLs, so read
@@ -29,10 +34,10 @@ async function precache() {
       await cache.put("./", res);
       for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
         const u = m[1];
-        if (/^(https?:)?\/\//.test(u) && !/cdnjs\.cloudflare\.com/.test(u)) continue;
+        if (/^(https?:)?\/\//.test(u) && !/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(u)) continue;
         if (/^(data:|blob:|mailto:|javascript:)/.test(u)) continue;
-        if (/(^|\/)data\//.test(u)) continue; // preloaded data: cached when the page fetches it
-        if (/\.(js|css|json|svg|png|webp|ico)(\?|$)/.test(u)) urls.add(u);
+        if (/(^|\/)data\//.test(u)) continue; // preloaded data: cached post-boot via DATA_CACHE
+        if (/\.(js|css|json|svg|png|webp|ico|webmanifest)(\?|$)/.test(u)) urls.add(u);
       }
     }
   } catch (e) { /* offline during install: the static list below still gets tried */ }
@@ -50,14 +55,29 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
-      // only this app's own old caches: other projects on the same origin keep theirs
-      keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k))
+      // Keep persistent data & 82 MB tile archives across UI shell updates; remove obsolete shell versions.
+      keys.filter((k) => (k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME) || /^seattle-transit-v\d+$/.test(k))
+        .map((k) => caches.delete(k))
     )).then(() => self.clients.claim()).then(() =>
       self.clients.matchAll().then((clients) => {
         clients.forEach((client) => client.postMessage({ type: "SW_UPDATED", version: CACHE_NAME }));
       })
     )
   );
+});
+
+self.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (!msg || msg.type !== "CACHE_URLS" || !Array.isArray(msg.urls)) return;
+  const targetCache = msg.cache === "tiles" ? TILE_CACHE : DATA_CACHE;
+  event.waitUntil((async () => {
+    const cache = await caches.open(targetCache);
+    await Promise.allSettled(msg.urls.map(async (u) => {
+      if (await cache.match(u)) return;
+      const r = await fetch(u, { cache: "force-cache" }); // from the HTTP cache the page just filled
+      if (r && r.ok && (r.type === "basic" || r.type === "cors")) await cache.put(u, r);
+    }));
+  })().catch(() => {}));
 });
 
 self.addEventListener("fetch", (event) => {
@@ -67,45 +87,60 @@ self.addEventListener("fetch", (event) => {
   // Skip non-GET requests
   if (req.method !== "GET") return;
 
-  // Real-time dynamic APIs: Network-first
-  if (url.searchParams.has("key") || url.pathname.includes("/api/") || url.pathname.endsWith(".pb") || url.hostname.includes("obaweb.org") || url.hostname.includes("wsdot.wa.gov")) {
+  // Real-time dynamic APIs: Network-first with offline cache/error guard
+  if (url.searchParams.has("key") || url.pathname.includes("/api/") || url.pathname.endsWith(".pb")
+      || /(?:obaweb\.org|onebusaway\.org|wsdot\.wa\.gov|wsdot\.com|passio3\.com|ridewta\.com|rideralerts\.com|skagittransit\.org|nominatim\.)/.test(url.hostname)) {
     event.respondWith(
-      fetch(req).catch(() => caches.match(req))
+      fetch(req).catch(async () => (await caches.match(req)) || Response.error())
     );
     return;
   }
 
   // Navigation requests: Network-first with cache fallback
-  // This guarantees returning visitors immediately receive the updated page and scripts when online,
-  // without mixing older cached HTML with newer data schemas.
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req).then((response) => {
         if (response && response.status === 200) {
-          event.waitUntil(safePut(req, response.clone()));
+          event.waitUntil(safePut(CACHE_NAME, req, response.clone()));
         }
         return response;
-      }).catch(() =>
-        caches.match(req).then((cached) => cached || caches.match("./")).then((cached) => cached || caches.match("index.html"))
+      }).catch(async () =>
+        (await caches.match(req)) || (await caches.match("./")) || (await caches.match("index.html")) || Response.error()
       )
     );
     return;
   }
 
-  // Transit and map data: Network-first with cache fallback so fresh routes, areas & schedules load immediately
+  // Transit and map data: Network-first with persistent DATA_CACHE fallback
   if (url.pathname.includes("/data/")) {
     event.respondWith(
       fetch(req).then((response) => {
         if (response && response.status === 200) {
-          event.waitUntil(safePut(req, response.clone()));
+          event.waitUntil(safePut(DATA_CACHE, req, response.clone()));
         }
         return response;
-      }).catch(() => caches.match(req))
+      }).catch(async () => (await caches.match(req)) || Response.error())
     );
     return;
   }
 
-  // App core assets, vector tiles, CDN resources: Cache-first with network fallback
+  // Bundled tile archives & local glyph/font packs: Cache-first in persistent TILE_CACHE
+  if (url.pathname.includes("/tiles/") || url.pathname.includes("/fonts/")) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((response) => {
+          if (response && response.status === 200 && (response.type === "basic" || response.type === "cors")) {
+            event.waitUntil(safePut(TILE_CACHE, req, response.clone()));
+          }
+          return response;
+        });
+      }).catch(async () => (await caches.match(req)) || Response.error())
+    );
+    return;
+  }
+
+  // App core assets and CDN resources: Cache-first in shell CACHE_NAME with network error guard
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
@@ -113,16 +148,15 @@ self.addEventListener("fetch", (event) => {
         if (!response || response.status !== 200) {
           return response;
         }
-        // Basic and CORS responses only: the CDN scripts are requested with CORS, so MapLibre still caches for offline use
         if (response.type !== "basic" && response.type !== "cors") {
           return response;
         }
-        // Cache vector tiles, fonts, and static assets dynamically
-        if (url.pathname.includes("/tiles/") || url.pathname.includes("/fonts/") || url.pathname.endsWith(".js") || url.pathname.endsWith(".css") || url.pathname.endsWith(".svg") || url.hostname.includes("cdnjs.cloudflare.com")) {
-          event.waitUntil(safePut(req, response.clone()));
+        if (/\.(js|css|json|svg|png|webp|ico|webmanifest)(\?|$)/.test(url.pathname)
+            || /(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(url.hostname)) {
+          event.waitUntil(safePut(CACHE_NAME, req, response.clone()));
         }
         return response;
       });
-    })
+    }).catch(async () => (await caches.match(req)) || Response.error())
   );
 });

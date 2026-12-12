@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
 const AREAS = [
   ['10th Ave E', [-122.3195, 47.632], 15],
   ['Ravenna', [-122.305, 47.672], 15],
-  ['Beacon Hill', [-122.305, 47.556], 15],
+  ['Beacon Hill', [-122.3115, 47.5665], 15],
   ['Fremont', [-122.349, 47.651], 15],
 ];
 const results = [];
@@ -92,7 +92,7 @@ const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? '
       }
       return null;
     });
-    if (!pt) { console.log(`  (${name}: no single-route line with a clear way to its card)`); continue; }
+    if (!pt) { check(`${name}: a single-route line with a clear way to its card`, false, 'none found'); continue; }
     lineAreas++;
     // 2. on the line, the card follows the pointer
     if (pt.along) {

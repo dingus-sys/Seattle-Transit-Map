@@ -32,7 +32,7 @@ def meters(a, b):
     return math.hypot((a[0] - b[0]) * 75000, (a[1] - b[1]) * 111000)
 
 
-def reach_terminal(line, terminals, gap=150, reach=1200):
+def reach_terminal(line, terminals, gap=25, reach=1800):
     """A crossing whose published path stops short of its own terminal (Mukilteo's moved in
     2020; the feed's path still ends at the old dock, 560 m west) is brought in to it: cut at
     the point of its approach nearest the terminal and finished with a straight run to it."""
@@ -117,6 +117,18 @@ def align(cache=CACHE, stops_path=None):
                         target = list(FERRY_SHORE_ENDPOINTS[sid])
                         if line[index] != target:
                             line[index] = target
+                            endpoint_updates += 1
+                            changed = True
+                # An intermediate terminal (e.g. Annapolis on the Bremerton->Annapolis->Port Orchard run)
+                # also moves to the shore access point if the shape passes through its old dock point.
+                for sid, old_pt in old_points.items():
+                    if len(line) < 3:
+                        continue
+                    ib = min(range(1, len(line) - 1), key=lambda i: meters(line[i], old_pt))
+                    if meters(line[ib], old_pt) <= 80:
+                        target = list(FERRY_SHORE_ENDPOINTS[sid])
+                        if line[ib] != target:
+                            line[ib] = target
                             endpoint_updates += 1
                             changed = True
                 if reach_terminal(line, terminals.get(rid, [])):

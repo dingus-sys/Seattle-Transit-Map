@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: write
 
 jobs:
   refresh:
@@ -25,14 +26,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: pip install -r requirements.txt
       - run: python tools/check_repair.py
       - run: python pipeline/build_all.py --no-tiles --fresh
+      - run: python pipeline/build_site.py
       - run: python tools/validate_data.py
       - run: python tools/check_schedule_release.py --feeds
       - run: python3 tools/check_stop_coverage.py --max-far 3   # stops on a route's own patterns sit on its drawn line
       - run: python tools/check_parallel_copies.py   # routes on one street share one bundle
       - run: python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks or angles
+      - run: |
+          node tools/geometry_check.js
+          node tools/ribbon_check.js
+          node tools/test_routing_engine.js
+          node tools/stress_test_routing.js
       - name: Commit updated data
         run: |
           git config user.name "transit-data-bot"
@@ -49,5 +59,14 @@ jobs:
             git pull --rebase origin main
           done
           gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Report refresh failure without pushing broken data
+        if: failure()
+        run: |
+          gh issue create \
+            --title "Weekly transit data refresh failed ($(date -u +%Y-%m-%d))" \
+            --body "Automated refresh failed verification before pushing to \`main\`. Inspect run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}." \
+            || true
         env:
           GH_TOKEN: ${{ github.token }}

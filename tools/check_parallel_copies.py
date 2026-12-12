@@ -8,6 +8,7 @@ Two surface edges that carry different routes and lie on top of each other (one 
 (Totem Lake Transit Center before pipeline/merge_parallel.py). Rail and boats are separate
 layers and are not checked. Exits non-zero when the overlapping length is over the limit.
 """
+import pathlib
 import argparse
 import json
 import os
@@ -22,7 +23,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SURFACE = {"local", "peak", "frequent", "dart", "rapidride", "swift", "shuttle", "streetcar"}
 TOL = 10.0          # meters: two edges this close run along the same street
 MIN_OVERLAP = 40.0  # meters of overlap before a pair counts
-LIMIT_M = 2000.0    # the gate: total overlapping length allowed (was 309 km before the merge)
+LIMIT_M = 500.0     # the gate: total overlapping length allowed (was 309 km before the merge; 0.28 km after Batch 2)
 
 
 def find_copies(net, routes, tol=TOL):
@@ -86,8 +87,8 @@ def main():
     ap.add_argument("--limit", type=float, default=LIMIT_M)
     ap.add_argument("--network", default=os.path.join(ROOT, "site", "data", "network.json"))
     args = ap.parse_args()
-    net = json.load(open(args.network))
-    routes = json.load(open(os.path.join(ROOT, "site", "data", "routes.json")))
+    net = json.loads(pathlib.Path(args.network).read_text())
+    routes = json.loads(pathlib.Path(os.path.join(ROOT, "site", "data", "routes.json")).read_text())
     routes = routes["routes"] if isinstance(routes, dict) else routes
     pairs = find_copies(net, routes)
     total = sum(p[0] for p in pairs)

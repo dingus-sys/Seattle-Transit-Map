@@ -13,6 +13,8 @@ import math
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
@@ -122,12 +124,25 @@ PERIODS = [  # (key, label, start hour, end hour)
 
 
 def fetch(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": "king-county-transit-map build"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        data = r.read()
-    zipfile.ZipFile(io.BytesIO(data))  # must be a valid zip
-    with open(dest, "wb") as f:
-        f.write(data)
+    last_err = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "puget-sound-transit-map build"})
+            with urllib.request.urlopen(req, timeout=180) as r:
+                data = r.read()
+            zipfile.ZipFile(io.BytesIO(data))  # must be a valid zip
+            with open(dest, "wb") as f:
+                f.write(data)
+            return
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (404, 410):
+                raise
+        except Exception as e:
+            last_err = e
+        if attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
+    raise last_err
 
 
 MAP_TZ = "America/Los_Angeles"
@@ -207,129 +222,231 @@ def safe_id(key, raw):
 REQUIRED_FEEDS = {"kcm", "st", "ct", "pt", "wsf"}
 
 
+def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
+    key = f["key"]
+    tag = id_tag or key
+    names = set(z.namelist())
+
+    def rd(name, **kw):
+        if name not in names:
+            return None
+        return pd.read_csv(z.open(name), dtype=str, keep_default_na=False, encoding="utf-8-sig", **kw)
+
+    p = lambda col: (lambda v: f"{tag}|{v}") if col else None  # noqa: E731
+    pr = lambda v: f"{key}|{v}"  # noqa: E731
+    routes = rd("routes.txt")
+    if routes is None or not len(routes):
+        return None
+    if "agency_id" not in routes:
+        routes["agency_id"] = ""
+    for col in ["route_short_name", "route_long_name", "route_desc", "route_url", "route_color", "route_text_color"]:
+        if col not in routes:
+            routes[col] = ""
+    if f.get("only"):
+        routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
+    ag = rd("agency.txt")
+    feed_tz = MAP_TZ
+    if ag is not None and "agency_timezone" in ag and len(ag):
+        mine = ag[ag.agency_id.isin(set(routes.agency_id))] if "agency_id" in ag and routes.agency_id.ne("").any() else ag
+        feed_tz = (mine if len(mine) else ag).agency_timezone.mode().iloc[0] or MAP_TZ
+    routes["agency_id"] = routes.agency_id.map(lambda a: f["agency"].get(a, f["default"]) if a else f["default"])
+    routes["raw_route_id"] = routes.route_id
+    routes["route_id"] = routes.route_id.map(pr)
+    trips = rd("trips.txt")
+    for col in ["direction_id", "shape_id", "trip_headsign", "block_id"]:
+        if col not in trips:
+            trips[col] = ""
+    trips = trips[["route_id", "trip_id", "service_id", "direction_id", "shape_id", "trip_headsign", "block_id"]].copy()
+    trips["route_id"] = trips["route_id"].map(pr)
+    for col in ["trip_id", "service_id", "shape_id"]:
+        trips[col] = trips[col].map(p(1))
+    trips["block_id"] = trips.block_id.map(lambda v: f"{tag}|{v}" if v else "")
+    trips = trips[trips.route_id.isin(set(routes.route_id))].copy()
+    cal = rd("calendar.txt")
+    cal_dates = rd("calendar_dates.txt")
+    if cal is not None:
+        cal["service_id"] = cal.service_id.map(p(1))
+    if cal_dates is not None:
+        cal_dates["service_id"] = cal_dates.service_id.map(p(1))
+    if max_date is not None:
+        if cal is not None and len(cal):
+            cal["end_date"] = cal["end_date"].where(cal["end_date"] <= max_date, max_date)
+            cal = cal[cal["start_date"] <= cal["end_date"]].copy()
+        if cal_dates is not None and len(cal_dates):
+            cal_dates = cal_dates[cal_dates["date"] <= max_date].copy()
+        d0 = dt.datetime.strptime(min_date, "%Y%m%d").date()
+        d1 = dt.datetime.strptime(max_date, "%Y%m%d").date()
+        keep_svcs = set()
+        for off in range(max(0, (d1 - d0).days + 1)):
+            keep_svcs |= active_services(cal, cal_dates, (d0 + dt.timedelta(days=off)).strftime("%Y%m%d"))
+        trips = trips[trips.service_id.isin(keep_svcs)].copy()
+        if not len(trips):
+            return None
+        routes = routes[routes.route_id.isin(set(trips.route_id))].copy()
+    stops = rd("stops.txt")
+    for col in ["stop_code", "parent_station", "location_type"]:
+        if col not in stops:
+            stops[col] = ""
+    stops["stop_id"] = stops.stop_id.map(lambda v: safe_id(key, v))
+    stops["parent_station"] = stops.parent_station.map(lambda v: safe_id(key, v) if v else "")
+    st_cols = ["trip_id", "stop_id", "arrival_time", "departure_time", "stop_sequence", "pickup_type", "drop_off_type"]
+    have = set(pd.read_csv(z.open("stop_times.txt"), nrows=0, encoding="utf-8-sig").columns)
+    st = pd.read_csv(z.open("stop_times.txt"), usecols=[c for c in st_cols if c in have],
+                     dtype={"trip_id": str, "stop_id": str, "arrival_time": str, "departure_time": str,
+                            "stop_sequence": int, "pickup_type": str, "drop_off_type": str},
+                     keep_default_na=False, encoding="utf-8-sig")
+    for col in ("pickup_type", "drop_off_type"):
+        if col not in st:
+            st[col] = ""
+    st["trip_id"] = st.trip_id.map(p(1))
+    st = st[st.trip_id.isin(set(trips.trip_id))].copy()
+    st["stop_id"] = st.stop_id.map(lambda v: safe_id(key, v))
+    if "arrival_time" not in st:
+        st["arrival_time"] = ""
+    shift = tz_shift_sec(feed_tz)
+    st["dep"] = parse_times(st.departure_time.where(st.departure_time != "", st.arrival_time))
+    st["arr"] = parse_times(st.arrival_time.where(st.arrival_time != "", st.departure_time))
+    st = st.drop(columns=["departure_time", "arrival_time"])
+    if shift:
+        st["dep"] += shift
+        st["arr"] += shift
+        if id_tag is None:
+            print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
+    st = repair_time_jumps(st)
+    transfers = None
+    tx = rd("transfers.txt")
+    if tx is not None and "min_transfer_time" in tx:
+        tx = tx[tx.min_transfer_time.str.strip() != ""].copy()
+        for c in ("from_stop_id", "to_stop_id"):
+            if c not in tx:
+                tx[c] = ""
+        for c in ("from_route_id", "to_route_id"):
+            tx[c] = tx[c].map(pr) if c in tx else ""
+        tx["from_stop_id"] = tx.from_stop_id.map(lambda v: safe_id(key, v) if v else "")
+        tx["to_stop_id"] = tx.to_stop_id.map(lambda v: safe_id(key, v) if v else "")
+        tx["sec"] = tx.min_transfer_time.astype(float).astype(int)
+        transfers = tx[["from_stop_id", "to_stop_id", "from_route_id", "to_route_id", "sec"]]
+    shapes = None
+    if "shapes.txt" in names:
+        shp = pd.read_csv(z.open("shapes.txt"), usecols=["shape_id", "shape_pt_sequence", "shape_pt_lat", "shape_pt_lon"],
+                          dtype={"shape_id": str, "shape_pt_sequence": int, "shape_pt_lat": float, "shape_pt_lon": float},
+                          encoding="utf-8-sig")
+        shp["shape_id"] = shp.shape_id.map(p(1))
+        if max_date is not None:
+            shp = shp[shp.shape_id.isin(set(trips.shape_id))].copy()
+        shapes = shp
+    fi = rd("feed_info.txt")
+    name = ag.agency_name.iloc[0] if ag is not None and len(ag) else key
+    ver = (fi.feed_version.iloc[0] if fi is not None and "feed_version" in fi and len(fi) else "")
+    return {
+        "routes": routes, "trips": trips, "cal": cal, "cal_dates": cal_dates,
+        "stops": stops, "st": st, "transfers": transfers, "shapes": shapes,
+        "agency_name": name, "version": ver,
+    }
+
+
+def _feed_window(tbl):
+    cal, cal_dates = tbl["cal"], tbl["cal_dates"]
+    used = set(tbl["trips"].service_id)
+    starts = []
+    if cal is not None and len(cal):
+        c_used = cal[cal.service_id.isin(used) & (cal.start_date <= cal.end_date)]
+        if len(c_used):
+            starts.append(c_used.start_date.min())
+    if cal_dates is not None and len(cal_dates):
+        cd_used = cal_dates[cal_dates.service_id.isin(used) & (cal_dates.exception_type == "1")]
+        if len(cd_used):
+            starts.append(cd_used.date.min())
+    cal_min = min(starts) if starts else None
+    today = dt.date.today()
+    first_active = None
+    for off in range(60):
+        ymd = (today + dt.timedelta(days=off)).strftime("%Y%m%d")
+        if active_services(cal, cal_dates, ymd) & used:
+            first_active = ymd
+            break
+    return cal_min, first_active
+
+
 def load_feeds():
     """Read every feed in config.FEEDS into combined tables with feed-prefixed ids."""
     os.makedirs(FEED_DIR, exist_ok=True)
     parts = defaultdict(list)
     versions = {}
+    today = dt.date.today()
+    today_ymd = today.strftime("%Y%m%d")
+    fresh = bool(os.environ.get("FRESH_FEEDS"))
     for f in FEEDS:
         key = f["key"]
         path = os.path.join(FEED_DIR, f"{key}.zip")
-        if not os.path.exists(path) or os.environ.get("FRESH_FEEDS"):
-            for url in [f["url"], f.get("fallback")]:
+        prev_path = path + ".prev"
+        used_fallback = False
+        if not os.path.exists(path) or fresh:
+            if fresh and os.path.exists(path) and not os.path.exists(prev_path):
+                os.replace(path, prev_path)
+            for idx, url in enumerate([f["url"], f.get("fallback")]):
                 if not url:
                     continue
                 try:
                     fetch(url, path)
+                    used_fallback = (idx > 0)
                     break
                 except Exception as e:
                     print(f"  ! {key}: {url} failed ({e})")
         if not os.path.exists(path):
-            if key in REQUIRED_FEEDS:
-                raise RuntimeError(f"Required agency feed '{key}' failed to download: aborting to protect dataset integrity.")
-            print(f"  ! skipping optional {key}: no feed")
-            continue
+            if os.path.exists(prev_path):
+                os.replace(prev_path, path)
+            else:
+                if key in REQUIRED_FEEDS:
+                    raise RuntimeError(f"Required agency feed '{key}' failed to download: aborting to protect dataset integrity.")
+                print(f"  ! skipping optional {key}: no feed")
+                continue
         z = zipfile.ZipFile(path)
-        names = set(z.namelist())
-
-        def rd(name, **kw):
-            if name not in names:
-                return None
-            return pd.read_csv(z.open(name), dtype=str, keep_default_na=False, encoding="utf-8-sig", **kw)
-
-        p = lambda col: (lambda v: f"{key}|{v}") if col else None  # noqa: E731
-        routes = rd("routes.txt")
-        if "agency_id" not in routes:
-            routes["agency_id"] = ""
-        for col in ["route_short_name", "route_long_name", "route_desc", "route_url", "route_color", "route_text_color"]:
-            if col not in routes:
-                routes[col] = ""
-        if f.get("only"):
-            routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
-        # the time zone the feed's times are in: that of the agencies that run the routes kept
-        ag = rd("agency.txt")
-        feed_tz = MAP_TZ
-        if ag is not None and "agency_timezone" in ag and len(ag):
-            mine = ag[ag.agency_id.isin(set(routes.agency_id))] if "agency_id" in ag and routes.agency_id.ne("").any() else ag
-            feed_tz = (mine if len(mine) else ag).agency_timezone.mode().iloc[0] or MAP_TZ
-        routes["agency_id"] = routes.agency_id.map(lambda a: f["agency"].get(a, f["default"]) if a else f["default"])
-        routes["raw_route_id"] = routes.route_id
-        routes["route_id"] = routes.route_id.map(p(1))
-        trips = rd("trips.txt")
-        for col in ["direction_id", "shape_id", "trip_headsign", "block_id"]:
-            if col not in trips:
-                trips[col] = ""
-        trips = trips[["route_id", "trip_id", "service_id", "direction_id", "shape_id", "trip_headsign", "block_id"]].copy()
-        for col in ["route_id", "trip_id", "service_id", "shape_id"]:
-            trips[col] = trips[col].map(p(1))
-        trips["block_id"] = trips.block_id.map(lambda v: f"{key}|{v}" if v else "")
-        trips = trips[trips.route_id.isin(set(routes.route_id))]
-        cal = rd("calendar.txt")
-        cal_dates = rd("calendar_dates.txt")
-        if cal is not None:
-            cal["service_id"] = cal.service_id.map(p(1))
-            parts["cal"].append(cal)
-        if cal_dates is not None:
-            cal_dates["service_id"] = cal_dates.service_id.map(p(1))
-            parts["cal_dates"].append(cal_dates)
-        stops = rd("stops.txt")
-        for col in ["stop_code", "parent_station", "location_type"]:
-            if col not in stops:
-                stops[col] = ""
-        stops["stop_id"] = stops.stop_id.map(lambda v: safe_id(key, v))
-        stops["parent_station"] = stops.parent_station.map(lambda v: safe_id(key, v) if v else "")
-        st_cols = ["trip_id", "stop_id", "arrival_time", "departure_time", "stop_sequence", "pickup_type", "drop_off_type"]
-        have = set(pd.read_csv(z.open("stop_times.txt"), nrows=0, encoding="utf-8-sig").columns)
-        st = pd.read_csv(z.open("stop_times.txt"), usecols=[c for c in st_cols if c in have],
-                         dtype={"trip_id": str, "stop_id": str, "arrival_time": str, "departure_time": str,
-                                "stop_sequence": int, "pickup_type": str, "drop_off_type": str},
-                         keep_default_na=False, encoding="utf-8-sig")
-        for col in ("pickup_type", "drop_off_type"):
-            if col not in st:
-                st[col] = ""
-        st["trip_id"] = st.trip_id.map(p(1))
-        st = st[st.trip_id.isin(set(trips.trip_id))].copy()
-        st["stop_id"] = st.stop_id.map(lambda v: safe_id(key, v))
-        # times become seconds in Seattle wall-clock time: the feed's own time zone applied once
-        # (Amtrak's are New York time), then a trip's +24 h slips taken out
-        if "arrival_time" not in st:
-            st["arrival_time"] = ""
-        shift = tz_shift_sec(feed_tz)
-        st["dep"] = parse_times(st.departure_time.where(st.departure_time != "", st.arrival_time))
-        st["arr"] = parse_times(st.arrival_time.where(st.arrival_time != "", st.departure_time))
-        st = st.drop(columns=["departure_time", "arrival_time"])
-        if shift:
-            st["dep"] += shift
-            st["arr"] += shift
-            print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
-        st = repair_time_jumps(st)
-        tx = rd("transfers.txt")
-        if tx is not None and "min_transfer_time" in tx:
-            tx = tx[tx.min_transfer_time.str.strip() != ""].copy()
-            for c in ("from_stop_id", "to_stop_id"):
-                if c not in tx:
-                    tx[c] = ""
-            for c in ("from_route_id", "to_route_id"):
-                tx[c] = tx[c].map(p(1)) if c in tx else ""
-            tx["from_stop_id"] = tx.from_stop_id.map(lambda v: safe_id(key, v) if v else "")
-            tx["to_stop_id"] = tx.to_stop_id.map(lambda v: safe_id(key, v) if v else "")
-            tx["sec"] = tx.min_transfer_time.astype(float).astype(int)
-            parts["transfers"].append(tx[["from_stop_id", "to_stop_id", "from_route_id", "to_route_id", "sec"]])
-        if "shapes.txt" in names:
-            shp = pd.read_csv(z.open("shapes.txt"), usecols=["shape_id", "shape_pt_sequence", "shape_pt_lat", "shape_pt_lon"],
-                              dtype={"shape_id": str, "shape_pt_sequence": int, "shape_pt_lat": float, "shape_pt_lon": float},
-                              encoding="utf-8-sig")
-            shp["shape_id"] = shp.shape_id.map(p(1))
-            parts["shapes"].append(shp)
-        fi = rd("feed_info.txt")
-        agencies = rd("agency.txt")
-        name = agencies.agency_name.iloc[0] if agencies is not None and len(agencies) else key
-        versions[name] = (fi.feed_version.iloc[0] if fi is not None and "feed_version" in fi and len(fi) else "")
-        parts["routes"].append(routes)
-        parts["trips"].append(trips)
-        parts["stops"].append(stops)
-        parts["st"].append(st)
-        print(f"  {key}: {len(routes)} routes, {len(trips)} trips")
+        tbl = _read_feed_zip(z, f)
+        if tbl is None:
+            continue
+        cal_min, first_active = _feed_window(tbl)
+        # If a newly published feed starts in the future (pick change), bridge pre-pick active
+        # service from the fallback or prior cached zip so today's routes stay live and routable.
+        if first_active is None or (first_active > today_ymd and (cal_min is None or cal_min > today_ymd)):
+            cutoff = ((dt.datetime.strptime(first_active, "%Y%m%d").date() - dt.timedelta(days=1)).strftime("%Y%m%d")
+                      if first_active else (today + dt.timedelta(days=60)).strftime("%Y%m%d"))
+            if cutoff >= today_ymd:
+                bridge = None
+                bridge_src = None
+                candidates = []
+                if not used_fallback and f.get("fallback"):
+                    bpath = path + ".bridge"
+                    try:
+                        fetch(f["fallback"], bpath)
+                        candidates.append(("fallback", bpath))
+                    except Exception as e:
+                        print(f"  ! {key}: bridge fallback failed ({e})")
+                if os.path.exists(prev_path):
+                    candidates.append(("prev-cache", prev_path))
+                for label, bpath in candidates:
+                    try:
+                        zb = zipfile.ZipFile(bpath)
+                        bridge = _read_feed_zip(zb, f, id_tag=f"{key}~pre", min_date=today_ymd, max_date=cutoff)
+                        if bridge is not None:
+                            bridge_src = label
+                            break
+                    except Exception as e:
+                        print(f"  ! {key}: bridge {label} failed ({e})")
+                if bridge is not None:
+                    tbl["routes"] = pd.concat([tbl["routes"], bridge["routes"]], ignore_index=True).drop_duplicates("route_id", keep="first")
+                    tbl["stops"] = pd.concat([tbl["stops"], bridge["stops"]], ignore_index=True).drop_duplicates("stop_id", keep="first")
+                    for k in ("trips", "cal", "cal_dates", "st", "transfers", "shapes"):
+                        items = [x for x in (tbl[k], bridge[k]) if x is not None and len(x)]
+                        tbl[k] = pd.concat(items, ignore_index=True) if items else None
+                    print(f"  {key}: bridged pre-pick active service ({today_ymd}..{cutoff}) from {bridge_src}")
+        if os.path.exists(prev_path):
+            os.remove(prev_path)
+        for k in ("routes", "trips", "cal", "cal_dates", "stops", "st", "transfers", "shapes"):
+            if tbl[k] is not None and len(tbl[k]):
+                parts[k].append(tbl[k])
+        versions[tbl["agency_name"]] = tbl["version"]
+        print(f"  {key}: {len(tbl['routes'])} routes, {len(tbl['trips'])} trips")
     out = {k: pd.concat(v, ignore_index=True) for k, v in parts.items()}
     return out, versions
 
@@ -350,10 +467,11 @@ def fmt_time(sec):
 def active_services(cal, cal_dates, ymd):
     d = dt.date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:]))
     wd = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][d.weekday()]
-    on = set(cal[(cal[wd] == "1") & (cal.start_date <= ymd) & (cal.end_date >= ymd)].service_id)
-    cd = cal_dates[cal_dates.date == ymd]
-    on |= set(cd[cd.exception_type == "1"].service_id)
-    on -= set(cd[cd.exception_type == "2"].service_id)
+    on = set(cal[(cal[wd] == "1") & (cal.start_date <= ymd) & (cal.end_date >= ymd)].service_id) if cal is not None and len(cal) else set()
+    if cal_dates is not None and len(cal_dates):
+        cd = cal_dates[cal_dates.date == ymd]
+        on |= set(cd[cd.exception_type == "1"].service_id)
+        on -= set(cd[cd.exception_type == "2"].service_id)
     return on
 
 
@@ -375,12 +493,14 @@ def main():
     # 98x school trips or WTA's 14S, still has to be on the map and in the planner)
     horizon = horizon_services(cal, cal_dates)
     horizon_svc = set().union(*(sv for _, _, sv in horizon)) if horizon else set()
+    wk_horizon = [(ymd, sv) for ymd, wkey, sv in horizon[:30] if wkey == "weekday" and not is_holiday(ymd)]
 
     dart_ids = set()
     dart_path = os.path.join(EXT, "dart_areas.geojson")
     if os.path.exists(dart_path):
-        for f in json.load(open(dart_path))["features"]:
-            dart_ids.add(str(f["properties"]["ROUTE_ID"]))
+        with open(dart_path) as f:
+            for feat in json.load(f)["features"]:
+                dart_ids.add(str(feat["properties"]["ROUTE_ID"]))
 
     shp = T["shapes"].sort_values(["shape_id", "shape_pt_sequence"])
     shapes = {sid: list(zip(g.shape_pt_lon.round(6), g.shape_pt_lat.round(6))) for sid, g in shp.groupby("shape_id", sort=False)}
@@ -442,7 +562,7 @@ def main():
             if d not in best_dir:
                 best_dir[d] = sid
                 chosen.append((sid, n))
-            elif (n >= 0.15 * total or aid == "51") and sid not in [c[0] for c in chosen]:
+            elif (n >= 0.15 * total or aid == "51" or r.route_type == "4") and sid not in [c[0] for c in chosen]:
                 chosen.append((sid, n))
         geoms = [shapes[s] for s, _ in chosen if len(shapes[s]) > 1]
         if r.route_type == "3":
@@ -460,11 +580,7 @@ def main():
         rtype = r.route_type
 
         # Frequency: departures per period in the busiest direction
-        sched = {}
-        for d, t in per_day.items():
-            if len(t) == 0:
-                sched[d] = None
-                continue
+        def summarize_day(t):
             row = {}
             for key, _, h0, h1 in PERIODS:
                 m = t[(t.dep_s >= h0 * 3600) & (t.dep_s < h1 * 3600)]
@@ -475,13 +591,28 @@ def main():
             row["last"] = fmt_time(int(t.dep_s.max()))
             row["span_h"] = round((int(t.dep_s.max()) - int(t.dep_s.min())) / 3600, 1)
             row["trips"] = int(len(t))
-            sched[d] = row
+            return row
+
+        sched = {}
+        for d, t in per_day.items():
+            sched[d] = summarize_day(t) if len(t) else None
         wsched = sched["weekday"] or {}
-        if aid in RURAL_AGENCIES and not sched["weekday"]:
-            # Skagit's feed had no trips at all on the sample weekday, so every Skagit route
-            # was filed as rush-hour (hidden by default); judge such a route by its busiest day
-            wsched = max((sched[d] for d in ("saturday", "sunday") if sched[d]),
-                         key=lambda row: row.get("mid_n", 0), default={})
+        if not sched["weekday"]:
+            # If the sample weekday fell outside this agency's active pick, evaluate weekday
+            # service level from the busiest non-holiday weekday in the upcoming window rather
+            # than misclassifying all-day routes as rush-hour/peak.
+            alt_rows = []
+            for _, sv in wk_horizon:
+                t_alt = tr[tr.service_id.isin(sv)]
+                if len(t_alt):
+                    alt_rows.append((len(t_alt), summarize_day(t_alt)))
+            if alt_rows:
+                wsched = max(alt_rows, key=lambda x: x[0])[1]
+            elif aid in RURAL_AGENCIES:
+                # Skagit's feed had no trips at all on the sample weekday, so every Skagit route
+                # was filed as rush-hour (hidden by default); judge such a route by its busiest day
+                wsched = max((sched[d] for d in ("saturday", "sunday") if sched[d]),
+                             key=lambda row: row.get("mid_n", 0), default={})
         mid_hw = wsched.get("mid")
         mid_n = wsched.get("mid_n", 0)
         runs_midday = mid_n >= 3  # at least every two hours through the middle of the day
@@ -597,18 +728,31 @@ def main():
     served = served.merge(day_trips[["trip_id", "route_id"]], on="trip_id")[["stop_id", "route_id"]].drop_duplicates()
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
-    pts_by_slug = {slug: [pt for line in route_shapes.get(slug, {}).get("lines", []) for pt in line] for slug in gtfs_to_slug.values()}
+    KX, KY = 75000.0, 111000.0
+    seg_by_slug = {}
+    for slug, rs in route_shapes.items():
+        segs = [np.array(line, dtype=float) for line in rs.get("lines", []) if len(line) >= 2]
+        if segs:
+            a = np.vstack([s[:-1] for s in segs])
+            b = np.vstack([s[1:] for s in segs])
+            ax, ay, bx, by = a[:, 0] * KX, a[:, 1] * KY, b[:, 0] * KX, b[:, 1] * KY
+            dx, dy = bx - ax, by - ay
+            L2 = np.maximum(dx * dx + dy * dy, 1e-9)
+            seg_by_slug[slug] = (ax, ay, dx, dy, L2)
 
     for sid, rid in served.itertuples(index=False):
         slug = gtfs_to_slug[rid]
         if sid in pat_stops_by_slug.get(slug, set()):
             route_stops[sid].add(slug)
         elif sid in stops_idx.index:
-            pts = pts_by_slug.get(slug)
-            if pts:
-                s_lat, s_lon = float(stops_idx.loc[sid].stop_lat), float(stops_idx.loc[sid].stop_lon)
-                min_d = min(math.hypot((px - s_lon) * 75000, (py - s_lat) * 111000) for px, py in pts)
-                if min_d <= 2000:
+            seg = seg_by_slug.get(slug)
+            if seg is not None:
+                ax, ay, dx, dy, L2 = seg
+                s_lon = float(stops_idx.loc[sid].stop_lon) * KX
+                s_lat = float(stops_idx.loc[sid].stop_lat) * KY
+                t = np.clip(((s_lon - ax) * dx + (s_lat - ay) * dy) / L2, 0.0, 1.0)
+                min_d = float(np.hypot(s_lon - (ax + t * dx), s_lat - (ay + t * dy)).min())
+                if min_d <= 150.0:
                     route_stops[sid].add(slug)
             else:
                 route_stops[sid].add(slug)
@@ -707,8 +851,23 @@ def main():
                    | {sid for st_ in out_stations for sid in st_["stops"]})
     out_routes.sort(key=lambda r: rank_of[r["id"]])
     slug_index = {r["id"]: i for i, r in enumerate(out_routes)}
-    export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
-                    os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"), known_stops=known_stops)
+    used_sched_stops = export_schedule(
+        trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
+        os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"), known_stops=known_stops,
+    )
+    # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
+    # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
+    # never hit undefined while map dots/search skip ext stubs.
+    pat_sids = used_sched_stops | {sid for r in out_routes for p in r.get("patterns", []) for sid in p.get("stops", [])}
+    for sid in sorted(pat_sids - known_stops):
+        if sid not in stops_idx.index:
+            continue
+        s = stops_idx.loc[sid]
+        out_stops.append({
+            "id": sid, "name": s.stop_name,
+            "lon": round(float(s.stop_lon), 6), "lat": round(float(s.stop_lat), 6),
+            "routes": [], "ext": True,
+        })
     os.makedirs(DATA, exist_ok=True)
     meta = {
         "built": dt.date.today().isoformat(),
@@ -725,17 +884,18 @@ def main():
     if len(out_stops) < 10000:
         raise ValueError(f"Build failed validation: only {len(out_stops)} stops found (expected >= 10000)")
 
-    json.dump({"meta": meta, "routes": out_routes, "stopNames": names},
-              open(os.path.join(DATA, "routes.json"), "w"), separators=(",", ":"))
-    json.dump({"stops": out_stops, "stations": out_stations},
-              open(os.path.join(DATA, "stops.json"), "w"), separators=(",", ":"))
-    json.dump(route_shapes, open(os.path.join(CACHE, "route_shapes.json"), "w"))
+    with open(os.path.join(DATA, "routes.json"), "w") as f:
+        json.dump({"meta": meta, "routes": out_routes, "stopNames": names}, f, separators=(",", ":"))
+    with open(os.path.join(DATA, "stops.json"), "w") as f:
+        json.dump({"stops": out_stops, "stations": out_stations}, f, separators=(",", ":"))
+    with open(os.path.join(CACHE, "route_shapes.json"), "w") as f:
+        json.dump(route_shapes, f)
     c = Counter(r["cat"] for r in out_routes)
     print(f"{len(out_routes)} routes in region:", dict(c))
     print(f"{len(out_stops)} stops, {len(out_stations)} stations")
 
 
-SPECIAL_HORIZON_DAYS = 120  # the trip planner looks up to 90 days ahead
+SPECIAL_HORIZON_DAYS = 90  # matches the 90-day trip planner and datepicker window
 
 
 def horizon_services(cal, cal_dates):
@@ -775,7 +935,7 @@ def special_days(recs, pat_route, day_services, horizon_services):
         return out
 
     base = {k: per_route(sv) for k, sv in day_services.items()}
-    dates, variants, seen = {}, [], {}
+    dates, variants, seen, seen_sig = {}, [], {}, {}
     for ymd, wkey, sv in horizon_services:
         if sv == day_services[wkey]:
             continue
@@ -792,8 +952,11 @@ def special_days(recs, pat_route, day_services, horizon_services):
             if best[0] == 0 and best[1] == wkey:
                 seen[key] = None
             else:
-                seen[key] = len(variants)
-                variants.append({"base": best[1], "drop": best[2], "add": [list(t) for t in best[3]]})
+                sig = (best[1], tuple(best[2]), tuple(best[3]))
+                if sig not in seen_sig:
+                    seen_sig[sig] = len(variants)
+                    variants.append({"base": best[1], "drop": best[2], "add": [list(t) for t in best[3]]})
+                seen[key] = seen_sig[sig]
         if seen[key] is not None:
             dates[ymd] = seen[key]
     return dates, variants
@@ -1017,13 +1180,15 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
         out["through"] = through
     if xfer:
         out["xfer"] = xfer
-    json.dump(out, open(path, "w"), separators=(",", ":"))
+    with open(path, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
     print(f"schedule: {len(through)} stay-aboard trip pairs, {len(xfer)} minimum-transfer rules, "
           f"{n_long} trips over {MAX_TRIP_SEC // 3600} h dropped")
     print(f"schedule: {len(special)} dates differ from their sample day ({len(variants)} variants, "
           f"{sum(len(v['add']) for v in variants)} extra trips)")
     print(f"schedule: {len(pat_out)} patterns, trips " + ", ".join(f"{k} {len(v)}" for k, v in days.items())
           + f"; {os.path.getsize(path)/1e6:.2f} MB")
+    return {sid for p in pat_out if "s" in p for sid in p["s"]}
 
 
 def natural_key(s):

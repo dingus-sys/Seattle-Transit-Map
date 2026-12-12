@@ -14,6 +14,7 @@ Each check is a mistake the published timetable has made (audit of November 25, 
 With --feeds, a sample of real trips is read from the feeds and their stop times compared with what
 the file will say (departure share * duration); the share more than 90 s off must stay small.
 """
+import pathlib
 import json
 import os
 import random
@@ -37,8 +38,8 @@ def hm(sec):
 
 
 def main():
-    sch = json.load(open(os.path.join(DATA, "schedule.json")))
-    routes = json.load(open(os.path.join(DATA, "routes.json")))["routes"]
+    sch = json.loads(pathlib.Path(os.path.join(DATA, "schedule.json")).read_text())
+    routes = json.loads(pathlib.Path(os.path.join(DATA, "routes.json")).read_text())["routes"]
     pats = sch["patterns"]
     n_nb = sum("nb" in p for p in pats)
     n_na = sum("na" in p for p in pats)

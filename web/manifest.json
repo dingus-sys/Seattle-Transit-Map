@@ -1,5 +1,5 @@
 {
-  "name": "King County Transit Map",
+  "name": "Puget Sound Transit Map",
   "short_name": "Transit Map",
   "description": "Unofficial map of every bus, train, streetcar and ferry in the Puget Sound region, with timetables, stops and live vehicles.",
   "start_url": "./",

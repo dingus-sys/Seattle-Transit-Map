@@ -596,9 +596,10 @@ class TestTier1FeatureCoverage(E2EBaseTestCase):
         self.assertGreaterEqual(len(self.stops_list), 10000)
 
     def test_t1_f12_05_no_discrepancies_over_3km(self):
-        """F12: Zero severe stop-route discrepancies over 3 km."""
+        """F12: validate_data passes, with every non-Amtrak off-pattern stop within 250 m of its route."""
         res = subprocess.run([sys.executable, str(ROOT / "tools" / "validate_data.py")], capture_output=True, text=True)
-        self.assertIn("No severe stop-route discrepancies (> 3 km) found", res.stdout)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("All non-Amtrak off-pattern stops sit <= 250 m from their route", res.stdout)
 
     # --- Feature F13: CI/CD Deployment Guardrails ---
     def test_t1_f13_01_pages_workflow_runs_build_site(self):

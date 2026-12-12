@@ -30,6 +30,7 @@ Two leftovers of tracing routes onto streets make intersections look broken on t
 
 Run after build_graph.py; running it again changes nothing.
 """
+import pathlib
 import json
 import math
 import os
@@ -102,8 +103,10 @@ def dist_to_poly(p, pts):
 
 def main():
     path = os.path.join(SITE, "network.json")
-    net = json.load(open(path))
-    routes = json.load(open(os.path.join(SITE, "routes.json")))
+    with open(path) as fp:
+        net = json.load(fp)
+    with open(os.path.join(SITE, "routes.json")) as fp:
+        routes = json.load(fp)
     routes = routes["routes"] if isinstance(routes, dict) and "routes" in routes else routes
     cat = {r["id"]: r.get("cat") for r in routes}
     layer_of_cat = lambda c: "r" if c in ("link", "sounder", "amtrak", "monorail") else "w" if c in ("ferry", "watertaxi") else "s"
@@ -150,7 +153,7 @@ def main():
     fw_grid, CELL = defaultdict(list), 250.0
     fw_path = os.path.join(HERE, "freeways.json")
     if os.path.exists(fw_path):
-        for ln in json.load(open(fw_path))["lines"]:
+        for ln in json.loads(pathlib.Path(fw_path).read_text())["lines"]:
             q = [to_m(c) for c in ln]
             for i in range(len(q) - 1):
                 a, b = q[i], q[i + 1]
@@ -312,8 +315,11 @@ def main():
     stops_file = os.path.join(SITE, "stops.json")
     stop_pts_by_line = defaultdict(list)
     if os.path.exists(stops_file):
-        s_data = json.load(open(stops_file))
-        for s in s_data.get("stops", []):
+        with open(stops_file) as fp:
+            s_data = json.load(fp)
+        for s in s_data.get("stops", []) + s_data.get("stations", []):
+            if s.get("ext"):
+                continue
             pt = to_m((s["lon"], s["lat"]))
             for r in s.get("routes", []):
                 if r in lines:
@@ -448,7 +454,8 @@ def main():
             rec["d"] = e["d"]
         out.append(rec)
     net["edges"] = out
-    json.dump(net, open(path, "w"), separators=(",", ":"))
+    with open(path, "w") as fp:
+        json.dump(net, fp, separators=(",", ":"))
     print(f"tidy junctions: {triangles} small triangles made one junction")
     print(f"tidy junctions: {folded} split crossings folded, {knots} knotted interchanges made one junction "
           f"({merged} side-by-side links merged), {bent} corridors straightened through a junction, "

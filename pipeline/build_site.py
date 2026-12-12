@@ -44,7 +44,8 @@ def preload_urls(js):
 def maplibre_css():
     """MapLibre's stylesheet (4.7.1), kept in web/vendor so a build needs no network. It must match
     the maplibre-gl.js version the page loads (web/page.html)."""
-    return open(os.path.join(ROOT, "web", "vendor", "maplibre-gl.css")).read()
+    with open(os.path.join(ROOT, "web", "vendor", "maplibre-gl.css")) as f:
+        return f.read()
 
 
 def version(data):
@@ -69,7 +70,8 @@ def logo_files(web):
     for f in sorted(os.listdir(d)):
         name, ext = os.path.splitext(f)
         if ext in LOGO_TYPES:
-            out.append((name, f, open(os.path.join(d, f), "rb").read()))
+            with open(os.path.join(d, f), "rb") as fp:
+                out.append((name, f, fp.read()))
     return out
 
 
@@ -124,7 +126,8 @@ def build_website(page, css, js, geom, ribbons, logos, with_key):
     os.makedirs(logo_dir)
     urls = {}
     for name, f, data in logos:
-        open(os.path.join(logo_dir, f), "wb").write(data)
+        with open(os.path.join(logo_dir, f), "wb") as fp:
+            fp.write(data)
         urls[name] = f"logos/{f}?v={version(data)}"
 
     preload = "".join(f'<link rel="preload" href="{u}" as="fetch" crossorigin>\n' for u in preload_urls(js))
@@ -144,18 +147,36 @@ def build_website(page, css, js, geom, ribbons, logos, with_key):
 
 def main():
     web = os.path.join(ROOT, "web")
-    read = lambda f: open(os.path.join(web, f)).read()  # noqa: E731
+
+    def read(name):
+        with open(os.path.join(web, name)) as fp:
+            return fp.read()
+
     page, css, js, geom, ribbons = read("page.html"), read("app.css"), read("app.js"), read("geom.js"), read("ribbons.js")
     logos = logo_files(web)
 
     artifact = build_artifact(page, css, js, geom, ribbons, logos)
     full = build_website(page, css, js, geom, ribbons, logos, "--with-key" in sys.argv)
-    open(os.path.join(SITE, "artifact.html"), "w").write(artifact)
-    open(os.path.join(SITE, "index.html"), "w").write(full)
-    for extra in ("manifest.json", "sw.js", "logo-mark.svg", "icon-180.png", "icon-192.png", "icon-512.png"):
+    with open(os.path.join(SITE, "artifact.html"), "w") as fp:
+        fp.write(artifact)
+    with open(os.path.join(SITE, "index.html"), "w") as fp:
+        fp.write(full)
+    sw_hasher = hashlib.sha1()
+    for chunk in (full, css, js, geom, ribbons, maplibre_css(), read("manifest.json")):
+        sw_hasher.update(chunk.encode())
+    for extra in ("manifest.json", "logo-mark.svg", "icon-180.png", "icon-192.png", "icon-512.png"):
         src = os.path.join(web, extra)
         if os.path.exists(src):
             shutil.copy2(src, os.path.join(SITE, extra))
+            if extra.endswith((".svg", ".png")):
+                with open(src, "rb") as fp:
+                    sw_hasher.update(fp.read())
+    for _, _, data in logos:
+        sw_hasher.update(data)
+    sw_ver = sw_hasher.hexdigest()[:10]
+    sw_src = read("sw.js").replace("/*SW_VERSION*/", sw_ver)
+    with open(os.path.join(SITE, "sw.js"), "w") as fp:
+        fp.write(sw_src)
     print(f"site/index.html {len(full)/1e3:.0f} KB (+ app.js {len(js)/1e3:.0f} KB, app.css {len(css)/1e3:.0f} KB, "
           f"geom.js {len(geom)/1e3:.0f} KB, {len(logos)} logos), site/artifact.html {len(artifact)/1e3:.0f} KB")
 

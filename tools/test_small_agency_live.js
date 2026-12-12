@@ -1,9 +1,8 @@
 // Island Transit, WTA (direct, open feeds) and Skagit Transit (through the live proxy) vehicles
 // reach the map on their own routes. The feeds are stood in for with one vehicle each.
 // Usage (site served on :8765, built with a LIVE_PROXY): node tools/test_small_agency_live.js
-const { loadPlaywright } = require('./pw.js');
+const { loadPlaywright, routeMapLibre } = require('./pw.js');
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
-const MAPLIBRE_JS = process.env.MAPLIBRE_JS || '';
 
 // a minimal GTFS-realtime encoder: FeedMessage with one VehiclePosition entity
 const varint = (n) => { const b = []; do { let x = n & 0x7f; n = Math.floor(n / 128); if (n) x |= 0x80; b.push(x); } while (n); return b; };
@@ -25,8 +24,7 @@ function feed(route, trip, lat, lon, id) {
   const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${info ? ' (' + info + ')' : ''}`); };
   try {
     const page = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
-    await page.route(/^https:\/\//, (r) => r.abort());
-    if (MAPLIBRE_JS) await page.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await routeMapLibre(page);
     const hits = {};
     const serve = (name, body) => (r) => { hits[name] = r.request().url(); r.fulfill({ body, contentType: 'application/x-protobuf', headers: { 'Access-Control-Allow-Origin': '*' } }); };
     await page.route('https://passio3.com/islandtransit/**/vehiclePositions', serve('island', feed('9404', 't1', 48.2, -122.6, 'I1')));

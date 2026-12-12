@@ -45,23 +45,42 @@ const waterCase = waterMesh.find((b) => b.role === "case");
 assert(!waterCase, "Water ferry routes must NOT compile street casing over water");
 console.log("PASS 2: Marine water routes keep clean uncased dash pattern over open water");
 
-// 3. Peak bus width must be at least 1.8 (not skinny 1.4)
-const catSlice = appJs.slice(appJs.indexOf("const CAT = {"), appJs.indexOf("const VKEY"));
-assert(appJs.includes('peak:      { group: "bus",   w: 1.85'), "Peak bus width must be 1.85 for bold dash presence");
-assert(appJs.includes('dart:      { group: "bus",   w: 1.7'), "DART bus width must be 1.7 for legible dash presence");
-console.log("PASS 3: Dashed bus width increased to 1.85 / 1.7 for strong visual presence");
+// 3-5: the page's own tables, evaluated (not read as text): line widths, zoom scaling, land wash
+const slice = (from, to) => appJs.slice(appJs.indexOf(from), appJs.indexOf(to, appJs.indexOf(from)));
+const CAT = new Function(slice("  const CAT = {", "  const VKEY") + ";return CAT;")();
+assert(CAT.peak && CAT.peak.w >= 1.8, `Peak bus lines must be at least 1.8 wide for bold dashes (${CAT.peak && CAT.peak.w})`);
+assert(CAT.dart && CAT.dart.w >= 1.7, `DART lines must be at least 1.7 wide for legible dashes (${CAT.dart && CAT.dart.w})`);
+console.log(`PASS 3: Dashed bus widths ${CAT.peak.w} / ${CAT.dart.w} keep a strong presence`);
 
-// 4. Minor zoom scaling must preserve dashed bus visibility (minimum >= 0.70)
-assert(appJs.includes("peak: Math.max(0.72"), "Peak bus zoom scaling must preserve at least 0.72x scale");
-console.log("PASS 4: Minor zoom scaling maintains dashed route visibility at regional zooms");
+const minorScale = new Function(slice("  function minorScale(z) {", "  // Bike lines in line units") + ";return minorScale;")();
+for (let z = 8; z <= 18; z += 0.25) {
+  const m = minorScale(z);
+  assert(m.peak >= 0.72 && m.dart >= 0.7, `Dashed routes must keep at least 0.72x / 0.70x at z${z} (${m.peak}, ${m.dart})`);
+  assert(m.peak <= m.local + 1e-9 || m.peak === 0.72, `Peak lines never grow wider than all-day lines at z${z}`);
+}
+console.log("PASS 4: Minor zoom scaling keeps dashed routes visible at every regional zoom");
 
-// 5. Peak bus must not be washed out with land background
-const softMatch = appJs.match(/const SOFT = \{([^}]+)\}/);
-assert(softMatch && !softMatch[1].includes("peak:"), "Peak bus must not be washed out by land background color in SOFT");
-console.log("PASS 5: Peak bus maintains 100% pure saturated contrast without land wash");
+const SOFT = new Function(appJs.match(/const SOFT = \{[^}]*\};/)[0] + "return SOFT;")();
+assert(!("peak" in SOFT) && !("dart" in SOFT), "Dashed routes must not be washed toward the land color (SOFT)");
+console.log("PASS 5: Dashed routes keep full saturated contrast without land wash");
 
-// 6. Shader antialiasing for dash caps
-assert(ribbonsCode.includes("smoothstep(0.0, pixDist, endDist)"), "Fragment shader must antialias dash end caps");
-console.log("PASS 6: WebGL fragment shader smoothly antialiases dash cap ends");
+// 6. The dash ends are antialiased in the fragment shader the layer actually compiles: run the
+// layer's onAdd against a stand-in WebGL context that records the shader sources it is given.
+const sources = [];
+const fakeGl = new Proxy({}, {
+  get(_t, k) {
+    if (k === "shaderSource") return (_s, src) => sources.push(src);
+    if (k === "getShaderParameter" || k === "getProgramParameter") return () => true;
+    if (k === "getExtension") return () => ({ createVertexArrayOES: () => ({}), bindVertexArrayOES() {} });
+    if (typeof k === "string" && /^[A-Z_0-9]+$/.test(k)) return 1;
+    return () => ({});
+  },
+});
+try { KCTMRibbons.createLayer(() => ({})).onAdd({ on() {}, off() {}, triggerRepaint() {} }, fakeGl); } catch (e) { /* only the sources matter */ }
+const frag = sources.find((src) => /gl_FragColor|fragColor/.test(src)) || "";
+assert(frag, "The ribbon layer must compile a fragment shader");
+assert(/float\s+endDist\s*=\s*min\(along,\s*dash\s*-\s*along\)/.test(frag) && /alpha\s*\*=\s*smoothstep\(0\.0,\s*pixDist,\s*endDist\)/.test(frag),
+  "The compiled fragment shader must fade dash ends over one pixel");
+console.log("PASS 6: The compiled WebGL fragment shader antialiases dash cap ends");
 
 console.log("\nALL DASHED ROUTE CHECKS PASSED!");

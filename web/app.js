@@ -1,4 +1,4 @@
-/* King County Transit Map — interactive map of Seattle-area transit.
+/* Puget Sound Transit Map — interactive map of Puget Sound transit.
  * Data: site/data/*.json (built by pipeline/). Base map: OpenFreeMap (live) or the bundled
  * tile archives in site/tiles/ where outside tile servers are blocked.
  *
@@ -71,13 +71,13 @@
   const LINE = {
     light: {
       link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#e8772e", monorail: "#8a8f98", rapidride: "#c8102e",
-      swift: "#1f6fe0", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
+      swift: "#c8102e", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
       dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a",
       soundtransit: "#173d7a",
     },
     dark: {
       link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff9450", monorail: "#b5bac2", rapidride: "#ff5468",
-      swift: "#5b9bff", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
+      swift: "#ff5468", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
       dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8",
       soundtransit: "#86a8f2",
     },
@@ -101,7 +101,7 @@
       { key: "water", cats: ["watertaxi", "ferry"], name: "Water Taxi & ferries", desc: "King County, WSF and Kitsap", on: true },
     ] },
     { title: "Trails", items: [
-      { key: "trails", cats: [], name: "Bike network & trails", desc: "SDOT's bike map (all its kinds) and regional trails", on: true, area: "trails" },
+      { key: "trails", cats: [], name: "Bike network & trails", desc: "SDOT, county trails & OSM bike facilities and regional trails", on: true, area: "trails" },
     ] },
     { title: "On demand", items: [
       { key: "dart", cats: ["dart"], name: "Dial-a-Ride (DART)", desc: "Can leave its route to pick you up", on: true, area: "dart" },
@@ -298,7 +298,7 @@
       const ends = r.short.split(" – ").filter((e) => !/^(Seattle|Fauntleroy)$/.test(e)).map((e) => e.replace(" Island", ""));
       return ends.join("–") + (r.agencyShort === "WSF" ? "" : " fast ferry");
     }
-    if (r.cat === "swift") return "Swift";
+    if (r.cat === "swift") return /^Swift\b/i.test(r.short) ? r.short : r.label ? `Swift ${r.label}` : "Swift";
     if (r.cat === "amtrak") return "Amtrak";
     if (r.cat === "sounder") return `Sounder ${r.label}`;
     if (r.cat === "shuttle") return "Shuttle";
@@ -354,6 +354,10 @@
     if (hit) { archives.delete(name); archives.set(name, hit); return hit; } // most recent last
     hit = fetch(`tiles/${name}.txt`).then((r) => {
       if (!r.ok) throw new Error(`tiles/${name}.txt: ${r.status}`);
+      if ("caches" in window) {
+        const copy = r.clone();
+        caches.open("seattle-transit-tiles-v1").then((c) => c.put(`tiles/${name}.txt`, copy)).catch(() => {});
+      }
       return r.text();
     }).then((txt) => {
       const buf = b64ToBytes(txt).buffer;
@@ -940,11 +944,11 @@
     { id: "dest-climate-pledge", name: "Climate Pledge Arena", short: "Climate Pledge Arena", kind: "stadium", desc: "Home of Seattle Kraken (NHL) and Seattle Storm (WNBA).", coords: [-122.3539, 47.6221], transit: "Seattle Center Monorail, Routes 1, 2, 3, 4, 13, 24, 33, RapidRide D Line" },
     { id: "dest-tmobile-park", name: "T-Mobile Park", short: "T-Mobile Park", kind: "stadium", desc: "Home of Seattle Mariners (MLB), retractable roof ballpark in SoDo.", coords: [-122.3325, 47.5914], transit: "Stadium & SODO Link Stations (1 Line, 2 Line), Sounder Trains, Routes 21, 101, 131, 132, 150" },
     { id: "dest-lumen-field", name: "Lumen Field & Event Center", short: "Lumen Field", kind: "stadium", desc: "Home of Seattle Seahawks (NFL) and Seattle Sounders FC (MLS).", coords: [-122.3316, 47.5952], transit: "Stadium & Pioneer Square Link Stations, King Street Station (Sounder/Amtrak), Routes 21, 101, 124, 150" },
-    { id: "dest-uw", name: "University of Washington", short: "Univ of Washington", kind: "school", desc: "Flagship public university in the U District, campus for 50,000 students.", coords: [-122.3035, 47.6553], transit: "Univ of Washington & U District Link Stations (1 Line), Routes 44, 45, 65, 75, 255, 372" },
+    { id: "dest-uw", name: "University of Washington", short: "Univ of Washington", kind: "school", desc: "Flagship public university in the U District, campus for 50,000 students.", coords: [-122.3035, 47.6553], transit: "Univ of Washington & U District Link Stations (1 Line), Routes 44, 45, 65, 75, 255" },
     { id: "dest-seattle-u", name: "Seattle University", short: "Seattle University", kind: "school", desc: "Jesuit Catholic university campus on First Hill.", coords: [-122.3175, 47.6104], transit: "First Hill Streetcar, RapidRide G Line, Routes 2, 3, 4, 12, 193" },
     { id: "dest-spu", name: "Seattle Pacific University", short: "Seattle Pacific Univ", kind: "school", desc: "Private Christian university campus in northern Queen Anne.", coords: [-122.3618, 47.6495], transit: "Routes 13, 31, 32" },
     { id: "dest-scc", name: "Seattle Central College", short: "Seattle Central College", kind: "school", desc: "Community college campus on Capitol Hill directly next to light rail.", coords: [-122.3195, 47.6163], transit: "Capitol Hill Link Station (1 Line), First Hill Streetcar, Routes 8, 10, 49" },
-    { id: "dest-bellevue-college", name: "Bellevue College", short: "Bellevue College", kind: "school", desc: "Largest open-access higher education institution in Washington State.", coords: [-122.1485, 47.5855], transit: "Routes 226, 245, 271, Sound Transit 554" },
+    { id: "dest-bellevue-college", name: "Bellevue College", short: "Bellevue College", kind: "school", desc: "Largest open-access higher education institution in Washington State.", coords: [-122.1485, 47.5855], transit: "Routes 226, 245, East Link connections" },
     { id: "dest-harborview", name: "Harborview Medical Center", short: "Harborview Hospital", kind: "hospital", desc: "Only Level 1 adult and pediatric trauma center in WA, AK, MT, and ID.", coords: [-122.3245, 47.6042], transit: "First Hill Streetcar, Routes 3, 4, 193" },
     { id: "dest-swedish-first-hill", name: "Swedish Medical Center - First Hill", short: "Swedish First Hill", kind: "hospital", desc: "Largest hospital campus in Seattle with cardiac and cancer centers.", coords: [-122.3235, 47.6085], transit: "First Hill Streetcar, RapidRide G Line, Routes 2, 3, 4, 12" },
     { id: "dest-virginia-mason", name: "Virginia Mason Medical Center", short: "Virginia Mason", kind: "hospital", desc: "Major multi-specialty medical center on First Hill.", coords: [-122.3298, 47.6095], transit: "RapidRide G Line, Routes 2, 3, 4, 12" },
@@ -1512,13 +1516,17 @@
     vehIx = vehIxSel = hitIx = null; snapMemo.clear();
     lastBuildMs = m.ms || 0;
     if (ribbons) {
-      ribbons.update("net", m.mesh || KCTMRibbons.compile(m.feats));
-      ribbons.update("sel", m.selMesh || KCTMRibbons.compile(m.selFeats, { selected: true }));
+      const zNow = map.getZoom();
+      ribbons.update("net", m.mesh || KCTMRibbons.compile(m.feats, { zoom: zNow }));
+      ribbons.update("sel", m.selMesh || KCTMRibbons.compile(m.selFeats, { selected: true, zoom: zNow }));
     }
     map.getSource("net").setData({ type: "FeatureCollection", features: m.feats });
     lastBikes = m.bikes || [];
     if (map.getSource("trails")) map.getSource("trails").setData({ type: "FeatureCollection", features: lastBikes });
-    if (hoverKey) focusRoutes(hoverRoutes, true);
+    if (hoverKey) {
+      if (hoverRoutes.length) focusRoutes(hoverRoutes, true);
+      else if (lastCorridorFeat) focusCorridor(lastCorridorFeat, true);
+    }
     map.getSource("sel").setData({ type: "FeatureCollection", features: m.selFeats });
     const still = !map.isZooming();
     if (still || m.zs !== labelStep || m.zs == null) {
@@ -1670,14 +1678,30 @@
   // Plain, flat labels in the manner of the printed map: one small solid pill per service
   // type, route numbers side by side with hairline dividers, a thin halo to lift it off the
   // lines. On vertical corridors, the same compact pills stack with the road.
+  const natCollator = typeof Intl !== "undefined" ? new Intl.Collator("en", { numeric: true, sensitivity: "base" }) : null;
+  const badgeOrder = (a, b) => {
+    const pa = CAT[dkey(a)]?.prio ?? 99, pb = CAT[dkey(b)]?.prio ?? 99;
+    if (pa !== pb) return pa - pb;
+    const la = shortLabel(a), lb = shortLabel(b);
+    const cmp = natCollator ? natCollator.compare(la, lb) : (la < lb ? -1 : la > lb ? 1 : 0);
+    return cmp || (a._rank - b._rank);
+  };
   function drawBadge(id) {
     const [, th, list, orientation = "h"] = id.split(":");
     const dark = th === "d";
-    let rs = list.split(".").map((i) => LINES[+i]).filter(Boolean);
+    const seenIdx = new Set(), sorted = [];
+    for (const i of list.split(".").map(Number)) {
+      const r = LINES[i];
+      if (!r || seenIdx.has(i)) continue;
+      seenIdx.add(i);
+      sorted.push(r);
+    }
+    sorted.sort(badgeOrder);
+    const all = sorted.map((r) => LINEIDX[r.id]);
     const MAX = 6;
-    let extra = 0;
+    let rs = sorted, extra = 0;
     if (rs.length > MAX) { extra = rs.length - (MAX - 1); rs = rs.slice(0, MAX - 1); }
-    const groups = [], all = [...new Set(list.split(".").map(Number))];
+    const groups = [];
     for (const r of rs) {
       const c = tagColor(r, dark ? "dark" : "light");
       const everyday = true; // solid like every other tag (see badgeHTML)
@@ -1853,6 +1877,7 @@
   function stopsGeoJSON() {
     const anyCatOn = LAYERS.some((l) => enabled.has(l.key) && KEY_NAME[l.key]);
     const list = STOPS.stops.filter((s) => {
+      if (s.ext) return false;
       if (!s.routes) return true;
       if (!specialFilter && !anyCatOn) return false;
       return s.routes.some((id) => {
@@ -2323,37 +2348,73 @@
       start: wsfDate(a.StartTime) / 1000, end: wsfDate(a.EndTime) / 1000, routes: new Set(), stops: new Set(),
     })).sort((a, b) => b.level - a.level || b.start - a.start);
   }
+  function retryDelayMs(resp, fallbackMs = 60000) {
+    const raw = resp?.headers?.get?.("Retry-After");
+    if (!raw) return fallbackMs;
+    const sec = Number(raw);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(300000, Math.max(15000, sec * 1000));
+    const at = Date.parse(raw);
+    if (Number.isFinite(at)) return Math.min(300000, Math.max(15000, at - Date.now()));
+    return fallbackMs;
+  }
+  function feedOrigin(url) { try { return new URL(url, location.href).origin; } catch { return url; } }
+  function originPaused(origin) { return live.hostPause && Date.now() < (live.hostPause.get(origin) || 0); }
+  function pauseOrigin(origin, ms) { live.hostPause = live.hostPause || new Map(); live.hostPause.set(origin, Date.now() + ms); }
+
   async function pollAlerts() {
     if (!LIVE || alerts.polling || document.hidden || Date.now() - alerts.got < ALERT_MS - 5000) return;
     alerts.polling = true;
     const now = Date.now() / 1000, found = [];
     alerts.failed = 0;
     const remember = (key, list) => alerts.sources.set(key, { at: Date.now(), list });
-    const sources = (LIVE.key && LIVE.alerts ? LIVE.agencies : []).map((a) => [a, `${LIVE.alerts}/${a}.pb?key=${encodeURIComponent(LIVE.key)}`, true])
-      .concat((LIVE.feeds || []).filter((f) => f.alerts).map((f) => [f.agency, f.alerts, false]));
-    for (const [a, url, isOba] of sources) {
-      if (isOba && Date.now() < live.pauseUntil) { alerts.failed++; continue; }
-      try {
-        const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-        if (isOba && r.status === 429) live.pauseUntil = Date.now() + 60000;
-        if (!r.ok) throw new Error("alerts unavailable");
-        remember(a, readAlerts(a, parseAlerts(new Uint8Array(await r.arrayBuffer())), now));
-      } catch (e) { alerts.failed++; }
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
-    if (wsfOn()) {
-      try {
-        const list = await jsonp(`${LIVE.wsf.base}/schedule/rest/alerts?apiaccesscode=${encodeURIComponent(LIVE.wsf.code)}`);
-        if (!Array.isArray(list)) throw new Error("bulletins unavailable");
-        remember("wsf", wsfAlerts(list, now));
-      } catch (e) { alerts.failed++; }
-    }
-    if (hasCode(LIVE.wsdot?.code)) {
-      try {
-        const list = await jsonp(`${LIVE.wsdot.alerts}?AccessCode=${encodeURIComponent(LIVE.wsdot.code)}`);
-        if (!Array.isArray(list)) throw new Error("road notices unavailable");
-        remember("roads", roadNotices(list, now));
-      } catch (e) { alerts.failed++; }
+    try {
+      const obaSources = (LIVE.key && LIVE.alerts ? LIVE.agencies : []).map((a) => [a, `${LIVE.alerts}/${a}.pb?key=${encodeURIComponent(LIVE.key)}`]);
+      const extByOrigin = new Map();
+      for (const f of (LIVE.feeds || []).filter((x) => x.alerts)) {
+        const org = feedOrigin(f.alerts);
+        if (!extByOrigin.has(org)) extByOrigin.set(org, []);
+        extByOrigin.get(org).push([f.agency, f.alerts]);
+      }
+      const runOba = async () => {
+        for (const [a, url] of obaSources) {
+          if (Date.now() < live.pauseUntil) { alerts.failed++; continue; }
+          try {
+            const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            if (r.status === 429) { live.pauseUntil = Date.now() + retryDelayMs(r); alerts.failed++; continue; }
+            if (!r.ok) throw new Error("alerts unavailable");
+            remember(a, readAlerts(a, parseAlerts(new Uint8Array(await r.arrayBuffer())), now));
+          } catch (e) { alerts.failed++; }
+          await new Promise((ok) => setTimeout(ok, 200));
+        }
+      };
+      const extTasks = [...extByOrigin.entries()].map(async ([org, list]) => {
+        for (const [a, url] of list) {
+          if (originPaused(org)) { alerts.failed++; continue; }
+          try {
+            const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            if (r.status === 429) { pauseOrigin(org, retryDelayMs(r)); alerts.failed++; continue; }
+            if (!r.ok) throw new Error("alerts unavailable");
+            remember(a, readAlerts(a, parseAlerts(new Uint8Array(await r.arrayBuffer())), now));
+          } catch (e) { alerts.failed++; }
+        }
+      });
+      if (wsfOn()) extTasks.push((async () => {
+        try {
+          const list = await jsonp(`${LIVE.wsf.base}/schedule/rest/alerts?apiaccesscode=${encodeURIComponent(LIVE.wsf.code)}`);
+          if (!Array.isArray(list)) throw new Error("bulletins unavailable");
+          remember("wsf", wsfAlerts(list, now));
+        } catch (e) { alerts.failed++; }
+      })());
+      if (hasCode(LIVE.wsdot?.code)) extTasks.push((async () => {
+        try {
+          const list = await jsonp(`${LIVE.wsdot.alerts}?AccessCode=${encodeURIComponent(LIVE.wsdot.code)}`);
+          if (!Array.isArray(list)) throw new Error("road notices unavailable");
+          remember("roads", roadNotices(list, now));
+        } catch (e) { alerts.failed++; }
+      })());
+      await Promise.allSettled([runOba(), ...extTasks]);
+    } finally {
+      alerts.polling = false;
     }
     alerts.road = [];
     for (const [key, source] of alerts.sources) {
@@ -2393,7 +2454,8 @@
   }
   const LEVEL = [["notice", "Notice"], ["change", "Service change"], ["stop", "Disruption"]];
   const agencyName = (a) => ({ 1: "King County Metro", 40: "Sound Transit", 29: "Community Transit", 3: "Pierce Transit", 97: "Everett Transit",
-    20: "Kitsap Transit", 23: "Seattle Streetcar", 95: "Washington State Ferries", 19: "Intercity Transit", wsdot: "WSDOT" })[a] || "";
+    20: "Kitsap Transit", 23: "Seattle Streetcar", 95: "Washington State Ferries", 19: "Intercity Transit", wsdot: "WSDOT",
+    island: "Island Transit", wta: "WTA", skagit: "Skagit Transit", clallam: "Clallam Transit", mason: "Mason Transit", jefferson: "Jefferson Transit" })[a] || "";
   const alertIcon = (lvl) => `<span class="al-ic al-${LEVEL[lvl][0]}" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 1.6 15 14H1Z" fill="currentColor"/><path d="M8 6v3.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".95" fill="#fff"/></svg></span>`;
   const alertWhen = (a) => {
     const d = (t) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date(t * 1000));
@@ -2413,8 +2475,10 @@
       <div class="al-more">${a.desc ? `<p>${esc(a.desc).replace(/\n/g, "<br>")}</p>` : ""}${meta ? `<p class="al-meta">${esc(meta)}</p>` : ""}${a.url ? `<a class="al-link" href="${esc(a.url)}" target="_blank" rel="noopener">More from ${esc(agencyName(a.agency) || "the agency")}${poiIconSVG("external", 12)}</a>` : ""}</div></details></li>`;
   }
   function bindAlertList(root) {
+    const sig = viewSignal();
+    const opts = sig ? { signal: sig } : undefined;
     for (const b of root.querySelectorAll(".al-r[data-route]")) {
-      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); selectRoute(b.dataset.route); });
+      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); selectRoute(b.dataset.route); }, opts);
       previewOnHover(b);
     }
   }
@@ -2458,15 +2522,24 @@
       <p class="hint">From the agencies' live alert feeds, checked every few minutes${wsfOn() ? ", including Washington State Ferries bulletins" : ""}. Tap a route number to see it on the map.</p></div>`;
     const existing = body().querySelector(".alerts-view");
     const open = existing ? [...existing.querySelectorAll("details[open]")].map((d) => d.closest(".alert").querySelector(".al-title").textContent) : [];
-    if (quiet && existing) existing.outerHTML = html; else setView(html);
+    if (quiet && existing) {
+      resetViewAC();
+      existing.outerHTML = html;
+    } else setView(html);
     for (const d of body().querySelectorAll(".alerts-view details")) if (open.includes(d.querySelector(".al-title").textContent)) d.open = true;
-    $("#back").addEventListener("click", () => { panelView = "home"; showHome(); });
+    $("#back").addEventListener("click", () => { panelView = "home"; showHome(); }, viewOpts());
     bindAlertList(body());
   }
-  setInterval(() => {
-    pollAlerts();
-    if ($("#ferryInfo") && !document.hidden) { fillFerryInfo(); loadFerryTerminals(); }
-  }, 30000);
+  async function pollAlertsLoop() {
+    clearTimeout(live.alertTimer);
+    try {
+      await pollAlerts();
+      if ($("#ferryInfo") && !document.hidden) { fillFerryInfo(); loadFerryTerminals(); }
+    } finally {
+      live.alertTimer = setTimeout(pollAlertsLoop, 30000);
+    }
+  }
+  live.alertTimer = setTimeout(pollAlertsLoop, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollAlerts(); });
   const geoDist = (a, b) => { const [x0, y0] = toM(a[0], a[1]), [x1, y1] = toM(b[0], b[1]); return Math.hypot(x1 - x0, y1 - y0); };
   const geoBearing = (a, b) => { const [x0, y0] = toM(a[0], a[1]), [x1, y1] = toM(b[0], b[1]); return (Math.atan2(x1 - x0, y1 - y0) * 180 / Math.PI + 360) % 360; };
@@ -2625,62 +2698,80 @@
   async function pollLive() {
     if (!LIVE || !enabled.has("live") || document.hidden || live.polling) return;
     live.polling = true;
-    // One agency at a time, spaced out, so we stay well inside the API's rate limits;
-    // if the server says "too many requests", stop and wait a minute.
     const res = [];
-    // OneBusAway agencies, then agencies with their own open feed (Intercity Transit)
-    // (ferries come from the REST feed, which says which route each boat is on)
-    const restPos = new Set(LIVE.rest || []);
-    // each round starts one agency further along, so if the API asks us to slow down part-way,
-    // it isn't always the same agencies (the ferries, at the end) that miss out
-    const ags = LIVE.key ? LIVE.agencies.slice() : [], turn = (live.round = (live.round || 0) + 1) % (ags.length || 1);
-    const oba = ags.slice(turn).concat(ags.slice(0, turn));
-    const sources = oba.map((a) => [a, restPos.has(a)
-      ? `${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=true`
-      : `${LIVE.base}/${a}.pb?key=${encodeURIComponent(LIVE.key)}`, true, restPos.has(a)])
-      .concat((LIVE.feeds || []).map((f) => [f.agency, f.url, false, false]));
-    const ferryPoll = pollWsf();
-    let slowed = Date.now() < live.pauseUntil;
-    for (const [a, url, isOba, rest] of sources) {
-      if (isOba && slowed) continue; // told to slow down: skip the rest of OneBusAway this round
-      try {
-        const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-        if (r.status === 429 && isOba) { live.pauseUntil = Date.now() + 60000; slowed = true; continue; }
-        if (!r.ok) throw new Error(String(r.status));
-        let list;
-        if (rest) {
-          const j = await r.json();
-          // OneBusAway's REST answers "too many requests" inside a normal response
-          if (j && j.code === 429) { live.pauseUntil = Date.now() + 60000; slowed = true; continue; }
-          if (j?.code !== 200 || !Array.isArray(j.data?.list)) throw new Error("positions unavailable");
-          list = restVehicles(a, j);
-        } else list = parseVehicles(new Uint8Array(await r.arrayBuffer()));
-        res.push({ status: "fulfilled", value: [a, list] });
-      } catch (e) {
-        res.push({ status: "rejected", reason: e });
+    try {
+      const restPos = new Set(LIVE.rest || []);
+      const ags = LIVE.key ? LIVE.agencies.slice() : [], turn = (live.round = (live.round || 0) + 1) % (ags.length || 1);
+      const oba = ags.slice(turn).concat(ags.slice(0, turn));
+      const obaSources = oba.map((a) => [a, restPos.has(a)
+        ? `${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=true`
+        : `${LIVE.base}/${a}.pb?key=${encodeURIComponent(LIVE.key)}`, restPos.has(a)]);
+      const extByOrigin = new Map();
+      for (const f of LIVE.feeds || []) {
+        const org = feedOrigin(f.url);
+        if (!extByOrigin.has(org)) extByOrigin.set(org, []);
+        extByOrigin.get(org).push([f.agency, f.url]);
       }
-      await new Promise((ok) => setTimeout(ok, isOba ? 350 : 100));
-    }
-    // on time or late: one agency's vehicle status per round (King County Metro every other round)
-    if (LIVE.key && LIVE.status && Date.now() >= live.pauseUntil) {
-      const order = LIVE.agencies.filter((a) => !(LIVE.rest || []).includes(a)).flatMap((a) => (a === "1" ? ["1"] : ["1", a]));
-      const a = order[live.statusTurn++ % order.length];
-      try {
-        const r = await fetch(`${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=false`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
-        if (r.status === 429) live.pauseUntil = Date.now() + 60000;
-        else if (r.ok) {
-          const d = await r.json();
-          if (d?.code === 429) live.pauseUntil = Date.now() + 60000;
-          for (const x of (d.data && d.data.list) || []) {
-            const ts = x.tripStatus;
-            if (!ts) continue;
-            const o = ts.orientation; // degrees counterclockwise from east, along the trip's own path
-            live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
-              occ: occCode(ts.occupancyStatus), occN: ts.occupancyCount, occCap: ts.occupancyCapacity,
-              ori: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 : null, next: ts.nextStop || ts.closestStop || "", trip: plainId(ts.activeTripId || x.tripId || "") });
+      const runOba = async () => {
+        let slowed = Date.now() < live.pauseUntil;
+        for (const [a, url, rest] of obaSources) {
+          if (slowed) continue;
+          try {
+            const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            if (r.status === 429) { live.pauseUntil = Date.now() + retryDelayMs(r); slowed = true; continue; }
+            if (!r.ok) throw new Error(String(r.status));
+            let list;
+            if (rest) {
+              const j = await r.json();
+              if (j && j.code === 429) { live.pauseUntil = Date.now() + retryDelayMs(r); slowed = true; continue; }
+              if (j?.code !== 200 || !Array.isArray(j.data?.list)) throw new Error("positions unavailable");
+              list = restVehicles(a, j);
+            } else list = parseVehicles(new Uint8Array(await r.arrayBuffer()));
+            res.push({ status: "fulfilled", value: [a, list] });
+          } catch (e) {
+            res.push({ status: "rejected", reason: e });
+          }
+          await new Promise((ok) => setTimeout(ok, 350));
+        }
+        // on time or late: one agency's vehicle status per round (King County Metro every other round)
+        if (LIVE.key && LIVE.status && Date.now() >= live.pauseUntil) {
+          const order = LIVE.agencies.filter((a) => !(LIVE.rest || []).includes(a)).flatMap((a) => (a === "1" ? ["1"] : ["1", a]));
+          const a = order[live.statusTurn++ % order.length];
+          try {
+            const r = await fetch(`${LIVE.status}/${a}.json?key=${encodeURIComponent(LIVE.key)}&includeReferences=false`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            if (r.status === 429) live.pauseUntil = Date.now() + retryDelayMs(r);
+            else if (r.ok) {
+              const d = await r.json();
+              if (d?.code === 429) live.pauseUntil = Date.now() + retryDelayMs(r);
+              for (const x of (d.data && d.data.list) || []) {
+                const ts = x.tripStatus;
+                if (!ts) continue;
+                const o = ts.orientation; // degrees counterclockwise from east, along the trip's own path
+                live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
+                  occ: occCode(ts.occupancyStatus), occN: ts.occupancyCount, occCap: ts.occupancyCapacity,
+                  ori: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 : null, next: ts.nextStop || ts.closestStop || "", trip: plainId(ts.activeTripId || x.tripId || "") });
+              }
+            }
+          } catch (e) { /* status is a bonus; positions still work */ }
+        }
+      };
+      const extTasks = [...extByOrigin.entries()].map(async ([org, list]) => {
+        for (const [a, url] of list) {
+          if (originPaused(org)) continue;
+          try {
+            const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+            if (r.status === 429) { pauseOrigin(org, retryDelayMs(r)); continue; }
+            if (!r.ok) throw new Error(String(r.status));
+            const arr = parseVehicles(new Uint8Array(await r.arrayBuffer()));
+            res.push({ status: "fulfilled", value: [a, arr] });
+          } catch (e) {
+            res.push({ status: "rejected", reason: e });
           }
         }
-      } catch (e) { /* status is a bonus; positions still work */ }
+      });
+      await Promise.allSettled([pollWsf(), runOba(), ...extTasks]);
+    } catch (e) {
+      /* unexpected poll failure */
     }
     const now = performance.now(), wall = Date.now() / 1000;
     let ok = 0;
@@ -2821,7 +2912,6 @@
     }
     // an agency we haven't heard from in three minutes: its vehicles are out of date, fade them out
     for (const v of live.vehicles.values()) if (live.fresh && Date.now() - (live.fresh[v.agency] || 0) > 180000 && !v.leaving) v.leaving = now;
-    await ferryPoll;
     if (syncWsfVessels(now)) ok++;
     if ($("#ferryInfo")) { fillFerryInfo(); loadFerryTerminals(); }
     live.error = ok === 0;
@@ -2868,7 +2958,7 @@
   }
   // ---- where the water is (data/water.json, drawn by pipeline/build_water.py): a walk over a bay is not a walk
   let WATER = null, waterPromise = null;
-  const WATER_WALK_MAX_M = 450;  // longest stretch of open water a walking line may run over (a bridge or a pier is shorter)
+  const WATER_WALK_MAX_M = 140;  // longest stretch of open water a walking line may run over (a canal bridge/seawall is shorter)
   function loadWater() {
     if (!waterPromise) {
       waterPromise = fetch("data/water.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(async (d) => {
@@ -2897,8 +2987,8 @@
   function walkable(la1, lo1, la2, lo2, dist) {
     if (!WATER) return true;
     const d = dist != null ? dist : distMeters(la1, lo1, la2, lo2);
-    if (d < WATER_WALK_MAX_M / 2) return true;
-    const steps = Math.max(2, Math.ceil(d / 40)), step = d / steps;
+    if (d < 100) return true;
+    const steps = Math.max(4, Math.ceil(d / 25)), step = d / steps;
     let run = 0;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
@@ -3255,15 +3345,22 @@
   }
   function startLive() {
     if (!LIVE) return;
-    if (!live.timer) {
-      pollLive();
+    if (!live.active) {
+      live.active = true;
+      const loop = async () => {
+        if (!live.active) return;
+        try { await pollLive(); } finally {
+          if (live.active) live.timer = setTimeout(loop, POLL_MS);
+        }
+      };
       pollAlerts();
-      live.timer = setInterval(pollLive, POLL_MS);
+      loop();
     }
     startAnim();
   }
   function stopLive() {
-    clearInterval(live.timer);
+    live.active = false;
+    clearTimeout(live.timer);
     live.timer = 0;
     stopAnim();
     renderVehicles();
@@ -3725,10 +3822,11 @@
     if (!id) return;
     const on = () => highlightStopById(id);
     const off = () => highlightStopById(null);
-    el.addEventListener("mouseenter", on);
-    el.addEventListener("focus", on);
-    el.addEventListener("mouseleave", off);
-    el.addEventListener("blur", off);
+    const opts = body().contains(el) ? viewOpts() : undefined;
+    el.addEventListener("mouseenter", on, opts);
+    el.addEventListener("focus", on, opts);
+    el.addEventListener("mouseleave", off, opts);
+    el.addEventListener("blur", off, opts);
   }
 
   // ---------------------------------------------------------------- next departures at a stop
@@ -4181,7 +4279,7 @@
     if (allBtn) {
       allBtn.addEventListener("click", () => {
         if (activeRouteStop) selectStop(activeRouteStop.key || activeRouteStop.id);
-      });
+      }, viewOpts());
     }
   }
 
@@ -4518,7 +4616,12 @@
       h.focus({ preventScroll: true });
     }, 80);
   }
+  let viewAC = null;
+  const viewSignal = () => viewAC?.signal;
+  const viewOpts = () => (viewAC ? { signal: viewAC.signal } : undefined);
+  function resetViewAC() { viewAC?.abort(); viewAC = new AbortController(); return viewAC.signal; }
   function setView(html) {
+    resetViewAC();
     const b = body();
     b.innerHTML = `<div class="view">${html}</div>`;
     b.scrollTop = 0;
@@ -4828,7 +4931,7 @@
     ["frequent", "Buses every 15 minutes or better most of the day"],
     ["local", "Buses every 20 to 60 minutes through the day"],
     ["peak", "Weekday rush-hour trips only (dashed line)"],
-    ["water", "Washington State Ferries, King County Water Taxi and Kitsap fast ferries (dashed line)"],
+    ["water", "Washington State Ferries across Puget Sound, King County Water Taxi and Kitsap Fast Ferries (dashed line)"],
     ["dart", "Dial-a-Ride: a bus that can leave its route on request inside the dashed area"],
     ["flex", "Metro Flex: on-demand rides anywhere inside the zone, booked by app or phone"],
   ];
@@ -5015,7 +5118,7 @@
     const alertRow = !LIVE ? "" : `<li><button class="row nav-row" id="openAlerts" type="button">
         <span class="icon al-row-ic">${alertIcon(nAl ? worst : 0)}</span>
         <span class="txt"><span class="name">Service alerts${nTransit ? `<span class="count">${nTransit}</span>` : ""}</span><span class="desc">${!alerts.got ? "Checking…" : !nAl ? alerts.failed ? "Some feeds unavailable" : "None right now"
-          : [nStop ? `${nStop} disruption${nStop === 1 ? "" : "s"}` : "", nChg ? `${nChg} service change${nChg === 1 ? "" : "s"}` : "", nNotice ? `${nNotice} notice${nNotice === 1 ? "" : "s"}` : "", nRoad ? `${nRoad} road report${nRoad === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></span>
+          : [nStop ? `${nStop} disruption${nStop === 1 ? "" : "s"}` : "", nChg ? `${nChg} change${nChg === 1 ? "" : "s"}` : "", nNotice ? `${nNotice} info` : "", nRoad ? `${nRoad} road` : ""].filter(Boolean).join(" · ")}</span></span>
         <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></li>`;
     const keys = LAYERS.filter((l) => KEY_NAME[l.key] && enabled.has(l.key));
@@ -5092,28 +5195,31 @@
     const existing = body().querySelector(".home-view");
     // a quiet refresh (new alerts, a filter) keeps an open "i" card open, pinned or not
     const openInfo = existing ? [...existing.querySelectorAll(".bike-info:not([hidden])")].map((e) => [e.id, e.dataset.pinned === "1"]) : [];
-    if (quiet && existing) existing.outerHTML = html;
-    else setView(html);
-    $("#openLayers")?.addEventListener("click", () => { panelView = "layers"; showLayers(); openSheet("half"); });
+    if (quiet && existing) {
+      resetViewAC();
+      existing.outerHTML = html;
+    } else setView(html);
+    const opts = viewOpts();
+    $("#openLayers")?.addEventListener("click", () => { panelView = "layers"; showLayers(); openSheet("half"); }, opts);
     const homeTr = $("#openThroughRoutes");
     if (homeTr) {
-      homeTr.addEventListener("click", () => { panelView = "through-routes"; showThroughRoutesGuide(); openSheet("half"); });
+      homeTr.addEventListener("click", () => { panelView = "through-routes"; showThroughRoutesGuide(); openSheet("half"); }, opts);
       homeTr.addEventListener("mouseenter", () => {
         if (panelView === "home") {
           setNetDim(0.35);
           focusRoutes(throughRoutePreview, false, { glow: true, widthScale: 1.58 });
         }
-      });
+      }, opts);
       homeTr.addEventListener("mouseleave", () => {
         if (panelView === "home") {
           setNetDim(1);
           focusOff();
         }
-      });
+      }, opts);
     }
-    $("#openLegendGuide")?.addEventListener("click", () => { panelView = "legend"; showLegendGuide(); openSheet("half"); });
+    $("#openLegendGuide")?.addEventListener("click", () => { panelView = "legend"; showLegendGuide(); openSheet("half"); }, opts);
     const oa = $("#openAlerts");
-    if (oa) oa.addEventListener("click", () => { panelView = "alerts"; showAlerts(); openSheet("half"); });
+    if (oa) oa.addEventListener("click", () => { panelView = "alerts"; showAlerts(); openSheet("half"); }, opts);
     bindFavListEvents();
     // the keys' "i" (transit and bikes): hovering it (or its card) shows what each kind means; a click keeps it open
     for (const [ib, info] of [["#svcInfoBtn", "#svcInfo"], ["#bikeInfoBtn", "#bikeInfo"]].map(([a, b]) => [body().querySelector(a), body().querySelector(b)])) {
@@ -5123,14 +5229,14 @@
       const was = quiet && openInfo.find(([id]) => id === info.id);
       if (was) { pinned = was[1]; show(true); }
       const later = () => { clearTimeout(t); if (!pinned) t = setTimeout(() => show(false), 220); };
-      ib.addEventListener("click", (e) => { e.stopPropagation(); pinned = !(pinned && !info.hidden); show(pinned); });
+      ib.addEventListener("click", (e) => { e.stopPropagation(); pinned = !(pinned && !info.hidden); show(pinned); }, opts);
       for (const el of [ib, info]) {
-        el.addEventListener("mouseenter", () => { clearTimeout(t); if (info.hidden) show(true); });
-        el.addEventListener("mouseleave", later);
+        el.addEventListener("mouseenter", () => { clearTimeout(t); if (info.hidden) show(true); }, opts);
+        el.addEventListener("mouseleave", later, opts);
       }
-      info.querySelector(".bike-info-x").addEventListener("click", (e) => { e.stopPropagation(); pinned = false; show(false); ib.focus(); });
-      info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pinned = false; show(false); ib.focus(); } });
-      ib.addEventListener("keydown", (e) => { if (e.key === "Escape" && !info.hidden) { e.stopPropagation(); pinned = false; show(false); } });
+      info.querySelector(".bike-info-x").addEventListener("click", (e) => { e.stopPropagation(); pinned = false; show(false); ib.focus(); }, opts);
+      info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pinned = false; show(false); ib.focus(); } }, opts);
+      ib.addEventListener("keydown", (e) => { if (e.key === "Escape" && !info.hidden) { e.stopPropagation(); pinned = false; show(false); } }, opts);
     }
     body().querySelectorAll(".bike-filter-pill, .bike-legend-row").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -5138,9 +5244,9 @@
         bikeFacilityFilter = (bikeFacilityFilter === cat && cat !== null) ? null : cat;
         applyLayerToggles();
         showHome(true);
-      });
-      btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || null); });
-      btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); });
+      }, opts);
+      btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || null); }, opts);
+      btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); }, opts);
     });
   }
 
@@ -5185,12 +5291,13 @@
         </div>
       </div>`;
     setView(html);
+    const vo = viewOpts();
     $("#back")?.addEventListener("click", () => {
       panelView = "home";
       setNetDim(1);
       focusOff();
       showHome();
-    });
+    }, vo);
 
     let previewTimer = 0;
     body().querySelectorAll("[data-tr-preview]").forEach((card) => {
@@ -5230,9 +5337,9 @@
           }
         }
         previewAll();
-      });
+      }, vo);
 
-      card.addEventListener("mouseleave", revertAll);
+      card.addEventListener("mouseleave", revertAll, vo);
 
       const items = card.querySelectorAll("[data-tr-select], [data-tr-route]");
       items.forEach((item) => {
@@ -5260,14 +5367,14 @@
           }, 40);
         };
 
-        item.addEventListener("mouseenter", onEnter);
-        item.addEventListener("mouseleave", onLeave);
-        item.addEventListener("focus", onEnter);
-        item.addEventListener("blur", onLeave);
+        item.addEventListener("mouseenter", onEnter, vo);
+        item.addEventListener("mouseleave", onLeave, vo);
+        item.addEventListener("focus", onEnter, vo);
+        item.addEventListener("blur", onLeave, vo);
         item.addEventListener("click", (e) => {
           e.stopPropagation();
           selectRoute(r.id, { fit: true });
-        });
+        }, vo);
       });
 
       card.addEventListener("focusin", (e) => {
@@ -5284,11 +5391,11 @@
           }
         }
         previewAll();
-      });
+      }, vo);
 
       card.addEventListener("focusout", (e) => {
         if (!card.contains(e.relatedTarget)) revertAll();
-      });
+      }, vo);
     });
   }
 
@@ -5327,7 +5434,7 @@
             </div>
             <div class="legend-row">
               <span class="legend-swatch" style="background:${rapidRed};height:5px"></span>
-              <div><strong>RapidRide BRT (Lines A–H)</strong><br><span class="muted">High-frequency arterial bus rapid transit</span></div>
+              <div><strong>RapidRide &amp; Swift BRT</strong><br><span class="muted">High-frequency bus rapid transit (Lines A–H &amp; Swift Blue, Green, Orange)</span></div>
             </div>
           </div>
 
@@ -5359,7 +5466,7 @@
             </div>
             <div class="legend-row">
               <span class="legend-swatch dashed" style="color:#0d768a;height:4px"></span>
-              <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF Bainbridge/Bremerton, King County Water Taxi, Kitsap Fast Ferries</span></div>
+              <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
             </div>
             <div class="legend-row">
               <span class="legend-swatch" style="background:#e8772e;height:4px"></span>
@@ -5376,7 +5483,7 @@
             <div class="legend-row">
               <div class="legend-badge-sample">
                 <span class="badge" style="background:${busBlue};color:#fff">128</span>
-                <span class="badge" style="background:${freqColor};color:#fff">372</span>
+                <span class="badge" style="background:${freqColor};color:#fff">44</span>
               </div>
               <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
             </div>
@@ -5408,21 +5515,22 @@
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("park", 18)}</span> <div><strong>Park / Green Space</strong> · Discovery Park, Green Lake, Seward Park</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("ferry_terminal", 18)}</span> <div><strong>Ferry Terminal</strong> · Colman Dock Pier 52, Bainbridge, Bremerton, Kingston, Pier 50</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("transit_center", 18)}</span> <div><strong>Transit Center & Transfer Hub</strong> · Bellevue TC, Mountlake Terrace, Federal Way</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("station", 18)}</span> <div><strong>Rail Station</strong> · Link Light Rail 1 & 2 Lines, Sounder & Amtrak</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("station", 18)}</span> <div><strong>Rail Station</strong> · Link Light Rail 1, 2 &amp; T Lines, Sounder &amp; Amtrak</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("pr", 18)}</span> <div><strong>Park & Ride</strong> · Commuter parking garages & lots (Northgate, Eastgate)</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("bike", 18)}</span> <div><strong>Bicycle Facilities</strong> · SDOT's kinds of bike lane, greenways, sharrows & multi-use trails (the "i" in the bike key explains each)</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("bike", 18)}</span> <div><strong>Bicycle Facilities</strong> · SDOT, county trails &amp; OSM: bike lanes, greenways, sharrows &amp; multi-use trails (the "i" in the bike key explains each)</div></div>
           </div>
         </div>
       </div>`;
     setView(html);
+    const vo = viewOpts();
     $("#back")?.addEventListener("click", () => {
       panelView = "home";
       showHome();
-    });
+    }, vo);
     $("#legendOpenThrough")?.addEventListener("click", () => {
       panelView = "through-routes";
       showThroughRoutesGuide();
-    });
+    }, vo);
   }
   const layersHead = () => `<h2 class="view-title">Layers</h2>${isDefaultLayers() ? "" : `<button class="text-btn" id="resetLayers" type="button">Reset</button>`}`;
   function bindReset() {
@@ -5438,7 +5546,7 @@
       applyLayerToggles();
       renderLive();
       showLayers(true);
-    });
+    }, viewOpts());
   }
   function showLayers(quiet) {
     const parts = [`<button class="back press" id="back" type="button"><svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Map</button>
@@ -5464,9 +5572,12 @@
     parts.push(`<p class="hint">Streets are drawn as service lines: one green line for all the frequent buses on a street, one blue line for the all-day buses, and so on, with the route numbers on tags.</p>
       <p class="credits">Routes and schedules from the agencies' open GTFS feeds (${esc(feedText())}). DART areas and regional trails from King County GIS and regional open data; Seattle bike network from SDOT GIS; Metro Flex zones from King County Metro. Base map © OpenStreetMap contributors via OpenFreeMap.</p>`);
     const existing = body().querySelector(".layers-view");
-    if (quiet && existing) existing.innerHTML = parts.join("");
-    else setView(`<div class="layers-view">${parts.join("")}</div>`);
-    $("#back").addEventListener("click", () => { panelView = "home"; showHome(); });
+    if (quiet && existing) {
+      resetViewAC();
+      existing.innerHTML = parts.join("");
+    } else setView(`<div class="layers-view">${parts.join("")}</div>`);
+    const vo = viewOpts();
+    $("#back").addEventListener("click", () => { panelView = "home"; showHome(); }, vo);
     bindReset();
     for (const li of body().querySelectorAll(".settings > li")) {
       const seg = li.querySelector(".segmented"), key = li.dataset.s;
@@ -5488,7 +5599,7 @@
         renderLive();
         body().querySelector(".view-head").innerHTML = layersHead();
         bindReset();
-      }));
+      }, vo));
     }
     for (const li of body().querySelectorAll(".layer")) {
       const input = li.querySelector("input");
@@ -5502,8 +5613,8 @@
         body().querySelector(".view-head").innerHTML = layersHead();
         bindReset();
       };
-      input.addEventListener("change", () => toggle(input.checked));
-      li.addEventListener("click", (e) => { if (!e.target.closest(".switch")) toggle(!input.checked); });
+      input.addEventListener("change", () => toggle(input.checked), vo);
+      li.addEventListener("click", (e) => { if (!e.target.closest(".switch")) toggle(!input.checked); }, vo);
     }
   }
   // The bike key: a row per kind (each filters the map to it), grouped by how far it keeps bikes
@@ -5618,7 +5729,7 @@
       <div class="bike-legend-card">
         <div class="bike-legend-head">
           <h3 class="bike-legend-title">Bike network & trails</h3>
-          <span class="bike-legend-src muted">SDOT bike map</span>
+          <span class="bike-legend-src muted">SDOT, county trails &amp; OSM</span>
           <button type="button" class="bike-info-btn" id="bikeInfoBtn" aria-label="What each kind means, and how much of the network it is" aria-expanded="false" aria-controls="bikeInfo">i</button>
         </div>
         <div class="bike-info" id="bikeInfo" role="dialog" aria-label="Bike facility kinds" hidden>${bikeInfoHTML(sh)}</div>
@@ -5722,11 +5833,49 @@
     if (ri < 0) return null;
     const now = pacificNow();
     const mine = ([pi]) => SCHED.patterns[pi] && SCHED.patterns[pi].r === ri;
+    const v = SCHED.special && SCHED.special[now.ymd];
+    const variant = v !== undefined && SCHED.variants ? SCHED.variants[v] : null;
+    const y = +now.ymd.slice(0, 4), m = +now.ymd.slice(4, 6) - 1, d = +now.ymd.slice(6);
+    const wd = new Date(Date.UTC(y, m, d)).getUTCDay();
+    const baseDow = wd === 0 ? "sunday" : wd === 6 ? "saturday" : "weekday";
+    const baseDiffers = !!(variant && variant.base !== baseDow);
+    const routeSpecial = !!(variant && (baseDiffers
+      || variant.drop.includes(ri)
+      || variant.add.some(([pi]) => SCHED.patterns[pi] && SCHED.patterns[pi].r === ri)));
     return {
-      special: now.special || String(now.prev)[0] === "v",
+      ri,
+      ymd: now.ymd,
+      special: routeSpecial,
+      baseDiffers,
       trips: (SCHED.days[now.day] || []).filter(mine),
       running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - 86400 > now.secs),
     };
+  }
+
+  function nextServiceNotice(r, today) {
+    const ri = today.ri;
+    const y0 = +today.ymd.slice(0, 4), m0 = +today.ymd.slice(4, 6) - 1, d0 = +today.ymd.slice(6);
+    const todayDate = new Date(Date.UTC(y0, m0, d0));
+    const isWeekend = todayDate.getUTCDay() === 0 || todayDate.getUTCDay() === 6;
+    let nextDate = null;
+    for (let off = 1; off <= 90; off++) {
+      const dt = new Date(todayDate.getTime() + off * 86400000);
+      const ymd = `${dt.getUTCFullYear()}${String(dt.getUTCMonth() + 1).padStart(2, "0")}${String(dt.getUTCDate()).padStart(2, "0")}`;
+      const wd = dt.getUTCDay();
+      const wk = wd === 0 ? "sunday" : wd === 6 ? "saturday" : "weekday";
+      const dk = schedDayKey(ymd, wk);
+      if ((SCHED.days[dk] || []).some(([pi]) => SCHED.patterns[pi] && SCHED.patterns[pi].r === ri)) {
+        nextDate = dt;
+        break;
+      }
+    }
+    if (!nextDate) return "No trips scheduled in the current timetable window.";
+    const fmt = nextDate.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+    if (isWeekend && !r.sched?.saturday && !r.sched?.sunday && nextDate.getUTCDay() === 1) {
+      return `Weekend service paused — resumes ${fmt}`;
+    }
+    if (today.baseDiffers) return `Holiday schedule today · Next service: ${fmt}`;
+    return `Next service: ${fmt}`;
   }
 
   function scheduleTable(r) {
@@ -5782,7 +5931,7 @@
     if (today && !today.trips.length && !today.running.length) {
       isServiceActive = false;
       statusTitle = "No service today";
-      statusDetail = today.special ? "Today runs a holiday or special timetable with no trips on this route." : "The timetable has no trips on this route today.";
+      statusDetail = nextServiceNotice(r, today);
     } else if (today && today.special) {
       const meta = curPeriodMeta;
       const n = meta ? today.trips.filter(([, s0]) => s0 >= meta[2] * 3600 && s0 < meta[3] * 3600).length : 0;
@@ -5866,35 +6015,15 @@
   };
   const backBtn = `<button class="back press" id="back" type="button"><svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>All routes</button>`;
 
-  // ---------------------------------------------------------------- agency and service logos
-  // The service (RapidRide, Swift, Link, Sounder, ST Express) and the agency behind it, each with its
-  // own logo where one is bundled (web/logos); the others fall back to their name.
-  const LOGOS = window.ATLAS_LOGOS || {};
-  const AGENCY_LOGO = { "Sound Transit": "soundtransit", "Community Transit": "ct", "Pierce Transit": "pierce", "Kitsap Transit": "kitsap", "Intercity Transit": "intercity",
-    "King County Metro": "kcmetro", "Everett Transit": "everett", "Washington State Ferries": "wsf" };
-  const SERVICE_LOGO = { rapidride: "rapidride", swift: "swift", link: "link", sounder: "sounder", amtrak: "amtrak", streetcar: "streetcar", monorail: "monorail", watertaxi: "watertaxi" };
-  function logoKeys(r) {
-    const svc = SERVICE_LOGO[r.cat] || (r.agency === "Sound Transit" ? "stexpress" : null);
-    return [svc, svc && svc !== "rapidride" && svc !== "swift" ? null : AGENCY_LOGO[r.agency]].filter((k) => k && LOGOS[k]);
-  }
-  const logoImg = (k, name) => `<img class="logo-img logo-${k}" src="${LOGOS[k]}" alt="${esc(name)}" loading="lazy" decoding="async">`;
-  const LOGO_NAME = { soundtransit: "Sound Transit", link: "Link light rail", sounder: "Sounder", stexpress: "ST Express", rapidride: "RapidRide", swift: "Swift",
-    kcmetro: "King County Metro", everett: "Everett Transit", wsf: "Washington State Ferries", amtrak: "Amtrak", streetcar: "Seattle Streetcar",
-    monorail: "Seattle Center Monorail", watertaxi: "King County Water Taxi", ct: "Community Transit", pierce: "Pierce Transit", kitsap: "Kitsap Transit", intercity: "Intercity Transit" };
-  function logoChips(rs) {
-    const keys = [...new Set(rs.flatMap(logoKeys))];
-    return keys.map((k) => `<span class="chip logo-chip" title="${esc(LOGO_NAME[k])}">${logoImg(k, LOGO_NAME[k])}</span>`).join("");
-  }
-
   const PARK_AND_RIDES = [
     { name: "Northgate Station Garage & P&R", stalls: 1497, bikes: "BikeLink on-demand lockers & cages", agency: "Sound Transit / Metro", lon: -122.3278, lat: 47.7027, transit: "1 Line Light Rail, Route 40, 67, 320, 345, 348" },
     { name: "Lynnwood City Center Station Garage", stalls: 1670, bikes: "BikeLink secure lockers & bike cage", agency: "Sound Transit", lon: -122.2963, lat: 47.8152, transit: "1 Line Light Rail, Swift Orange, Swift Blue, CT 201/202" },
     { name: "Mountlake Terrace Transit Center", stalls: 890, bikes: "BikeLink lockers & racks", agency: "Sound Transit", lon: -122.3135, lat: 47.7885, transit: "1 Line Light Rail, CT 112, 119, 130" },
     { name: "Shoreline North / 185th Station Garage", stalls: 500, bikes: "Secure bike room & lockers", agency: "Sound Transit", lon: -122.3292, lat: 47.7634, transit: "1 Line Light Rail, Route 333, 348" },
     { name: "Shoreline South / 148th Station Garage", stalls: 500, bikes: "Secure bike room & lockers", agency: "Sound Transit", lon: -122.3299, lat: 47.7365, transit: "1 Line Light Rail, Route 333, 345, 348" },
-    { name: "Eastgate Park & Ride", stalls: 1614, bikes: "BikeLink lockers & bike shelter", agency: "King County Metro", lon: -122.1456, lat: 47.5768, transit: "Route 212, 218, 226, 240, 241, 245, 271, 554" },
-    { name: "South Kirkland Park & Ride", stalls: 830, bikes: "BikeLink lockers & storage", agency: "King County Metro", lon: -122.1932, lat: 47.6439, transit: "Route 249, 250, 255, RapidRide K Line (future)" },
-    { name: "Mercer Island Park & Ride", stalls: 447, bikes: "BikeLink lockers", agency: "Sound Transit / Metro", lon: -122.2331, lat: 47.5878, transit: "2 Line Light Rail, Route 204, 216, 550, 554" },
+    { name: "Eastgate Park & Ride", stalls: 1614, bikes: "BikeLink lockers & bike shelter", agency: "King County Metro", lon: -122.1456, lat: 47.5768, transit: "Route 212, 218, 226, 240, 241, 245" },
+    { name: "South Kirkland Park & Ride", stalls: 830, bikes: "BikeLink lockers & storage", agency: "King County Metro", lon: -122.1932, lat: 47.6439, transit: "Route 249, 250, 255" },
+    { name: "Mercer Island Park & Ride", stalls: 447, bikes: "BikeLink lockers", agency: "Sound Transit / Metro", lon: -122.2331, lat: 47.5878, transit: "2 Line Light Rail, Route 204, 216" },
     { name: "Overlake Transit Center", stalls: 320, bikes: "BikeLink lockers", agency: "Sound Transit", lon: -122.1385, lat: 47.6447, transit: "2 Line Light Rail, RapidRide B Line, Route 225, 245, 250, 545" },
     { name: "South Bellevue Station Garage", stalls: 1500, bikes: "BikeLink lockers & bike room", agency: "Sound Transit", lon: -122.1882, lat: 47.5898, transit: "2 Line Light Rail, Route 241, 249" },
     { name: "Redmond Technology Station Garage", stalls: 300, bikes: "BikeLink lockers", agency: "Sound Transit", lon: -122.1287, lat: 47.6416, transit: "2 Line Light Rail, RapidRide B Line, Route 245, 249, 542, 545" },
@@ -5906,10 +6035,53 @@
     { name: "Sumner Station Park & Ride", stalls: 602, bikes: "Bike lockers & racks", agency: "Sound Transit", lon: -122.2415, lat: 47.2036, transit: "Sounder S Line, PT 496, ST 596" },
     { name: "Puyallup Station Garage", stalls: 1065, bikes: "Bike lockers & racks", agency: "Sound Transit", lon: -122.2965, lat: 47.1908, transit: "Sounder S Line, PT 400, 402, 409, 425" },
     { name: "Tacoma Dome Station Garage", stalls: 2283, bikes: "BikeLink lockers & bike room", agency: "Pierce Transit / Sound Transit", lon: -122.4225, lat: 47.2405, transit: "Sounder S Line, T Line Light Rail, Amtrak Cascades, ST 574, 590, 594" },
-    { name: "Kenmore Park & Ride", stalls: 603, bikes: "Bike lockers & racks", agency: "King County Metro", lon: -122.2474, lat: 47.7562, transit: "Route 372, 522 Express" },
-    { name: "Bothell Park & Ride", stalls: 220, bikes: "Bike lockers", agency: "King County Metro", lon: -122.2081, lat: 47.7592, transit: "Route 238, 372, 522 Express" },
+    { name: "Kenmore Park & Ride", stalls: 603, bikes: "Bike lockers & racks", agency: "King County Metro", lon: -122.2474, lat: 47.7562, transit: "522 Express" },
+    { name: "Bothell Park & Ride", stalls: 220, bikes: "Bike lockers", agency: "King County Metro", lon: -122.2081, lat: 47.7592, transit: "Route 238, 522 Express" },
     { name: "Kingsgate Park & Ride", stalls: 502, bikes: "Bike lockers", agency: "King County Metro", lon: -122.1793, lat: 47.7121, transit: "Route 239, 252, 257, 930" }
   ];
+
+  function hubRoutesSummary(lon, lat, fallback) {
+    if (!STOPS || !RBY) return fallback;
+    const nearby = [
+      ...(STOPS.stations || []).filter((s) => !s.ext && distMeters(lat, lon, s.lat, s.lon) <= 500),
+      ...(STOPS.stops || []).filter((s) => !s.ext && distMeters(lat, lon, s.lat, s.lon) <= 350),
+    ];
+    const seen = new Set(), routes = [];
+    for (const st of nearby) {
+      for (const rid of st.routes || []) {
+        if (seen.has(rid)) continue;
+        const r = RBY[rid];
+        if (!r || LINEIDX[rid] == null) continue;
+        seen.add(rid);
+        routes.push(r);
+      }
+    }
+    if (!routes.length) return fallback;
+    routes.sort(tagOrder);
+    const link = routes.filter((r) => r.cat === "link").map((r) => `${r.label} Line`);
+    const rail = routes.filter((r) => r.cat === "sounder" || r.cat === "amtrak").map((r) => shortLabel(r));
+    const ferry = routes.filter((r) => r.cat === "ferry" || r.cat === "watertaxi").map((r) => routeTitle(r));
+    const spec = routes.filter((r) => r.cat === "monorail" || r.cat === "streetcar").map((r) => routeTitle(r));
+    const brt = routes.filter((r) => r.cat === "rapidride" || r.cat === "swift").map((r) => (r.cat === "swift" ? shortLabel(r) : `RapidRide ${r.label}`));
+    const bus = routes.filter((r) => !["link", "sounder", "amtrak", "ferry", "watertaxi", "monorail", "streetcar", "rapidride", "swift"].includes(r.cat)).map((r) => r.label);
+    const parts = [];
+    if (link.length) parts.push(`${[...new Set(link)].join(" & ")} Light Rail`);
+    if (rail.length) parts.push([...new Set(rail)].join(", "));
+    if (spec.length) parts.push([...new Set(spec)].join(", "));
+    if (ferry.length) parts.push([...new Set(ferry)].slice(0, 3).join(", "));
+    if (brt.length) parts.push([...new Set(brt)].join(", "));
+    if (bus.length) {
+      const uniq = [...new Set(bus)];
+      const shown = uniq.slice(0, 8);
+      parts.push(`Route${shown.length === 1 ? "" : "s"} ${shown.join(", ")}${uniq.length > 8 ? ` (+${uniq.length - 8} more)` : ""}`);
+    }
+    return parts.join(", ") || fallback;
+  }
+
+  function refreshDynamicHubTransit() {
+    for (const d of KEY_DESTINATIONS) d.transit = hubRoutesSummary(d.coords[0], d.coords[1], d.transit);
+    for (const pr of PARK_AND_RIDES) pr.transit = hubRoutesSummary(pr.lon, pr.lat, pr.transit);
+  }
 
   const STEEP_HILLS = [
     {
@@ -6079,7 +6251,7 @@
     let html = `${backBtn}
       ${suspBanner}
       <div class="hero">${badgeHTML(r, "xl")}<div><h2>${esc(routeTitle(r))}</h2><p>${esc(r.name || "")}</p></div></div>
-      <div class="chips"><span class="chip"><span class="dot" style="background:${color}"></span>${esc(CAT_NAME[r.cat])}</span><span class="chip">${esc(r.agency)}</span>${logoChips([r])}<span class="chip live-chip" id="liveChip" hidden><span class="pulse" aria-hidden="true"></span><span class="n"></span></span></div>
+      <div class="chips"><span class="chip"><span class="dot" style="background:${color}"></span>${esc(CAT_NAME[r.cat])}</span><span class="chip">${esc(r.agency)}</span><span class="chip live-chip" id="liveChip" hidden><span class="pulse" aria-hidden="true"></span><span class="n"></span></span></div>
       <div class="card-actions">
         <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="routeFavBtn" data-fav-route="${esc(r.id)}" aria-label="${fav ? "Remove from favorites" : "Save to favorites"}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -6114,6 +6286,7 @@
     }
     if (r.url) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);
+    const vo = viewOpts();
     $("#back").addEventListener("click", () => {
       if (corridorRoutes.length) {
         showCorridor(null);
@@ -6124,7 +6297,7 @@
       } else {
         clearSelection({ push: false });
       }
-    });
+    }, vo);
     $("#routeFavBtn")?.addEventListener("click", () => {
       const isNow = toggleFav("route", r.id);
       const b = $("#routeFavBtn");
@@ -6132,19 +6305,19 @@
         b.classList.toggle("is-fav", isNow);
         b.querySelector("span").textContent = isNow ? "Favorited" : "Favorite";
       }
-    });
+    }, vo);
     $("#routeShareBtn")?.addEventListener("click", () => {
       shareTarget({
         title: `${routeTitle(r)} - ${r.name}`,
-        text: `King County Transit Map: ${routeTitle(r)}`,
+        text: `Puget Sound Transit Map: ${routeTitle(r)}`,
         url: `${location.origin}${location.pathname}#route-${r.id}`
       });
-    });
+    }, vo);
     // a departure row: show that bus (where it is and its trip), or say why it can't be shown yet
     document.getElementById("routeDepsCardSlot")?.addEventListener("click", (e) => {
       const b = e.target.closest(".rd-dep-row");
       if (b) showDepartureBus(b.dataset.route, b.dataset.vid, +b.dataset.t || 0);
-    });
+    }, vo);
     $("#routeViewDepsBtn")?.addEventListener("click", () => {
       const card = document.getElementById("routeDepsCard");
       if (card) {
@@ -6153,14 +6326,14 @@
         void card.offsetWidth;
         card.classList.add("deps-pulse");
       }
-    });
+    }, vo);
     body().querySelectorAll(".through-route-card [data-tr-route]").forEach((b) => {
       const p = RBY[b.dataset.trRoute];
       if (!p) return;
       b.addEventListener("mouseenter", () => {
         setNetDim(0.18);
         focusRoutes([p], false, { glow: true, widthScale: 1.85 });
-      });
+      }, vo);
       b.addEventListener("mouseleave", () => {
         if (selected && selected.type === "route") {
           setNetDim(0.38);
@@ -6169,10 +6342,10 @@
           setNetDim(1);
           focusOff();
         }
-      });
+      }, vo);
       b.addEventListener("click", () => {
         selectRoute(p.id, { fit: true });
-      });
+      }, vo);
     });
 
     activeRouteObj = r;
@@ -6225,7 +6398,7 @@
       for (const b of $("#stoplist").querySelectorAll(".stop-row-btn")) {
         b.addEventListener("click", () => {
           handleRouteStopClick(b.dataset.sid || b.dataset.stop);
-        });
+        }, viewOpts());
       }
       const tabs = [...body().querySelectorAll(".segmented button")];
       tabs.forEach((t) => t.setAttribute("aria-selected", String(+t.dataset.i === i)));
@@ -6240,7 +6413,7 @@
     };
     if (pats.length) {
       renderStops(0);
-      for (const t of body().querySelectorAll(".segmented button")) t.addEventListener("click", () => renderStops(+t.dataset.i));
+      for (const t of body().querySelectorAll(".segmented button")) t.addEventListener("click", () => renderStops(+t.dataset.i), viewOpts());
     }
     refreshRouteDeparturesCard();
     if (activeRouteStop) {
@@ -6270,17 +6443,18 @@
       <label class="corridor-filter"><span class="sr-only">Filter routes here</span><input id="corridorQuery" type="search" placeholder="Route number or destination" autocomplete="off"></label>
       <p class="corridor-count" id="corridorCount" aria-live="polite"></p><div id="corridorList"></div></div>`);
     const input = $("#corridorQuery"); input.value = query;
+    const vo = viewOpts();
     const render = () => {
       const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const matching = rs.filter((r) => words.every((w) => `${r.label} ${routeTitle(r)} ${r.name} ${r.agency || ""}`.toLowerCase().includes(w)));
       $("#corridorCount").textContent = words.length ? `${matching.length} of ${rs.length} routes` : "All routes here";
       $("#corridorList").innerHTML = matching.length ? routeRows(matching) : '<p class="hint">No matching routes.</p>';
       for (const b of $("#corridorList").querySelectorAll("[data-route]")) {
-        b.addEventListener("click", () => { focusOff(); selectRoute(b.dataset.route, { fit: true }); }); previewOnHover(b);
+        b.addEventListener("click", () => { focusOff(); selectRoute(b.dataset.route, { fit: true }); }, vo); previewOnHover(b);
       }
     };
-    input.addEventListener("input", () => { focusOff(); render(); }); render();
-    $("#back").addEventListener("click", () => { panelView = "home"; corridorRoutes = []; focusOff(); setNetDim(1); showHome(); openSheet("peek"); });
+    input.addEventListener("input", () => { focusOff(); render(); }, vo); render();
+    $("#back").addEventListener("click", () => { panelView = "home"; corridorRoutes = []; focusOff(); setNetDim(1); showHome(); openSheet("peek"); }, vo);
     if (!quiet) openSheet("half");
   }
   function showStop(s) {
@@ -6314,7 +6488,6 @@
       glyphHtml = `<span class="hero-icon-badge" style="background:#059669;color:#fff" aria-hidden="true">${poiIconSVG("station", 22)}</span>`;
     }
     let html = `${backBtn}<div class="hero stop-hero press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Highlight stop on map">${glyphHtml}<div><h2>${esc(cleanName)}${bayBadge}</h2><p>${esc(kind)}</p>${elevatorHTML}</div></div>
-      ${logoChips(rs) ? `<div class="chips">${logoChips(rs)}</div>` : ""}
       <div class="card-actions">
         <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="stopFavBtn" data-fav-stop="${esc(s.id)}" aria-label="${fav ? "Remove from favorites" : "Save to favorites"}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -6327,7 +6500,7 @@
       </div>
       ${suspBanner}
       <div id="stopAlerts"></div>${showFerryInfo(ferryTerminalIds(s))}
-      <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps">${depRowsHTML(keys, stopIds)}</div>
+      <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps">${depRowsHTML(keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`}</div>
       ${directionsHTML(s.lat, s.lon, s.name)}
       <h3 class="section">${rs.length} route${rs.length === 1 ? "" : "s"} stop here</h3>${routeRows(rs)}`;
     if (s.kind !== "stop") {
@@ -6336,6 +6509,7 @@
       if (bus.length) html += `<h3 class="section">Buses within a short walk</h3>${routeRows(bus)}`;
     }
     setView(html);
+    const vo = viewOpts();
     $("#back").addEventListener("click", () => {
       if (corridorRoutes.length) {
         showCorridor(null);
@@ -6347,7 +6521,7 @@
         panelView = "home";
         clearSelection({ push: false });
       }
-    });
+    }, vo);
     $("#stopFavBtn")?.addEventListener("click", () => {
       const isNow = toggleFav("stop", s.id);
       const b = $("#stopFavBtn");
@@ -6355,17 +6529,17 @@
         b.classList.toggle("is-fav", isNow);
         b.querySelector("span").textContent = isNow ? "Favorited" : "Favorite";
       }
-    });
+    }, vo);
     $("#stopShareBtn")?.addEventListener("click", () => {
       shareTarget({
         title: `${s.name} - Transit Stop`,
-        text: `King County Transit Map: ${s.name}`,
+        text: `Puget Sound Transit Map: ${s.name}`,
         url: `${location.origin}${location.pathname}#stop-${s.id}`
       });
-    });
+    }, vo);
     const bindStopsAndRoutes = (root = body()) => {
       for (const b of root.querySelectorAll("[data-route]")) {
-        b.addEventListener("click", () => selectRoute(b.dataset.route));
+        b.addEventListener("click", () => selectRoute(b.dataset.route), vo);
         previewOnHover(b);
       }
       for (const b of root.querySelectorAll("[data-stop]")) {
@@ -6375,7 +6549,7 @@
           } else {
             selectStop(b.dataset.stop);
           }
-        });
+        }, vo);
         previewStopOnHover(b);
       }
     };
@@ -6383,7 +6557,7 @@
     ensureDepartures(stopIds, () => {
       const box = $("#stopPanelDeps");
       if (box) {
-        box.innerHTML = depRowsHTML(keys, stopIds);
+        box.innerHTML = depRowsHTML(keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`;
         bindStopsAndRoutes(box);
       }
     });
@@ -6393,7 +6567,7 @@
   }
   function nearbyStops(s, meters) {
     const dLat = meters / 111000, dLon = meters / (111000 * Math.cos(s.lat * Math.PI / 180));
-    return STOPS.stops.filter((x) => Math.abs(x.lat - s.lat) < dLat && Math.abs(x.lon - s.lon) < dLon);
+    return STOPS.stops.filter((x) => !x.ext && Math.abs(x.lat - s.lat) < dLat && Math.abs(x.lon - s.lon) < dLon);
   }
 
   // ---------------------------------------------------------------- search
@@ -6416,7 +6590,7 @@
       if (n === "u district") extraWords.push("university district", "udistrict");
       searchIndex.push({ kind: "station", id: s.id, key: extraWords.join(" ").toLowerCase(), s });
     }
-    for (const s of STOPS.stops) searchIndex.push({ kind: "stop", id: s.id, key: (s.name + " " + (s.code || "")).toLowerCase(), s });
+    for (const s of STOPS.stops) if (!s.ext) searchIndex.push({ kind: "stop", id: s.id, key: (s.name + " " + (s.code || "")).toLowerCase(), s });
     if (BIKES) {
       // one entry per bike route (a greenway along several streets is one route), found by any of
       // its streets' names
@@ -6506,6 +6680,38 @@
   // A bike route as one feature (its pieces' lines, on the transit streets they share as those
   // streets' own lines), with the props of its longest piece and its name.
   const bikeFeatCache = new Map();
+  function sliceEdgeByArc(c, f0, f1) {
+    if (c.length < 2) return [];
+    // lengths in Web Mercator, as geom.js and pipeline/build_bikes.py (UTM) measure them: both are
+    // conformal, so a fraction lands on the same point. lon * cos(lat) against lat is not (0.2% off
+    // between north-south and east-west), which put the end of a step metres from its neighbour's
+    // start on a long segment and drew a hook at the join.
+    const my = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    const ys = c.map((q) => my(q[1]));
+    const cum = [0];
+    for (let i = 1; i < c.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(c[i][0] - c[i - 1][0], ys[i] - ys[i - 1]));
+    }
+    const L = cum[cum.length - 1];
+    if (L <= 0) return [];
+    let a = Math.max(0, Math.min(1, f0)) * L, b = Math.max(0, Math.min(1, f1)) * L;
+    const rev = a > b;
+    if (rev) [a, b] = [b, a];
+    const ptAt = (d) => {
+      if (d <= 0) return c[0];
+      if (d >= L) return c[c.length - 1];
+      let i = 0;
+      while (i < cum.length - 2 && cum[i + 1] < d) i++;
+      const span = cum[i + 1] - cum[i];
+      const t = span > 1e-12 ? (d - cum[i]) / span : 0;
+      return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+    };
+    const out = [ptAt(a)];
+    for (let i = 1; i < c.length - 1; i++) if (cum[i] > a + 1e-12 && cum[i] < b - 1e-12) out.push(c[i]);
+    const pb = ptAt(b);
+    if (pb[0] !== out[out.length - 1][0] || pb[1] !== out[out.length - 1][1]) out.push(pb);
+    return rev ? out.reverse() : out;
+  }
   function bikeRouteFeature(b) {
     if (bikeFeatCache.has(b)) return bikeFeatCache.get(b);
     const lines = [];
@@ -6514,11 +6720,11 @@
       if (pc.b !== b) continue;
       const cs = [];
       for (const st of pc.s) {
-        if (st[0] < 0) { cs.push(...st.slice(1)); continue; }
-        const c = (NET.edges[st[0]] || {}).c || [], n = c.length - 1;
-        const i0 = Math.round(Math.min(st[1], st[2]) * n), i1 = Math.round(Math.max(st[1], st[2]) * n);
-        const part = c.slice(i0, i1 + 1);
-        cs.push(...(st[2] < st[1] ? part.reverse() : part));
+        const seg = st[0] < 0 ? st.slice(1) : sliceEdgeByArc((NET.edges[st[0]] || {}).c || [], st[1], st[2]);
+        for (const q of seg) {
+          const prev = cs[cs.length - 1];
+          if (!prev || prev[0] !== q[0] || prev[1] !== q[1]) cs.push(q);
+        }
       }
       if (cs.length >= 2) { lines.push(cs); if (cs.length > bestN) { bestN = cs.length; best = pc; } }
     }
@@ -6876,8 +7082,8 @@
     $("#placeShareBtn")?.addEventListener("click", () => {
       const q = encodeURIComponent(`${place.lat},${place.lon}`);
       shareTarget({
-        title: `${place.name} - King County Transit Map`,
-        text: `King County Transit Map location: ${place.name}`,
+        title: `${place.name} - Puget Sound Transit Map`,
+        text: `Puget Sound Transit Map location: ${place.name}`,
         url: `https://www.google.com/maps/search/?api=1&query=${q}`
       });
     });
@@ -7152,8 +7358,16 @@
     calViewYear = curDate.getFullYear();
     calViewMonth = curDate.getMonth();
     renderCustomDatePicker();
-    // on a phone it sits in the sheet's flow: scroll the sheet so the whole picker (and Done) shows
-    requestAnimationFrame(() => { try { picker.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { picker.scrollIntoView(); } });
+    if (isNarrow()) openSheet("full");
+    // on a phone it sits in the sheet's flow: ensure the top presets and picker stay in view
+    requestAnimationFrame(() => {
+      const head = $("#sheetHead");
+      if (!head || !isNarrow()) return;
+      const hr = head.getBoundingClientRect(), pr = picker.getBoundingClientRect();
+      if (pr.top < hr.top || pr.bottom > hr.bottom) {
+        try { picker.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { picker.scrollIntoView(true); }
+      }
+    });
   }
 
   function closeCustomDatePicker() {
@@ -7479,7 +7693,7 @@
       if (!seen.has(s.id)) { seen.add(s.id); plannerStopsCache.push({ ...s, isStation: true }); }
     }
     for (const s of (STOPS?.stops || [])) {
-      if (!seen.has(s.id)) { seen.add(s.id); plannerStopsCache.push(s); }
+      if (!s.ext && !seen.has(s.id)) { seen.add(s.id); plannerStopsCache.push(s); }
     }
     return plannerStopsCache;
   }
@@ -8055,22 +8269,23 @@
           // the way we got here decides the buffer: none from the street, none to stay on the same
           // vehicle as it goes on as another route (the agency's block says it does), two minutes
           // (or the agency's own longer minimum) for any other change
-          let buffer = 0, stay = -1;
+          let buffer = 0, stay = -1, stayArr = pa;
           const how = prevKind[s];
           if (how === 1 || how === 2) {
             buffer = MIN_TRANSFER_SEC;
-            if (how === 1) {
-              const r0 = prevSet[s], fpi = pPat[r0][s], fromPat = net.pats[fpi];
-              if (fromPat) {
-                buffer = minTransferSec(net, fromPat, pat, s);
-                if (pos === 0 && pAlight[r0][s] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][s], pi);
-              }
+            const r0 = prevSet[s];
+            const viaStop = how === 1 ? s : pFrom[r0]?.[s];
+            const fpi = viaStop >= 0 ? pPat[r0][viaStop] : -1, fromPat = fpi >= 0 ? net.pats[fpi] : null;
+            if (fromPat) {
+              buffer = minTransferSec(net, fromPat, pat, s);
+              if (pos === 0 && pAlight[r0][viaStop] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][viaStop], pi);
+              if (stay >= 0 && how === 2) stayArr = arr[r0][viaStop];
             }
           }
           const need = pa + buffer;
           if (trip >= 0 && need > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
           let t2 = raptorEarliest(tt, f[pos], need);
-          if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= pa - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
+          if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
           if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
         }
       }
@@ -8167,8 +8382,9 @@
       const pat = net.pats[L.pi], tt = T.get(L.pi), sp = SCHED.patterns[L.pi];
       const depSec = tt.s0[L.trip] + pat.f[L.b] * tt.du[L.trip];
       const arrSec = tt.s0[L.trip] + pat.f[L.a] * tt.du[L.trip] - (pat.w ? pat.w[L.a] || 0 : 0);
-      const stayOn = !!prevL && !pendingWalk && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
-        && throughTrip(T, prevL.pi, prevL.trip, L.pi) >= 0;
+      const stayOn = !!prevL && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
+        && throughTrip(T, prevL.pi, prevL.trip, L.pi) === L.trip;
+      if (stayOn) pendingWalk = null;
       prevL = L;
       const boardStop = stopIndex[sp.s[L.b]], alightStop = stopIndex[sp.s[L.a]];
       const walkSec = pendingWalk ? pendingWalk.sec : 0;
@@ -9745,8 +9961,8 @@
     });
 
     document.addEventListener("click", (e) => {
-      const wrap = $("#dirTimeInputWrap");
-      if (wrap && !wrap.contains(e.target)) {
+      const wrap = $("#dirTimeInputWrap"), picker = $("#dirCustomPicker");
+      if ((!wrap || !wrap.contains(e.target)) && (!picker || !picker.contains(e.target))) {
         closeCustomDatePicker();
       }
     });
@@ -10131,8 +10347,9 @@
         focusOff();
       }
     };
-    b.addEventListener("mouseenter", preview); b.addEventListener("focus", preview);
-    b.addEventListener("mouseleave", revert); b.addEventListener("blur", revert);
+    const opts = body().contains(b) ? viewOpts() : undefined;
+    b.addEventListener("mouseenter", preview, opts); b.addEventListener("focus", preview, opts);
+    b.addEventListener("mouseleave", revert, opts); b.addEventListener("blur", revert, opts);
   }
   function openPopup(lngLat, html, maxWidth = "300px") {
     closePopup();
@@ -10218,18 +10435,18 @@
     // Hovering a band used to treat it as one shared street: it lit only that block, or every
     // route on it, while the card named one route (route 72 on Ravenna, 128 in Burien; Nov 27).
     const strandsOf = (f) => (f.properties.so ? f.properties.so.split(",").map((x) => x.split(":").map(Number)) : null);
-    const offsetIn = (f, p) => {
-      const c = f.geometry.coordinates;
-      let best = null;
-      for (let k = 0; k < c.length - 1; k++) {
-        const a = toM(c[k][0], c[k][1]), b = toM(c[k + 1][0], c[k + 1][1]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
-        if (!L2) continue;
-        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
-        const d = Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-        // to the right of the line as drawn is positive (the lanes' own convention, geom.js miters)
-        if (!best || d < best.d) best = { d, side: ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.sqrt(L2) };
+    const offsetStrandDist = (coords, p, o) => {
+      let best = Infinity;
+      for (let k = 0; k < coords.length - 1; k++) {
+        const a = toM(coords[k][0], coords[k][1]), b = toM(coords[k + 1][0], coords[k + 1][1]);
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+        if (L < 1e-6) continue;
+        const ax = a[0] + (dy / L) * o, ay = a[1] - (dx / L) * o, L2 = L * L;
+        const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2));
+        const d = Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy);
+        if (d < best) best = d;
       }
-      return best ? best.side : 0;
+      return best;
     };
     const pickLine = (pt) => {
       const rad = 5;
@@ -10247,11 +10464,21 @@
         const d = f._distance != null ? f._distance : distTo(f, p);
         if (!isFinite(d)) continue;
         const half = (f.properties.ws || f.properties.wm * f.properties.zu * MPP0 || 0) / 2;
-        const out = Math.max(0, d - half) / mpp; // pixels outside the strand
-        const score = out + (half ? d / half : 1) * 0.01 - (f.properties.r === sel && sel >= 0 ? 2 : 0);
-        const h = { f, out, score };
+        const out = Math.max(0, d - half) / mpp; // pixels outside the bundle
+        const strands = f.properties.r < 0 && f.properties.g !== "water" ? strandsOf(f) : null;
+        let pickStrand = null, bestSdDist = Infinity;
+        if (strands && strands.length) {
+          for (const sd of strands) {
+            const sdDist = offsetStrandDist(f.geometry.coordinates, p, sd[1]);
+            if (sdDist < bestSdDist) { bestSdDist = sdDist; pickStrand = sd; }
+          }
+        }
+        const shalf = strands && strands.length ? half / strands.length : half;
+        const targetD = pickStrand ? bestSdDist : d;
+        const score = out + (shalf ? targetD / shalf : 1) * 0.01 - (f.properties.r === sel && sel >= 0 ? 2 : 0);
+        const h = { f, out, score, strands, pickStrand, half };
         if (!best || score < best.score) best = h;
-        const bandHas = (i) => { const so = strandsOf(f); return so ? so.some(([j]) => j === i) : streetRoutes(f).includes(i); };
+        const bandHas = (i) => (strands ? strands.some(([j]) => j === i) : streetRoutes(f).includes(i));
         const isHeld = curOne >= 0 ? (f.properties.r >= 0 ? f.properties.r === curOne : bandHas(curOne))
           : cur && cur.kind === "line" ? (f.properties.r >= 0 ? f.properties.r === cur.id : f.properties.cat === cur.cat)
           : litIds ? [...litIds].some(bandHas) : false;
@@ -10269,14 +10496,13 @@
       // Tracing one route onto a street it shares (drawn there as one band): it stays that route,
       // instead of switching to "every route on this street" at each shared block.
       const one = best === held && pr.r < 0 ? curOne : -1;
-      const strands = pr.r < 0 && pr.g !== "water" ? strandsOf(f) : null;
+      const strands = best.strands;
       if (strands && strands.length) {
-        // the strand under the pointer; the route being followed keeps it while the pointer is
-        // within its strand or just beside it, so resting on a lane edge doesn't flicker
-        const off = offsetIn(f, p), half = (pr.ws || 0) / 2 / strands.length;
+        // the compiled offset strand under the pointer; the route being followed keeps it while
+        // the pointer is within its strand or just beside it, so resting on a lane edge doesn't flicker
+        const shalf = (pr.ws || 0) / 2 / strands.length;
         const mine = strands.find(([i]) => i === one);
-        let pick = mine && Math.abs(mine[1] - off) <= half + 0.75 * mpp ? mine : null;
-        if (!pick) for (const sd of strands) if (!pick || Math.abs(sd[1] - off) < Math.abs(pick[1] - off)) pick = sd;
+        const pick = mine && offsetStrandDist(f.geometry.coordinates, p, mine[1]) <= shalf + 0.75 * mpp ? mine : best.pickStrand;
         return { f, r: pick[0], routes: [LINES[pick[0]]].filter(Boolean), n: strands.length, one: true, all: strands.map(([i]) => LINES[i]).filter(Boolean), out: best.out };
       }
       if (one >= 0 && all.includes(one)) return { f, r: one, routes: [LINES[one]].filter(Boolean), n: pr.n || 1, one: true, out: best.out };
@@ -10847,7 +11073,7 @@
   // Hover. A line carrying one route: that route's whole path, drawn bold on top, with its stops.
   // A line carrying several: the stretch of street they share, bold, with the stops along it.
   // Nothing else on the map changes. Stops pop in once per line, not on every mouse move.
-  let hoverKey = "", hoverTimer = 0, hoverRoutes = [];
+  let hoverKey = "", hoverTimer = 0, hoverRoutes = [], lastCorridorFeat = null;
   const withColor = (feats) => feats.map((f) => ({
     ...f,
     properties: {
@@ -10888,6 +11114,7 @@
     clearTimeout(hoverTimer);
     hoverKey = "";
     hoverRoutes = [];
+    lastCorridorFeat = null;
     hovStopsKey = "";
     document.querySelectorAll(".route-row.is-hovered").forEach((el) => el.classList.remove("is-hovered"));
     if (!map || !map.getSource("hover")) return;
@@ -10909,25 +11136,26 @@
   // Hovering shows whole routes, never just a piece: the route whose strand is under the
   // pointer (or every boat on a crossing). It's drawn bold in its own lane, right over its line,
   // with its stops when there are only a few routes.
-  function focusCorridor(f) {
+  function focusCorridor(f, again = false) {
     const key = `c:${f.properties.cat}:${f.properties.e}`;
     clearTimeout(hoverTimer);
-    if (hoverKey === key) return;
-    hoverKey = key; hoverRoutes = []; queuedRoute = null; hovStopsKey = "";
+    if (hoverKey === key && !again) return;
+    hoverKey = key; hoverRoutes = []; lastCorridorFeat = f; queuedRoute = null; hovStopsKey = "";
     if (!(selected && selected.type === "route" && RBY[selected.id]?.cat === "dart")) {
       highlightDartArea(null);
     }
     const line = { type: "Feature", properties: { ...f.properties, c: keyColor(f.properties.cat) }, geometry: f.geometry };
-    const next = 1 - hSlot;
-    map.getSource(HOVER_SLOTS[next]).setData(fc([line]));
-    if (ribbons) ribbons.update(HOVER_SLOTS[next], KCTMRibbons.compile([line], { hover: true, widthScale: 1.12 }));
-    hoverFade(hSlot, 0, 140); hoverFade(next, 1, 180); hSlot = next;
+    const slot = again ? hSlot : 1 - hSlot;
+    map.getSource(HOVER_SLOTS[slot]).setData(fc([line]));
+    if (ribbons) ribbons.update(HOVER_SLOTS[slot], KCTMRibbons.compile([line], { hover: true, widthScale: 1.12, zoom: map.getZoom() }));
+    if (!again) { hoverFade(hSlot, 0, 140); hoverFade(slot, 1, 180); hSlot = slot; }
     map.getSource("hoverstops").setData(fc([]));
     setHoverDim(new Set(streetRoutes(f).map((i) => LINES[i] && LINES[i].id).filter(Boolean)));
   }
   function focusRoutes(routes, again = false, { glow = true, widthScale = 1.85 } = {}) {
     routes = (routes || []).filter((r) => r && LINEIDX[r.id] != null);
     if (!routes.length) return;
+    lastCorridorFeat = null;
     const dartR = routes.find((r) => r.cat === "dart");
     if (dartR) {
       highlightDartArea(dartR.id);
@@ -10947,7 +11175,7 @@
     requestRoutePaths(routes.map((r) => LINEIDX[r.id]), false, (feats, mesh) => {
       if (hoverKey !== key) return;
       const lines = withColor(feats);
-      const drawing = (ribbons ? KCTMRibbons.compile(lines, { hover: true, glow, widthScale }) : null) || mesh;
+      const drawing = (ribbons ? KCTMRibbons.compile(lines, { hover: true, glow, widthScale, zoom: map.getZoom() }) : null) || mesh;
       if (again) { map.getSource(HOVER_SLOTS[hSlot]).setData(fc(lines)); if (ribbons) ribbons.update(HOVER_SLOTS[hSlot], drawing); }
       else {
         const next = 1 - hSlot;
@@ -11469,7 +11697,7 @@
         }
         return out;
       },
-      hoverDim: () => ({ v: hovDim.v, to: hovDim.to, ids: hovDim.ids ? [...hovDim.ids] : null }),
+      hoverDim: () => ({ v: hovDim.v, to: hovDim.to, ids: hovDim.ids ? [...hovDim.ids] : null }), netDim: () => netDim,
       // the bike lines this view draws, the bike route hovered and chosen, and the map's fade
       lastBikes: () => lastBikes, bikeState: () => ({ hover: bikeHoverB, sel: trailHlCat, netDim }), bikeAt: (pt) => bikeAt(pt),
       // the hover highlight right now: which target, and each cross-fading slot's strength
@@ -11501,8 +11729,29 @@
           for (const L of transitLayers(BASE[theme])) if (L.type === "line") map.setLayoutProperty(L.id, "visibility", "none");
         } catch (err) { if (map.getLayer(layer.id)) map.removeLayer(layer.id); }
       }
-      map.on("webglcontextrestored", () => { ribbons?.restore(); rebuild(); });
+      let glLostHover = null;
+      map.on("webglcontextlost", () => {
+        glLostHover = hoverKey ? { routes: hoverRoutes.slice(), corridor: lastCorridorFeat } : null;
+      });
+      map.on("webglcontextrestored", () => {
+        ribbons?.restore();
+        for (const sl of HOVER_SLOTS) {
+          const src = map.getSource(sl);
+          if (src && src._data) src.setData(src._data);
+          if (ribbons && src?._data?.features?.length) ribbons.update(sl, KCTMRibbons.compile(src._data.features, { hover: true, zoom: map.getZoom() }));
+        }
+        if (hoverKey) {
+          if (hoverRoutes.length) focusRoutes(hoverRoutes, true);
+          else if (lastCorridorFeat) focusCorridor(lastCorridorFeat, true);
+        } else if (glLostHover) {
+          if (glLostHover.routes.length) focusRoutes(glLostHover.routes, false);
+          else if (glLostHover.corridor) focusCorridor(glLostHover.corridor, false);
+        }
+        glLostHover = null;
+        rebuild();
+      });
       refreshStations();
+      refreshDynamicHubTransit();
       map.getSource("stops").setData(stopsGeoJSON());
       if (map.getSource("destinations")) map.getSource("destinations").setData(destinationsGeoJSON());
       applyLayerToggles();
@@ -11516,7 +11765,11 @@
       setupInteraction();
       showHome();
       applyHash();
-      loadSchedule();
+      if (typeof warmOfflineCache === "function") warmOfflineCache(false);
+      loadSchedule().then(() => {
+        if (selected?.type === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
+        if (typeof warmOfflineCache === "function") warmOfflineCache(true);
+      });
       pollAlerts();
       setupOfflineNotice();
     });
@@ -11552,7 +11805,7 @@
   function showNearbyDepartures(lng, lat) {
     panelView = "nearby";
     if (!STOPS) return;
-    const allStops = [...(STOPS.stations || []), ...(STOPS.stops || [])];
+    const allStops = [...(STOPS.stations || []), ...(STOPS.stops || []).filter((s) => !s.ext)];
     if (!allStops.length) return;
     const cosLat = Math.cos(lat * Math.PI / 180);
     const candidateStops = allStops.map((raw) => {
@@ -11641,10 +11894,9 @@
   }
 
   function setupLiveHud() {
-    const hud = $("#liveHud"), pop = $("#liveHudPop"), toggle = $("#hudLiveToggle");
+    const hud = $("#liveHud"), wrap = $("#liveHudWrap") || hud, pop = $("#liveHudPop"), toggle = $("#hudLiveToggle");
     if (!hud) return;
-    hud.addEventListener("click", (e) => {
-      if (e.target.closest("#hudLiveToggle") || e.target.closest(".switch")) return;
+    hud.addEventListener("click", () => {
       pop.hidden = !pop.hidden;
       hud.setAttribute("aria-expanded", String(!pop.hidden));
       updateLiveHudStats();
@@ -11659,13 +11911,13 @@
       });
     }
     document.addEventListener("click", (e) => {
-      if (!hud.contains(e.target)) {
+      if (!wrap.contains(e.target)) {
         pop.hidden = true;
         hud.setAttribute("aria-expanded", "false");
       }
     });
     // Escape closes the panel and gives focus back to the button that opened it
-    hud.addEventListener("keydown", (e) => {
+    wrap.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || pop.hidden) return;
       pop.hidden = true;
       hud.setAttribute("aria-expanded", "false");
@@ -11904,9 +12156,49 @@
     new MutationObserver(() => { label(); applyTheme(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     window.addEventListener("hashchange", applyHash);
     window.addEventListener("popstate", () => { if (appPushes > 0) appPushes--; applyHash(true); });
+    let warmPromise = null;
+    window.warmOfflineCache = async function warmOfflineCache(includeSchedule = true) {
+      if (!("caches" in window)) return;
+      if (warmPromise) await warmPromise;
+      warmPromise = (async () => {
+        const coreUrls = [
+          "data/routes.json", "data/network.json", "data/stops.json",
+          "data/areas.json?v=20261106_sdot", "data/bikes.json", "tiles/manifest.json"
+        ];
+        const schedUrls = includeSchedule ? ["data/water.json", "data/schedule.json"] : [];
+        const dataUrls = [...coreUrls, ...schedUrls];
+        // tile archives are stored by loadArchive as each one downloads (and by the service worker,
+        // cache-first); fetching them again here with only-if-cached raced that store and logged
+        // net::ERR_CACHE_MISS errors. Only the glyph pack is left to keep.
+        const tileUrls = ["fonts/glyphs.json"];
+        try {
+          const sw = navigator.serviceWorker?.controller;
+          if (sw) {
+            sw.postMessage({ type: "CACHE_URLS", cache: "data", urls: dataUrls });
+            sw.postMessage({ type: "CACHE_URLS", cache: "tiles", urls: tileUrls });
+          }
+          const dc = await caches.open("seattle-transit-data-v1");
+          await Promise.allSettled(dataUrls.map(async (u) => {
+            if (await dc.match(u)) return;
+            const r = await fetch(u, { cache: "force-cache" });
+            if (r && r.ok) await dc.put(u, r);
+          }));
+          const tc = await caches.open("seattle-transit-tiles-v1");
+          await Promise.allSettled(tileUrls.map(async (u) => {
+            if (await tc.match(u)) return;
+            const r = await fetch(u, { cache: "force-cache" });
+            if (r && r.ok) await tc.put(u, r);
+          }));
+        } catch (e) { /* offline storage quota or sandbox unavailable */ }
+      })().finally(() => { warmPromise = null; });
+      return warmPromise;
+    };
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED); });
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
+        navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
+          if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED);
+        }).catch(() => {});
       });
     }
     document.documentElement.setAttribute("data-dark", theme === "dark" ? "1" : "0");

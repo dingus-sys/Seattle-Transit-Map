@@ -14,16 +14,21 @@ const KCTMRibbons = (() => {
     return values ? values[1].split(",").slice(0, 3).map((v) => Number(v.trim()) / 255) : [0.3, 0.3, 0.3];
   };
 
-  function compile(features, { widthScale = 1, selected = false, hover = false, glow = false } = {}) {
+  function compile(features, { widthScale = 1, selected = false, hover = false, glow = false, zoom = null } = {}) {
     const buckets = new Map();
     const bucket = (stack, role) => {
       const key = stack + ":" + role;
       if (!buckets.has(key)) buckets.set(key, { stack, role, data: [] });
       return buckets.get(key).data;
     };
+    const lowZoom = zoom != null ? zoom <= 11.5 : null;
+    const noShadow = zoom != null ? zoom < 11 : null;
     for (const f of features.slice().sort((a, b) => (a.properties.s || 0) - (b.properties.s || 0))) {
       const p = f.properties, pts = f.geometry.coordinates.map(project).filter((q, i, a) => !i || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 1e-13);
       if (pts.length < 2 || !(p.zu > 0)) continue;
+      const overview = lowZoom != null ? lowZoom : p.zu >= 0.00040;
+      const capSteps = overview ? 1 : 8;
+      const skipShadow = noShadow != null ? noShadow : p.zu >= 0.00065;
       const stack = p.g === "rail" || /^link|sounder/.test(p.cat) ? 1 : 0;
       const c = rgb(p.c), ns = [], miters = [], ds = [0];
       for (let i = 1; i < pts.length; i++) {
@@ -48,12 +53,12 @@ const KCTMRibbons = (() => {
           vertex(i - 1, a[0], a[1], 1); vertex(i - 1, -a[0], -a[1], -1); vertex(i, b[0], b[1], 1);
           vertex(i, b[0], b[1], 1); vertex(i - 1, -a[0], -a[1], -1); vertex(i, -b[0], -b[1], -1);
         }
-        // Semicircular ends, including an antialiased outer edge.
+        // Semicircular ends, including an antialiased outer edge (fewer triangles at overview zooms <= 11.5).
         if (round) for (const i of [0, pts.length - 1]) {
           const n = ns[i ? ns.length - 1 : 0], angle = Math.atan2(n[1], n[0]);
           const sign = i ? -1 : 1;
-          for (let k = 0; k < 8; k++) {
-            const a = angle + sign * Math.PI * k / 8, b = angle + sign * Math.PI * (k + 1) / 8;
+          for (let k = 0; k < capSteps; k++) {
+            const a = angle + sign * Math.PI * k / capSteps, b = angle + sign * Math.PI * (k + 1) / capSteps;
             vertex(i, 0, 0, 0); vertex(i, Math.cos(a), Math.sin(a), 1); vertex(i, Math.cos(b), Math.sin(b), 1);
           }
         }
@@ -61,8 +66,8 @@ const KCTMRibbons = (() => {
         if (pattern) buckets.get(stack + ":" + role).pattern = pattern;
       };
       if (selected || glow) stroke("glow", (p.gm || (p.wm + 2.8)) * (widthScale > 1 ? widthScale * 0.95 : 1), 0);
-      if (!hover && !selected && p.sh > 0) stroke("shadow", p.sh + 0.8);
-      if (!p.d || p.g !== "water") stroke("case", p.cm * widthScale * (hover ? 0.97 : 1));
+      if (!hover && !selected && !skipShadow && p.sh > 0) stroke("shadow", p.sh + 0.8);
+      if (!p.d || p.g !== "water") stroke("case", p.cm * widthScale * (hover ? 0.97 : 1), 0, !overview || !!hover);
       const w = p.wm * widthScale;
       // A hovered rush-hour route is drawn solid: a dashed line gets lost among the rest.
       const dashed = p.d && !(hover && p.g !== "water");
@@ -71,7 +76,7 @@ const KCTMRibbons = (() => {
       // middle of the solid line in the rhythm of its dashes at rest, so it is bold and continuous
       // and still plainly a rush-hour line
       if (p.d && !dashed) stroke("mid", w * 0.38, 1, false, w);
-      if (!hover && !p.d && p.hm > 0) stroke(p.h === 3 ? "dots" : p.h === 4 ? "ties" : "shine", p.hm, p.h === 3 ? 2 : p.h === 4 ? 3 : 0, p.h !== 4);
+      if (!hover && !p.d && p.hm > 0 && (!overview || p.h === 3 || p.h === 4)) stroke(p.h === 3 ? "dots" : p.h === 4 ? "ties" : "shine", p.hm, p.h === 3 ? 2 : p.h === 4 ? 3 : 0, p.h !== 4 && !overview);
     }
     const order = ["shadow", "glow", "case", "body", "dash", "shine", "dots", "ties", "mid"];
     return [...buckets.values()].sort((a, b) => a.stack - b.stack || order.indexOf(a.role) - order.indexOf(b.role))

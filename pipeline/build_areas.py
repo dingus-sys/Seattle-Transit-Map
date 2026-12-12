@@ -9,6 +9,7 @@
           page (metrotransit.net/metro-flex/service-map). A copy is kept in
           pipeline/flex_zones.json in case that map moves.
 """
+import pathlib
 import json
 import os
 import re
@@ -46,7 +47,7 @@ def get(name):
     if not os.path.exists(path):
         os.makedirs(EXT, exist_ok=True)
         urllib.request.urlretrieve(SOURCES[name], path)
-    return json.load(open(path))
+    return json.loads(pathlib.Path(path).read_text())
 
 
 def fetch(url):
@@ -71,7 +72,7 @@ def flex_zones():
         return areas, hours
     except Exception as e:  # network trouble or a changed page: keep the last good copy
         print(f"Metro Flex service map unavailable ({e}); using the saved copy")
-        saved = json.load(open(FLEX_SAVED))
+        saved = json.loads(pathlib.Path(FLEX_SAVED).read_text())
         return saved["areas"], saved["hours"]
 
 
@@ -89,7 +90,7 @@ def rounded(geom, nd=5):
 def main():
     pad = 0.08
     view = box(REGION["west"] - pad, REGION["south"] - pad, REGION["east"] + pad, REGION["north"] + pad)
-    routes = {r["id"]: r for r in json.load(open(os.path.join(SITE, "data", "routes.json")))["routes"]}
+    routes = {r["id"]: r for r in json.loads(pathlib.Path(os.path.join(SITE, "data", "routes.json")).read_text())["routes"]}
 
     dart = []
     by_route = {}
@@ -105,7 +106,7 @@ def main():
         dart.append({"type": "Feature", "properties": {"route": rid, "slug": slug if slug in routes else None},
                      "geometry": rounded(g.simplify(0.00005))})
 
-    shapes = json.load(open(os.path.join(CACHE, "route_shapes.json")))
+    shapes = json.loads(pathlib.Path(os.path.join(CACHE, "route_shapes.json")).read_text())
     lines = []
     for slug, s in shapes.items():
         r = routes.get(slug)

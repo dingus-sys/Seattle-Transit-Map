@@ -1,53 +1,83 @@
-// Hover and selection dimming work together:
-// - hovering a route bolds it and fades everything else gently (HOVER_DIM, about 50%) through
-//   setHoverDim, never through setNetDim (the selection's stronger dim);
-// - clicking a route dims the network to 0.38 (setNetDim), and while that is on, hover adds no
-//   extra fade on top. Browser behavior is checked in tools/test_hover_dim.js.
+// Hover and selection dimming work together, in a real browser:
+// - hovering a route draws it bold (a hover slot fades in) and fades everything else gently
+//   (HOVER_DIM, 0.5), without touching the selection's stronger network dim;
+// - choosing a route dims the network to 0.38, and while that is on, hovering another line adds
+//   no extra fade; going back restores the map to full strength.
+// Usage (site served on :8765): node tools/test_hover_bold_no_dim.js
+const { loadPlaywright, routeMapLibre } = require('./pw.js');
+const SITE = process.env.SITE || 'http://127.0.0.1:8765';
 
-const assert = require("assert");
-const fs = require("fs");
+(async () => {
+  const { chromium } = loadPlaywright();
+  const browser = await chromium.launch();
+  const results = [];
+  const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${info ? ' (' + info + ')' : ''}`); };
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' })).newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await routeMapLibre(page);
+    await page.route('https://tiles.openfreemap.org/**', (r) => r.abort());
+    await page.goto(SITE + '/index.html', { waitUntil: 'load' });
+    await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
+    await page.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) if (window.__map.getLayer(id)) window.__map.setLayoutProperty(id, 'visibility', 'none'); });
+    await page.evaluate(() => window.__map.jumpTo({ center: [-122.318, 47.617], zoom: 14.2 }));
+    await page.waitForTimeout(900);
+    await page.evaluate(() => window.__atlas.idle());
+    await page.waitForTimeout(400);
+    // single-route lines, apart from each other (a point on a stop or a place label rightly
+    // takes the hover itself, so the first two points that a hover actually lights are used)
+    const cands = await page.evaluate(() => {
+      const out = [];
+      for (let y = 140; y < 760 && out.length < 12; y += 6) for (let x = 460; x < 1220 && out.length < 12; x += 6) {
+        const rs = window.__atlas.routesAt({ x, y }, 2);
+        if (rs && rs.length === 1 && !out.some((p) => p.id === rs[0].id || Math.hypot(p.x - x, p.y - y) < 120)) out.push({ x, y, id: rs[0].id });
+      }
+      return out;
+    });
+    const st = () => page.evaluate(() => ({ hov: window.__atlas.hoverState(), dim: window.__atlas.hoverDim(), net: window.__atlas.netDim() }));
+    const hover = async (p) => { await page.mouse.move(p.x - 30, p.y - 30); await page.mouse.move(p.x, p.y, { steps: 5 }); await page.waitForTimeout(700); };
+    const away = async () => { await page.mouse.move(200, 45, { steps: 4 }); await page.waitForTimeout(800); };
+    const pts = [];
+    for (const c of cands) {
+      if (pts.length === 2) break;
+      await hover(c);
+      if ((await st()).hov.key.includes(c.id)) pts.push(c);
+      await away();
+    }
+    check('found two single-route lines that a hover lights', pts.length === 2, pts.map((p) => p.id).join(', ') + ` of ${cands.length} candidates`);
+    if (pts.length < 2) throw new Error('no lines to hover');
 
-const appCode = fs.readFileSync("web/app.js", "utf8");
+    await hover(pts[0]);
+    let s = await st();
+    check('hovering a route draws it bold (a hover slot fades in)', s.hov.key.includes(pts[0].id) && s.hov.to.includes(1), JSON.stringify(s.hov));
+    check('hovering fades the rest gently, to 0.5', s.dim.to === 0.5, `to=${s.dim.to}`);
+    check('hovering leaves the selection dim alone', s.net === 1, `net=${s.net}`);
+    await away();
+    s = await st();
+    check('leaving lets go: no hover slot, full strength', s.hov.to.every((t) => t === 0) && s.dim.to === 1 && s.net === 1, JSON.stringify(s));
 
-console.log("=== HOVER DIM vs CLICK DIM TEST ===");
-
-// 1. Verify pickLine hover handler bolds route without calling setNetDim
-const pickLineSection = appCode.substring(appCode.indexOf("const ln = pickLine(e.point);"), appCode.indexOf("const ln = pickLine(e.point);") + 2500);
-assert(pickLineSection.includes("focusRoute(strandRoute);"), "Hovering a line must call focusRoute to bold the route");
-assert(!pickLineSection.includes("setNetDim("), "Hovering a line must NOT call setNetDim (other lines must not dim on hover)");
-console.log("PASS 1: Map line hover bolds route without dimming other lines");
-
-// 2. Verify pickTag hover handler bolds route without calling setNetDim
-const pickTagSection = appCode.substring(appCode.indexOf("const tg = tagAt(e.point);"), appCode.indexOf("const tg = tagAt(e.point);") + 1200);
-assert(pickTagSection.includes("focusRoute(r);"), "Hovering a tag must call focusRoute to bold the route");
-assert(!pickTagSection.includes("setNetDim("), "Hovering a tag must NOT call setNetDim (other lines must not dim on hover)");
-console.log("PASS 2: Map route tag hover bolds route without dimming other lines");
-
-// 3. Verify previewOnHover bolds route without calling setNetDim
-const previewSection = appCode.substring(appCode.indexOf("function previewOnHover(b)"), appCode.indexOf("function previewOnHover(b)") + 300);
-assert(previewSection.includes("focusRoute(r);"), "previewOnHover must call focusRoute to bold the route");
-assert(!previewSection.includes("setNetDim(0.20)"), "previewOnHover must NOT call setNetDim(0.20) on hover");
-console.log("PASS 3: List route button hover bolds route without dimming other lines");
-
-// 4. Verify route click/selection triggers network dimming (setNetDim(0.38))
-const applySelSection = appCode.substring(appCode.indexOf("function applySelectionStyle()"), appCode.indexOf("function applySelectionStyle()") + 800);
-assert(applySelSection.includes("setNetDim(dim ? 0.38 : 1)"), "Route selection must dim the surrounding network via setNetDim(0.38)");
-assert(appCode.includes("selected = { type: \"route\", id };"), "selectRoute must set route selection state");
-console.log("PASS 4: Clicking a route selects it and dims surrounding lines to 0.38");
-
-// 5. Verify clearing selection restores full network opacity (setNetDim(1))
-const clearSelSection = appCode.substring(appCode.indexOf("function clearSelection("), appCode.indexOf("function clearSelection(") + 400);
-assert(clearSelSection.includes("applySelectionStyle()"), "clearSelection must reapply selection style");
-console.log("PASS 5: Clearing selection restores full network visibility (netDim = 1)");
-
-// 6. Hover fades the rest gently, lighter than a selection, and only on the full-strength map
-const dimConst = appCode.match(/const HOVER_DIM = ([0-9.]+);/);
-assert(dimConst && +dimConst[1] > 0.38 && +dimConst[1] < 1, "HOVER_DIM must be a gentle fade, lighter than the 0.38 selection dim");
-assert(/hoverDimTarget = \(\) => \(hovDim\.ids && netDim === 1 \? HOVER_DIM : 1\)/.test(appCode), "Hover dim must apply only while nothing is selected (netDim === 1)");
-const focusRoutesSection = appCode.substring(appCode.indexOf("function focusRoutes("), appCode.indexOf("function focusRoutes(") + 2200);
-assert(focusRoutesSection.includes("setHoverDim(new Set(routes.map((r) => r.id)))"), "Hovering routes must fade everything except those routes");
-const focusOffSection = appCode.substring(appCode.indexOf("function focusOff()"), appCode.indexOf("function focusOff()") + 600);
-assert(focusOffSection.includes("setHoverDim(null)"), "Leaving a route must bring the map back to full strength");
-console.log("PASS 6: Hover fades everything but the hovered route (HOVER_DIM " + dimConst[1] + "), only when nothing is selected");
-
-console.log("\nALL HOVER DIM & CLICK DIM CHECKS PASSED!");
+    await page.evaluate((id) => { location.hash = '#route-' + id; }, pts[0].id);
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => window.__map.jumpTo({ center: [-122.318, 47.617], zoom: 14.2 }));
+    await page.waitForTimeout(900);
+    s = await st();
+    check('choosing a route dims the network to 0.38', Math.abs(s.net - 0.38) < 1e-9, `net=${s.net}`);
+    await hover(pts[1]);
+    s = await st();
+    check('with a route chosen, hovering another line adds no extra fade', s.dim.to === 1 && Math.abs(s.net - 0.38) < 1e-9, `hover to=${s.dim.to}, net=${s.net}`);
+    await away();
+    await page.click('#back');
+    await page.waitForTimeout(900);
+    s = await st();
+    check('going back restores the network to full strength', s.net === 1 && s.dim.to === 1, `net=${s.net}, hover to=${s.dim.to}`);
+    check('no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+  } catch (e) {
+    check('test ran', false, e.message);
+  } finally {
+    await browser.close();
+  }
+  const ok = results.filter(Boolean).length;
+  console.log(`${ok}/${results.length} passed`);
+  process.exit(ok === results.length ? 0 : 1);
+})();

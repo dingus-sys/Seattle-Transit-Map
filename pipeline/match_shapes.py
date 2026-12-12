@@ -13,6 +13,7 @@ Output: CACHE/route_shapes_matched.json, same layout as route_shapes.json. Train
 their own shapes. A matched path that disagrees with the shape (much longer, or far from it) is
 not used; that route keeps its shape.
 """
+import pathlib
 import heapq
 import json
 import math
@@ -85,7 +86,7 @@ def load_roads(near):
         f = os.path.join(base, str(tx), f"{ty}.pbf")
         if not os.path.exists(f):
             continue
-        d = mapbox_vector_tile.decode(open(f, "rb").read(), default_options={"y_coord_down": True})
+        d = mapbox_vector_tile.decode(pathlib.Path(f).read_bytes(), default_options={"y_coord_down": True})
         tr = d.get("transportation")
         if not tr:
             continue
@@ -452,7 +453,7 @@ def main():
                 os.remove(os.path.join(CACHE, f))
         print("no z14 street tiles: routes keep their own shapes")
         return
-    shapes = json.load(open(os.path.join(CACHE, "route_shapes.json")))
+    shapes = json.loads(pathlib.Path(os.path.join(CACHE, "route_shapes.json")).read_text())
     region = box(REGION["west"], REGION["south"], REGION["east"], REGION["north"])
     items, geo = [], []
     for slug, s in shapes.items():

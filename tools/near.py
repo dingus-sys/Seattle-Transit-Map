@@ -1,7 +1,8 @@
 # python3 tools/near.py <lon> <lat> <radius_m>: every network segment near a point, with its end nodes, length and routes.
+import pathlib
 import os
 import json, math, sys
-n=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "network.json"))); R=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "routes.json"))); R=R["routes"] if isinstance(R,dict) and "routes" in R else R
+n=json.loads(pathlib.Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "network.json")).read_text()); R=json.loads(pathlib.Path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "data", "routes.json")).read_text()); R=R["routes"] if isinstance(R,dict) and "routes" in R else R
 by={r["id"]:r for r in R}; L=n["lines"]; E=n["edges"]
 lab=lambda i: by[L[i]]["label"] if L[i] in by else L[i]
 LAT0=47.61; KX=111320*math.cos(math.radians(LAT0)); KY=110574

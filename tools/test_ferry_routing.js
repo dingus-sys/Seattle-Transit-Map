@@ -65,6 +65,7 @@ const searchEndMarker = "function selectTrail";
 const buildSearchCode = appJs.slice(appJs.indexOf(searchMarker), appJs.indexOf(searchEndMarker));
 const searchIndex = [];
 const AREAS = {};
+const BIKES = null;
 const PARK_AND_RIDES = [];
 const STEEP_HILLS = [];
 const KEY_DESTINATIONS = [];
@@ -116,9 +117,45 @@ const ferryLegTrip = planCollege.multi.find(m => m.legs.some(l => l.route.cat ==
 assert(ferryLegTrip, "Multi-leg trip to Bremerton must include ferry leg");
 console.log(`PASS 4: Found regional multi-leg trip: ${ferryLegTrip.legs.map(l => l.route.short || l.route.name).join(" -> ")} (${ferryLegTrip.totalDuration} min)`);
 
-// 5. Directions view protection check
-assert(appJs.includes("if (panelView === \"directions\") return;"), "clearSelection must protect active directions");
-assert(appJs.includes("if (panelView === \"directions\") {\n        if (popup) closePopup();\n        return;\n      }"), "map click must protect active directions");
-console.log("PASS 5: Active directions panel protected from map click resets");
-
-console.log("\nALL FERRY ROUTING & PROTECTION CHECKS PASSED!");
+// 5. Directions view protection, in the real page: with the trip planner open, clicking a line on
+// the map or an empty part of it must not throw the planner away
+(async () => {
+  const { loadPlaywright, routeMapLibre } = require("./pw.js");
+  const SITE = process.env.SITE || "http://127.0.0.1:8765";
+  const browser = await loadPlaywright().chromium.launch();
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 }, serviceWorkers: "block" })).newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await routeMapLibre(page);
+    await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+    await page.goto(SITE + "/index.html", { waitUntil: "load" });
+    await page.waitForFunction(() => document.getElementById("loading").hidden === true, null, { timeout: 120000 });
+    await page.evaluate(() => window.__map.jumpTo({ center: [-122.335, 47.607], zoom: 14.5 }));
+    await page.waitForTimeout(800);
+    await page.evaluate(() => window.__atlas.idle());
+    await page.click("#planTripBtn");
+    await page.waitForTimeout(400);
+    const inPlanner = () => page.evaluate(() => { const b = document.querySelector("#dirClose"); return !!(b && b.offsetParent); });
+    assert(await inPlanner(), "the trip planner must open");
+    const line = await page.evaluate(() => {
+      for (let y = 200; y < 760; y += 6) for (let x = 520; x < 1220; x += 6) {
+        const rs = window.__atlas.routesAt({ x, y }, 2);
+        if (rs && rs.length) return { x, y };
+      }
+      return null;
+    });
+    assert(line, "a line to click must be on screen");
+    await page.mouse.click(line.x, line.y);
+    await page.waitForTimeout(700);
+    assert(await inPlanner(), "clicking a line on the map must keep the trip planner open");
+    await page.mouse.click(1180, 760);
+    await page.waitForTimeout(500);
+    assert(await inPlanner(), "clicking an empty part of the map must keep the trip planner open");
+    assert.strictEqual(errors.length, 0, "no page errors: " + errors.join(" | "));
+    console.log("PASS 5: Active directions panel survives map clicks in the real page");
+    console.log("\nALL FERRY ROUTING & PROTECTION CHECKS PASSED!");
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => { console.error("FAIL 5:", e.message); process.exit(1); });

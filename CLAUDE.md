@@ -77,15 +77,19 @@ node tools/test_hover_release.js              # 7 checks: the old highlight lets
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
                                               #   every edge the route is drawn on, real mouse moves light the whole route
 node tools/test_hover_trace.js                # 4 checks: pointer walked along 128/8/106/5 never lets go or goes street-only
-node tools/test_hover_reach.js                # 17 checks: route, tag and bike cards wait while the pointer moves onto them
+node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
-python3 tools/check_bikes.py                  # 10 checks: bikes.json matches network.json, on OSM ways, no doubles,
+python3 tools/check_bikes.py                  # 11 checks: bikes.json matches network.json, pieces join without hooks
+                                              #   (as the page slices them, in Web Mercator), on OSM ways, no doubles,
                                               #   no breaks or angles, Burke-Gilman one route, Seattle is SDOT's own map
                                               #   (each of its kinds drawn as itself along >= 97% of its length), lines
                                               #   meet where SDOT's meet (>= 96% of corners), county trails not cut out
+node tools/test_offline_sw.js                 # 8 checks: after one visit, a reload with no network still draws the map
+node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen, no nested controls, date picker and
+                                              #   timetable fit
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
                                               #   a bus waiting at a stop with no heading still points the way it goes
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths

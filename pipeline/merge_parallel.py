@@ -27,7 +27,7 @@ from shapely import STRtree
 from shapely.geometry import LineString
 from shapely.ops import substring
 
-TOL = 15.0        # two paths closer than this run along the same street (the user's choice)
+TOL = 17.5        # two paths closer than this run along the same street (handles ~16m arterials without touching blocks)
 FWY_TOL = 40.0    # two paths between the same two junctions, both on a freeway, are one line
 MAX_SPLIT = 60.0  # a separation shorter than this is folded into the bundle
 MIN_RUN = 25.0    # shortest shared stretch worth merging (a whole short duplicate always is)
@@ -237,12 +237,34 @@ class _Merger:
         nb1 = eb["b"] if s1 >= Lb - SNAP else None
         to0, to1 = (na_lo, na_hi) if sign > 0 else (na_hi, na_lo)
         a_nodes = {ea["a"], ea["b"]}
+        # If b meets a's opposite end where the overlap isn't near it, step just inside b so b cuts
+        # cleanly rather than dragging a's opposite endpoint across or abandoning a long shared street.
+        if nb0 is not None and nb0 in a_nodes and nb0 != to0 and (to0 is None or math.dist(g.pos[nb0], g.pos[to0]) > KNOT):
+            step = SNAP + 1.0
+            if s1 - (s0 + step) >= SNAP + 2:
+                frac = step / max(s1 - s0, 1e-9)
+                s0 += step
+                u0 += frac * (u1 - u0)
+                lo, hi = min(u0, u1), max(u0, u1)
+                na_lo = ea["a"] if lo <= SNAP else None
+                na_hi = ea["b"] if hi >= La - SNAP else None
+                nb0 = None
+                to0, to1 = (na_lo, na_hi) if sign > 0 else (na_hi, na_lo)
+        if nb1 is not None and nb1 in a_nodes and nb1 != to1 and (to1 is None or math.dist(g.pos[nb1], g.pos[to1]) > KNOT):
+            step = SNAP + 1.0
+            if (s1 - step) - s0 >= SNAP + 2:
+                frac = step / max(s1 - s0, 1e-9)
+                s1 -= step
+                u1 -= frac * (u1 - u0)
+                lo, hi = min(u0, u1), max(u0, u1)
+                na_lo = ea["a"] if lo <= SNAP else None
+                na_hi = ea["b"] if hi >= La - SNAP else None
+                nb1 = None
+                to0, to1 = (na_lo, na_hi) if sign > 0 else (na_hi, na_lo)
         # a closed b (a loop) is joined at its one node only
         joins = ((nb0, to0),) if nb0 is not None and nb0 == nb1 else ((nb0, to0), (nb1, to1))
         for nb, na in joins:
             if nb is not None and nb in a_nodes and nb != na:
-                # that would drag a's own end across: fine only to close a loop that a leaves
-                # open by a few meters
                 if na is None or math.dist(g.pos[nb], g.pos[na]) > KNOT:
                     return None
         if hi - lo < SNAP + 2 or s1 - s0 < SNAP + 2:
@@ -395,7 +417,7 @@ class _Merger:
         return joined
 
 
-def merge_parallel_copies(g, tol=TOL, max_split=MAX_SPLIT, min_run=MIN_RUN, rounds=40, mask=None):
+def merge_parallel_copies(g, tol=TOL, max_split=MAX_SPLIT, min_run=MIN_RUN, rounds=60, mask=None):
     """Merge every stretch where routes run as separate copies along the same street.
     Edges need "lines"; "order" and "dirs" (direction per route along the edge) are kept.
     `mask` is the freeway corridor (build_graph.freeway_mask()), where `FWY_TOL` applies.
@@ -406,7 +428,7 @@ def merge_parallel_copies(g, tol=TOL, max_split=MAX_SPLIT, min_run=MIN_RUN, roun
         e.setdefault("dirs", {})
     stretches = multi = joined = 0
     dirty = None
-    for _ in range(6):
+    for _ in range(8):
         s, mm, dirty = _merge_stretches(g, m, tol, rounds, dirty)
         knots = m.contract_knots()
         mm += m.merge_multi_edges()
@@ -437,7 +459,7 @@ def _merge_stretches(g, m, tol, rounds, dirty):
                 continue
             mine = _strength(g, b)
             cands = [a for a in near if a != b and a in g.edges and a not in busy
-                     and _strength(g, a) > mine and g.edges[a]["lines"] != g.edges[b]["lines"]]
+                     and _strength(g, a) > mine]
             if not cands:
                 continue
             found = m.best_run(b, cands)

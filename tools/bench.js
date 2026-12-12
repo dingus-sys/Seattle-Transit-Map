@@ -26,11 +26,19 @@ const { chromium } = require('playwright');
       const ts = [], ws = [];
       for (let i = 0; i < 3; i++) { ts.push(window.__atlas.timeRebuild()); if (window.__atlas.idle) { await window.__atlas.idle(); ws.push(window.__atlas.lastBuildMs()); } }
       ts.sort((a, b) => a - b); ws.sort((a, b) => a - b);
-      out.push(`z${z}: page ${ts[1].toFixed(0)} ms` + (ws.length ? ` (worker ${ws[1].toFixed(0)} ms)` : ''));
+      out.push({ label: `z${z}: page ${ts[1].toFixed(0)} ms` + (ws.length ? ` (worker ${ws[1].toFixed(0)} ms)` : ''), z, pageMs: ts[1], workerMs: ws.length ? ws[1] : null });
     }
     return out;
   }, views);
-  console.log('in worker:', await page.evaluate(() => window.__atlas.inWorker && window.__atlas.inWorker()));
-  console.log('time per redraw:', res.join(', '));
+  const inWorker = await page.evaluate(() => Boolean(window.__atlas.inWorker && window.__atlas.inWorker()));
+  console.log('in worker:', inWorker);
+  console.log('time per redraw:', res.map((x) => x.label).join(', '));
   await browser.close();
+  const z10 = res.find((x) => x.z === 10);
+  const z10Ms = z10 ? (z10.workerMs ?? z10.pageMs) : Infinity;
+  const maxZ10 = +(process.env.MAX_Z10_MS || 150);
+  if (!inWorker || !Number.isFinite(z10Ms) || z10Ms > maxZ10) {
+    console.error(`FAIL: bench threshold violated (inWorker=${inWorker}, z10=${z10Ms.toFixed(1)} ms > ${maxZ10} ms)`);
+    process.exit(1);
+  }
 })();

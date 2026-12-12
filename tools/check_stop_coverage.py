@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "site", "data")
-FAR_M = 400
+FAR_M = int(os.environ.get("FAR_M", 250))
 KX, KY = 75000.0, 111000.0  # metres per degree at this latitude (the validators use the same)
 
 
@@ -36,11 +36,16 @@ def main():
     max_far = 0
     if "--max-far" in sys.argv:
         max_far = int(sys.argv[sys.argv.index("--max-far") + 1])
-    net = json.load(open(os.path.join(DATA, "network.json")))
-    meta = json.load(open(os.path.join(DATA, "routes.json")))
+    def load(name):
+        with open(os.path.join(DATA, name)) as f:
+            return json.load(f)
+
+    net = load("network.json")
+    meta = load("routes.json")
     routes, region = meta["routes"], meta["meta"]["region"]
-    stops = {s["id"]: s for s in json.load(open(os.path.join(DATA, "stops.json")))["stops"]}
-    for st in json.load(open(os.path.join(DATA, "stops.json")))["stations"]:
+    stop_data = load("stops.json")
+    stops = {s["id"]: s for s in stop_data["stops"]}
+    for st in stop_data["stations"]:
         for sid in st["stops"]:
             stops.setdefault(sid, {"lon": st["lon"], "lat": st["lat"], "name": st["name"]})
     index = {line: i for i, line in enumerate(net["lines"])}

@@ -389,18 +389,181 @@ const KCTMGeom = (() => {
           const L = Math.hypot(dir[0], dir[1]) || 1;
           const u = [dir[0] / L, dir[1] / L];
           const dot = (Q[j][0] - a[0]) * u[0] + (Q[j][1] - a[1]) * u[1];
-          if (dot <= 0) piece.push([a[0] + u[0] * 0.05, a[1] + u[1] * 0.05]);
-          else piece.push(Q[j]);
+          if (dot > 0) piece.push(Q[j]);
+          else if (piece.length < 2) piece.push([a[0] + u[0] * 0.05, a[1] + u[1] * 0.05]);
         }
       }
       const isLoop = steps[s].E.a === steps[s].E.b;
       if (isLoop && piece.length >= 3) piece.push(piece[0]);
-      const clean = water || isLoop ? piece : clipSmallLoops(piece, Math.max(12, Math.min(160, 4 * seg[s].hw)));
+      let clean = water || isLoop ? piece : clipSmallLoops(piece, Math.max(12, Math.min(160, 4 * seg[s].hw)));
+      if (!water) {
+        if (!isLoop) clean = pruneBikeSpikes(clean, 140, Math.max(42, 4 * seg[s].hw));
+        else if (clean.length >= 5) {
+          clean = pruneBikeSpikes(clean, 140, Math.max(25, Math.min(40, 3 * seg[s].hw)));
+          if (clean.length >= 4) clean[clean.length - 1] = clean[0];
+        }
+      }
       // Offset easing adds many points along straight stretches. Retain subpixel accuracy
       // without sending every sample to the renderer and map's tile workers.
-      emit(s, simplify(clean, 0.1 * S));
+      let simped = simplify(clean, 0.1 * S);
+      if (!water && !isLoop) simped = pruneBikeSpikes(simped, 140, Math.max(30, 3 * seg[s].hw));
+      else if (!water && isLoop && simped.length >= 5) {
+        simped = pruneBikeSpikes(simped, 140, 25);
+        if (simped.length >= 4) simped[simped.length - 1] = simped[0];
+      }
+      emit(s, simped);
       start = end;
     });
+  }
+
+  function pruneBikeSpikes(pts, maxAngDeg = 135, maxArmM = 45) {
+    if (pts.length < 3) return pts;
+    const minCos = Math.cos((maxAngDeg * Math.PI) / 180);
+    let cur = pts.slice();
+    for (let pass = 0; pass < 4 && cur.length >= 3; pass++) {
+      let changed = false;
+      const kept = [cur[0]];
+      for (let i = 1; i < cur.length - 1; i++) {
+        const a = kept[kept.length - 1], p = cur[i], b = cur[i + 1];
+        const ax = p[0] - a[0], ay = p[1] - a[1], bx = b[0] - p[0], by = b[1] - p[1];
+        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la < 0.25 || lb < 0.25) { changed = true; continue; }
+        const cos = (ax * bx + ay * by) / (la * lb);
+        if (cos < minCos && Math.min(la, lb) < maxArmM) { changed = true; continue; }
+        kept.push(p);
+      }
+      kept.push(cur[cur.length - 1]);
+      cur = kept;
+      if (!changed) break;
+    }
+    return cur;
+  }
+
+  // Push bike vertices smoothly outside any parallel transit/rail corridor envelope in view space
+  // using a merged 1D corridor-envelope union so flush bikes stay flush while colliding lanes escape cleanly.
+  function clearParallelCorridors(rawCoords, bwHalfM, tGrid, tSegs, cell, S) {
+    let pts = pruneBikeSpikes(rawCoords, 135, 70);
+    if (!tSegs.length || pts.length < 2) return pts;
+    const dense = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > 20) {
+        const x0 = Math.floor((Math.min(a[0], b[0]) - 60) / cell), x1 = Math.floor((Math.max(a[0], b[0]) + 60) / cell);
+        const y0 = Math.floor((Math.min(a[1], b[1]) - 60) / cell), y1 = Math.floor((Math.max(a[1], b[1]) + 60) / cell);
+        let near = false;
+        for (let cx = x0; cx <= x1 && !near; cx++) for (let cy = y0; cy <= y1; cy++) if (tGrid.has(`${cx},${cy}`)) { near = true; break; }
+        if (near) {
+          const steps = Math.ceil(len / 14);
+          for (let k = 1; k < steps; k++) dense.push([a[0] + (b[0] - a[0]) * (k / steps), a[1] + (b[1] - a[1]) * (k / steps)]);
+        }
+      }
+      dense.push(b);
+    }
+    pts = dense;
+    const n = pts.length, cum = cumLen(pts);
+    const reqDx = new Float64Array(n), reqDy = new Float64Array(n), reqMag = new Float64Array(n);
+    const seen = new Int32Array(tSegs.length).fill(-1);
+    const mergeGap = 2 * bwHalfM + 0.5;
+    let stamp = 0;
+    const calcShift = (x, y, tx, ty, prevSide) => {
+      const mark = ++stamp;
+      const rnx = ty, rny = -tx;
+      const cx0 = Math.floor(x / cell), cy0 = Math.floor(y / cell);
+      const ivs = [];
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+        const bkt = tGrid.get(`${cx0 + ox},${cy0 + oy}`);
+        if (!bkt) continue;
+        for (const si of bkt) {
+          if (seen[si] === mark) continue;
+          seen[si] = mark;
+          const s = tSegs[si];
+          if (Math.abs(tx * s.ux + ty * s.uy) < 0.88) continue;
+          const uRaw = ((x - s.ax) * (s.bx - s.ax) + (y - s.ay) * (s.by - s.ay)) / (s.len * s.len);
+          const t = Math.max(0, Math.min(1, uRaw));
+          if (t !== uRaw && Math.abs((uRaw - t) * s.len) > Math.max(4, s.halfM * 0.85)) continue;
+          const qx = s.ax + t * (s.bx - s.ax), qy = s.ay + t * (s.by - s.ay);
+          const vx = qx - x, vy = qy - y;
+          if (vx * vx + vy * vy > 4225) continue;
+          const proj = vx * rnx + vy * rny;
+          ivs.push([proj - s.halfM, proj + s.halfM]);
+        }
+      }
+      if (!ivs.length) return 0;
+      ivs.sort((a, b) => a[0] - b[0]);
+      const merged = [ivs[0].slice()];
+      for (let k = 1; k < ivs.length; k++) {
+        const last = merged[merged.length - 1];
+        if (ivs[k][0] <= last[1] + mergeGap) last[1] = Math.max(last[1], ivs[k][1]);
+        else merged.push(ivs[k].slice());
+      }
+      let hit = null;
+      for (const iv of merged) {
+        if (iv[0] - bwHalfM + 0.35 < 0 && 0 < iv[1] + bwHalfM - 0.35) { hit = iv; break; }
+      }
+      if (!hit) return 0;
+      const optL = hit[0] - bwHalfM, optR = hit[1] + bwHalfM;
+      const scoreL = Math.abs(optL) - (prevSide < 0 ? 12 : 0);
+      const scoreR = Math.abs(optR) - (prevSide > 0 ? 12 : 0);
+      return scoreL <= scoreR ? optL : optR;
+    };
+    let prevSign = 0, anyPush = false;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(n - 1, i + 1)];
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dl = Math.hypot(dx, dy);
+      if (dl < 0.1) continue;
+      const tx = dx / dl, ty = dy / dl;
+      const shift = calcShift(pts[i][0], pts[i][1], tx, ty, prevSign);
+      if (!shift) { prevSign = 0; continue; }
+      prevSign = shift < 0 ? -1 : 1;
+      anyPush = true;
+      reqDx[i] = ty * shift;
+      reqDy[i] = -tx * shift;
+      reqMag[i] = Math.abs(shift);
+    }
+    // Check segment midpoints before tapering so short chords along curves/ramps push endpoints out cleanly.
+    let midSign = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], dl = Math.hypot(dx, dy);
+      if (dl < 3) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, tx = dx / dl, ty = dy / dl;
+      const sh = calcShift(mx, my, tx, ty, midSign);
+      if (!sh) { midSign = 0; continue; }
+      midSign = sh < 0 ? -1 : 1;
+      anyPush = true;
+      const sx = ty * sh, sy = -tx * sh, mag = Math.abs(sh);
+      for (const k of [i, i + 1]) {
+        if (mag > reqMag[k] && (reqMag[k] === 0 || reqDx[k] * sx + reqDy[k] * sy >= 0)) {
+          reqDx[k] = sx; reqDy[k] = sy; reqMag[k] = mag;
+        }
+      }
+    }
+    const smDx = new Float64Array(n), smDy = new Float64Array(n);
+    if (anyPush) {
+      const TAPER = 20;
+      for (let i = 0; i < n; i++) {
+        if (reqMag[i] <= 0) continue;
+        const ux = reqDx[i] / reqMag[i], uy = reqDy[i] / reqMag[i];
+        for (let j = i; j >= 0 && cum[i] - cum[j] <= TAPER; j--) {
+          const w = 0.5 * (1 + Math.cos((Math.PI * (cum[i] - cum[j])) / TAPER));
+          const tx = reqDx[i] * w, ty = reqDy[i] * w;
+          if (Math.hypot(tx, ty) > Math.hypot(smDx[j], smDy[j]) && (smDx[j] * ux + smDy[j] * uy >= 0 || (!smDx[j] && !smDy[j]))) {
+            smDx[j] = tx; smDy[j] = ty;
+          }
+        }
+        for (let j = i + 1; j < n && cum[j] - cum[i] <= TAPER; j++) {
+          const w = 0.5 * (1 + Math.cos((Math.PI * (cum[j] - cum[i])) / TAPER));
+          const tx = reqDx[i] * w, ty = reqDy[i] * w;
+          if (Math.hypot(tx, ty) > Math.hypot(smDx[j], smDy[j]) && (smDx[j] * ux + smDy[j] * uy >= 0 || (!smDx[j] && !smDy[j]))) {
+            smDx[j] = tx; smDy[j] = ty;
+          }
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (reqMag[i] > 0 && Math.hypot(smDx[i], smDy[i]) < reqMag[i]) { smDx[i] = reqDx[i]; smDy[i] = reqDy[i]; }
+      }
+    }
+    const shifted = pts.map((pt, i) => [pt[0] + smDx[i], pt[1] + smDy[i]]);
+    return clipSmallLoops(pruneBikeSpikes(shifted, 135, 70), 24);
   }
 
   // The network as street segments (meters). Each knows its routes, its service types ("keys")
@@ -943,7 +1106,7 @@ const KCTMGeom = (() => {
           list.forEach((i, j) => { sp.set(i, E.layer === "w" ? 0 : (x + (own === 1 ? w / 2 : (j + 0.5) * w / n)) * s); sw.set(i, (own === 1 ? w : w / n) * s); });
           x += w + GAP;
         }
-        const tol = 1.0 * mpp;
+        const tol = (zs <= 11.0 ? 2.4 : zs <= 11.5 ? 1.8 : 1.0) * mpp;
         const ck = `${zs}`;
         let simp = E.simp.get(ck);
         if (!simp) { simp = simplify(E.pts, tol); E.simp.set(ck, simp); }
@@ -964,7 +1127,8 @@ const KCTMGeom = (() => {
         const n = cons.push([i, e1, s1, e2, s2, w]) - 1;
         for (const e of [e1, e2]) { if (!byEdge.has(e)) byEdge.set(e, []); byEdge.get(e).push(n); }
       }
-      for (let it = 0; it < 30; it++) {
+      const iters = zs <= 11.0 ? 8 : zs <= 11.5 ? 12 : 30;
+      for (let it = 0; it < iters; it++) {
         for (const [e, list] of byEdge) {
           const Le = lay[e];
           let num = 0, den = 0.35 * Le.keys.length;
@@ -1009,6 +1173,24 @@ const KCTMGeom = (() => {
         arrowOwner.set(E.k, owner);
         return owner;
       };
+      // Spatial grid of active transit bands in metres so bike corridors clear nearby parallel bands.
+      const TCELL = 120, tSegs = [], tGrid = new Map();
+      const addTSeg = (coords, halfM) => {
+        for (let i = 0; i < coords.length - 1; i++) {
+          const ax = coords[i][0], ay = coords[i][1], bx = coords[i + 1][0], by = coords[i + 1][1];
+          const len = Math.hypot(bx - ax, by - ay);
+          if (len < 0.5) continue;
+          const idx = tSegs.push({ ax, ay, bx, by, len, ux: (bx - ax) / len, uy: (by - ay) / len, halfM }) - 1;
+          const x0 = Math.floor((Math.min(ax, bx) - halfM - 30) / TCELL), x1 = Math.floor((Math.max(ax, bx) + halfM + 30) / TCELL);
+          const y0 = Math.floor((Math.min(ay, by) - halfM - 30) / TCELL), y1 = Math.floor((Math.max(ay, by) + halfM + 30) / TCELL);
+          for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+            const key = `${cx},${cy}`;
+            let bkt = tGrid.get(key);
+            if (!bkt) tGrid.set(key, (bkt = []));
+            bkt.push(idx);
+          }
+        }
+      };
       for (const [v, chains] of KEY_CHAINS) {
         const c = CAT[v];
         if (!keyOn[v]) continue;
@@ -1018,8 +1200,10 @@ const KCTMGeom = (() => {
             drawPath(keyLane(v), run, lay, S, (k, coords) => {
               if (coords.length < 2) return;
               const st = run[k], Lo = lay[st.E.k], w = Lo.wk.get(v) * Lo.s;
+              const wm = w + 0.14 * Lo.s;
+              if (p.bikes && zs > 11.5 && !water) addTSeg(coords, (wm / 2) * S);
               feats.push({ type: "Feature", properties: { r: -1, cat: v, e: st.E.k, zu,
-                wm: w + 0.14 * Lo.s, cm: w + 0.55 * Lo.s,
+                wm, cm: w + 0.55 * Lo.s,
                 hm: water || c.inner === "glass" && Lo.rl.get(v).length > 1 ? 0 : w * hrOf(c),
                 sh: water ? 0 : w + 0.55 * Lo.s, ws: w * S, n: Lo.rl.get(v).length,
                 g: c.group, c: color(v), s: 20 - c.prio, d: c.dash ? 1 : 0, h: HMODE[c.inner] || 0,
@@ -1051,7 +1235,7 @@ const KCTMGeom = (() => {
       // bike routes: one line per piece, beside the bundle where it shares a transit street
       const bikes = [];
       if (p.bikes) {
-        const tol = 0.6 * mpp, ck = `${zs}`;
+        const tol = (zs <= 11.5 ? 1.2 : 0.6) * mpp, ck = `${zs}`;
         for (const B of BIKES) {
           if (B.bb[2] < V[0] || B.bb[0] > V[2] || B.bb[3] < V[1] || B.bb[1] > V[3]) continue;
           const bw = p.bikes[B.k] || 1.3, steps = [], blay = [];
@@ -1087,10 +1271,8 @@ const KCTMGeom = (() => {
               far: Lo && st.d ? Math.max(0, Math.abs(st.d) - 14 * mpp) : 0, free: !Lo, simp, keep: true });
             steps.push({ E: { k: blay.length - 1, a: `b${j}a`, b: `b${j}b` }, fwd: true });
           });
-          // Beside a bundle: flush against its outer edge (a band is drawn 0.07 of its scale wider
-          // than its lanes on each side). A path that really runs a little way off the street keeps
-          // that distance where the map is zoomed in far enough for it to show, and is flush where
-          // the bundle is wider than the gap: never on top of the bundle, never cut off from it.
+          // Beside a bundle: flush against its outer edge (0.07 * Lo.s beyond Lo.wo / 2), while
+          // clearParallelCorridors keeps colliding adjacent bands strictly outside combined envelopes.
           const lane = (Lo) => {
             if (!Lo.T && !Lo.far) return [0, bw / 2, 0];
             const edge = Lo.T > 0 ? Lo.wo / 2 + 0.07 * Lo.s + bw / 2 : 0, flush = Lo.T > 0 ? Lo.T / 2 + edge - Lo.wo / 2 : 0;
@@ -1098,31 +1280,44 @@ const KCTMGeom = (() => {
             // where the path keeps its own distance, a corner doesn't move it
             return far > flush ? [Lo.side * far, bw / 2, Lo.side * far + Lo.shift] : [Lo.side * flush, bw / 2, Lo.side * edge];
           };
-          // Where the bike line joins or leaves a street, its own path ends on the street's centre
-          // line (the line this view draws the street with), while its real course runs along the
-          // street's edge: a sideways hook. The line eases between its lane beside the bundle and its
-          // own path over the same length drawPath eases its offset, so that stretch of its own path
-          // is a straight glide from the joint (no hook, no slant along the bundle).
-          const ease = (Lo) => { const o = Math.abs(lane(Lo)[0] + Lo.shift) * S; return o < 0.5 ? 0 : Math.max(14, 3.4 * o, 6 * S); };
-          const glide = (pts, J, Lh, atEnd) => {
+          const ease = (Lo) => { const o = Math.abs(lane(Lo)[0] + Lo.shift) * S; return o < 0.5 ? 0 : Math.max(20, 3.4 * o, 6 * S); };
+          const glide = (pts, J, Lh, atEnd, capFrac = 0.85) => {
             const q = atEnd ? pts.slice().reverse() : pts;
-            let acc = 0, i = 1;
-            for (; i < q.length - 1; i++) { acc += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]); if (acc >= Lh) break; }
-            const out = [J, ...q.slice(i)];
+            const cum = cumLen(q), tot = cum[cum.length - 1];
+            if (tot < 2) return pts;
+            const sCut = Math.min(Lh, tot * capFrac);
+            const mid = pointAt(q, cum, sCut);
+            const tail = [];
+            for (let i = 1; i < q.length; i++) if (cum[i] > sCut + 0.5) tail.push(q[i]);
+            // Guard against a seam-reversal hook when J meets q obliquely at a junction.
+            const out = tail.length ? [J, mid, ...tail] : [J, q[q.length - 1]];
             return atEnd ? out.reverse() : out;
           };
-          for (let k = 0; k < blay.length; k++) {
-            if (!blay[k].free) continue;
-            const A = blay[k - 1], Bn = blay[k + 1];
-            if (A && !A.free) { const Lh = ease(A); if (Lh) blay[k].simp = glide(blay[k].simp, A.simp[A.simp.length - 1], Lh, false); }
-            if (Bn && !Bn.free) { const Lh = ease(Bn); if (Lh) blay[k].simp = glide(blay[k].simp, Bn.simp[0], Lh, true); }
-          }
           if (!steps.length) continue;
-          const coords = [];
-          drawPath(lane, steps, blay, S, (k, c) => {
-            for (let i = coords.length && c.length ? 1 : 0; i < c.length; i++) coords.push(c[i]);
-          }, false, false, null);
-          if (coords.length < 2) continue;
+          let coords;
+          if (zs <= 11.5) {
+            coords = [];
+            for (const b of blay) {
+              for (let i = coords.length && b.simp.length ? 1 : 0; i < b.simp.length; i++) coords.push(b.simp[i]);
+            }
+            if (coords.length < 2) continue;
+          } else {
+            for (let k = 0; k < blay.length; k++) {
+              if (!blay[k].free) continue;
+              const A = blay[k - 1], Bn = blay[k + 1];
+              const both = A && !A.free && Bn && !Bn.free;
+              const cap = both ? 0.45 : 0.85;
+              if (A && !A.free) { const Lh = ease(A); if (Lh) blay[k].simp = glide(blay[k].simp, A.simp[A.simp.length - 1], Lh, false, cap); }
+              if (Bn && !Bn.free) { const Lh = ease(Bn); if (Lh) blay[k].simp = glide(blay[k].simp, Bn.simp[0], Lh, true, cap); }
+            }
+            const rawCoords = [];
+            drawPath(lane, steps, blay, S, (k, c) => {
+              for (let i = rawCoords.length && c.length ? 1 : 0; i < c.length; i++) rawCoords.push(c[i]);
+            }, false, false, null);
+            if (rawCoords.length < 2) continue;
+            coords = clearParallelCorridors(rawCoords, (bw / 2) * S, tGrid, tSegs, TCELL, S);
+            if (coords.length < 2) continue;
+          }
           bikes.push({ type: "Feature", properties: { b: B.b, p: B.p, np: B.np, k: B.k, n: B.n, nl: B.nl, zu, wm: bw, cm: bw + 0.55 },
             geometry: { type: "LineString", coordinates: coords.map(toLL) } });
         }
@@ -1252,7 +1447,7 @@ const KCTMGeom = (() => {
 
 // In a worker: answer the page's messages ("init" once, then "build" per view).
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
-  let engine = null, buildId = 0;
+  let engine = null, buildId = 0, lastZoom = null;
   self.onmessage = (e) => {
     const m = e.data;
     if (m.type === "init") {
@@ -1261,14 +1456,15 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
       self.postMessage({ type: "ready" });
     } else if (m.type === "route" && engine) {
       const feats = engine.routePaths(m.idxs);
-      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(feats, { hover: true, widthScale: 1.65 }) : null;
+      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(feats, { hover: true, widthScale: 1.65, zoom: lastZoom }) : null;
       self.postMessage({ type: "route", id: m.id, buildId, feats, mesh }, mesh ? mesh.map((b) => b.data.buffer) : []);
     } else if (m.type === "build" && engine) {
       const t = Date.now();
+      lastZoom = m.p.zNow;
       const out = engine.build(m.p);
       buildId = m.id;
-      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.feats) : null;
-      const selMesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.selFeats, { selected: true }) : null;
+      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.feats, { zoom: m.p.zNow }) : null;
+      const selMesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.selFeats, { selected: true, zoom: m.p.zNow }) : null;
       const transfer = [...(mesh || []), ...(selMesh || [])].map((b) => b.data.buffer);
       self.postMessage({ type: "built", id: m.id, ms: Date.now() - t, ...out, mesh, selMesh }, transfer);
     }

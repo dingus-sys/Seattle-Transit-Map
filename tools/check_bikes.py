@@ -22,6 +22,7 @@ it to the transit network (site/data/bikes.json). Checked here:
     of SDOT's own street lines (the Green Lake loop was cut wherever the protected lanes on the
     lake's streets came within 30 m of it).
 """
+import pathlib
 import gzip
 import hashlib
 import json
@@ -41,12 +42,13 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 fwd = Transformer.from_crs(4326, 32610, always_xy=True)
 NODE_M = 7.5        # (pipeline/clean_bikes.py joins ends within 8 m)
 DOUBLE_M = 6.0        # two bike lines closer than this, the same way, are one line drawn twice
-DOUBLE_LIMIT = 1500.0  # metres of doubled line allowed in all (short shared bits at junctions)
-ON_OSM = 0.92          # share of the network that must lie on OpenStreetMap's ways (the saved survey: 83%)
-ANGLE_LIMIT = 25       # corners between two long stretches allowed in all
-SDOT_SHARE = 0.97      # share of each kind of SDOT's network drawn as that kind, within SDOT_M
+DOUBLE_LIMIT = 300.0   # metres of doubled line allowed in all (short shared bits at junctions)
+ON_OSM = 0.94          # share of the network that must lie on OpenStreetMap's ways (the saved survey: 83%)
+ANGLE_LIMIT = 8        # corners between two long stretches allowed in all
+SDOT_SHARE = 0.98      # share of each kind of SDOT's network drawn as that kind, within SDOT_M
 SDOT_M = 15.0          # (its lines run down the street's middle; the map's follow OpenStreetMap's)
 NETWORK = {"pbl", "offst", "buffered", "lane", "climb", "greenway", "sharrow", "unknown"}
+HOOK_DEG = 135       # the sharpest turn back allowed where two steps of a piece meet
 CORNER_SHARE = 0.96    # share of SDOT's corners where the map's lines meet too (within CORNER_M)
 CORNER_M = 1.0
 TRAIL_SHARE = 0.92     # share of each county trail through Seattle drawn, as that trail or beside SDOT's line
@@ -80,15 +82,50 @@ def main():
         if not ok:
             fails.append(name)
 
-    bikes = json.load(open(os.path.join(ROOT, "site", "data", "bikes.json")))
-    net_raw = open(os.path.join(ROOT, "site", "data", "network.json"), "rb").read()
+    bikes = json.loads(pathlib.Path(os.path.join(ROOT, "site", "data", "bikes.json")).read_text())
+    net_raw = pathlib.Path(os.path.join(ROOT, "site", "data", "network.json")).read_bytes()
     net = json.loads(net_raw)
     nE = len(net["edges"])
     bad = [st for pc in bikes["pieces"] for st in pc["s"] if st[0] >= 0 and (st[0] >= nE or not (0 <= st[1] <= 1 and 0 <= st[2] <= 1))]
     check("bikes.json was built from this network.json", bikes.get("net") == hashlib.sha1(net_raw).hexdigest()[:16] and not bad,
           f"{len(bad)} bad segment steps; rerun pipeline/build_bikes.py" if bad or bikes.get("net") != hashlib.sha1(net_raw).hexdigest()[:16] else "")
 
-    feats = json.load(open(os.path.join(ROOT, "pipeline", "bikes_clean.json")))["features"]
+    # 1b. each piece as the page draws it (app.js sliceEdgeByArc: fractions of a segment's Web
+    # Mercator length): no step ends where the next one doesn't start, no hook back at a join
+    def merc_xy(c):
+        c = np.asarray(c, float)
+        return np.column_stack([c[:, 0], np.degrees(np.log(np.tan(np.pi / 4 + np.radians(c[:, 1]) / 2)))])
+
+    def step_pts(st):
+        if st[0] < 0:
+            return np.asarray(st[1:], float)
+        c = np.asarray(net["edges"][st[0]]["c"], float)
+        m = merc_xy(c)
+        cum = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(m, axis=0).T))])
+        a, z = sorted((st[1] * cum[-1], st[2] * cum[-1]))
+        at = np.concatenate([[a], cum[(cum > a) & (cum < z)], [z]])
+        out = np.column_stack([np.interp(at, cum, c[:, 0]), np.interp(at, cum, c[:, 1])])
+        return out[::-1] if st[2] < st[1] else out
+
+    hooks, seams = [], []
+    for pc in bikes["pieces"]:
+        name = bikes["routes"][pc["b"]]["n"]
+        parts = [to_m(step_pts(st)) for st in pc["s"]]
+        for a, z in zip(parts, parts[1:]):
+            if float(np.hypot(*(z[0] - a[-1]))) > 25.0:
+                seams.append(name)
+        line = np.vstack(parts)
+        seg = np.diff(line, axis=0)
+        ln = np.hypot(seg[:, 0], seg[:, 1])
+        seg, ln = seg[ln > 0.01], ln[ln > 0.01]
+        u, w, lu, lw = seg[:-1], seg[1:], ln[:-1], ln[1:]
+        cos = (u * w).sum(axis=1) / np.maximum(lu * lw, 1e-9)
+        for k in np.nonzero((lu > 4) & (lw > 4) & (cos < math.cos(math.radians(HOOK_DEG))))[0]:
+            hooks.append(f"{name} {math.degrees(math.acos(max(-1.0, cos[k]))):.0f} deg")
+    check("pieces join up as drawn: no turn back sharper than %d deg and no step starting %d m from the last" % (HOOK_DEG, 25),
+          not hooks and not seams, f"{len(hooks)} hooks, {len(seams)} seams" + (": " + "; ".join((hooks + seams)[:5]) if hooks or seams else ""))
+
+    feats = json.loads(pathlib.Path(os.path.join(ROOT, "pipeline", "bikes_clean.json")).read_text())["features"]
     P = [to_m(f["geometry"]["coordinates"]) for f in feats]
     B = [f["properties"]["b"] for f in feats]
     K = [f["properties"]["bn"] for f in feats]
@@ -253,7 +290,7 @@ def main():
           + "; ".join(f"{a} / {b} {d:.0f} m" for d, a, b in apart[:3]))
 
     # 9. the county trails through Seattle (the Green Lake loop is not in SDOT's trail layer)
-    ct = json.load(open(os.path.join(ROOT, "pipeline", "trails_saved.json")))["features"]
+    ct = json.loads(pathlib.Path(os.path.join(ROOT, "pipeline", "trails_saved.json")).read_text())["features"]
     sdot_t = STRtree([l for _, l in src])
     name_t = defaultdict(list)
     for f, l in zip(feats, lines):
@@ -285,7 +322,7 @@ def main():
     check("every county trail through Seattle is drawn its whole length (no gaps)", not short,
           "; ".join(f"{n} {s:.0%} of {L / 1000:.1f} km" for s, n, L in short[:5]))
 
-    print(f"{len(fails)} of 10 checks failed" if fails else "all 10 bike checks passed")
+    print(f"{len(fails)} of 11 checks failed" if fails else "all 11 bike checks passed")
     sys.exit(1 if fails else 0)
 
 

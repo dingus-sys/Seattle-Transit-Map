@@ -6,9 +6,9 @@ const appJs = fs.readFileSync('web/app.js', 'utf8');
 
 console.log('=== TEST SUITE: Corridor Tag Overflow (+N) & Route Highlighting ===');
 
-// 1. Verify drawBadge populates all routes in `more` and tracks `overflow` and `extra`
-assert(appJs.includes('const groups = [], all = [...new Set(list.split(".").map(Number))];'),
-  'drawBadge must construct deduplicated all route indices');
+// 1. Verify drawBadge populates all routes sorted by priority/route order in `more` and tracks `overflow` and `extra`
+assert(appJs.includes('const seenIdx = new Set(), sorted = [];') && appJs.includes('const all = sorted.map((r) => LINEIDX[r.id]);'),
+  'drawBadge must construct deduplicated sorted route indices');
 assert(appJs.includes('groups[groups.length - 1].refs.push({ more: all, overflow: all.slice(MAX - 1), extra });'),
   'drawBadge must store all routes in `more` and overflow in `overflow` with extra count');
 console.log('PASS 1: drawBadge stores all corridor routes in ref.more and tracks overflow + extra');

@@ -42,12 +42,24 @@ jobs:
           node tools/stress_test_routing.js
           node tools/test_click_hovered_route.js
           node tools/test_overflow_tag_corridor.js
+          node tools/test_audit_planner.js   # planner rules on small exact timetables
+          node tools/test_live_proxy.mjs     # the key proxy swaps in keys and refuses other sites
+          node tools/test_dashed_routes.js
+          node tools/test_ferry_labels.js
+          node tools/test_poi_interaction.js
+          node tools/test_route_departures_eta.js
+          node tools/test_selected_route_hover_lock.js
+          node tools/test_train_bearing_alignment.js
+          node tools/test_transit_hub_icons.js
+          node tools/test_through_routes_hover.js
+          node tools/test_dark_mode_toggle.js
           python3 tools/validate_data.py
           python3 tools/check_schedule_release.py
           python3 tools/check_stop_coverage.py --max-far 3   # stops on a route's own patterns sit on its drawn line
           python3 tools/check_repair.py
           python3 tools/check_parallel_copies.py
-          python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks or angles
+          python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks, angles or hooks
+          python3 tools/jogscan.py       # junction jogs and route stubs stay under their limits
       - name: Build the keyless website
         run: python3 pipeline/build_site.py
       - name: Run Playwright browser test sweep
@@ -64,3 +76,17 @@ jobs:
           node tools/test_hover_reach.js   # a hover card waits for the pointer and opens its page when clicked
           node tools/test_bikes.js   # bike lines flush beside the bands; hover and tap light the whole route
           node tools/test_live_tracking.js
+          node tools/test_hover_dim.js
+          node tools/test_hover_bold_no_dim.js
+          node tools/test_legend_icon.js
+          node tools/test_ferry_routing.js
+          node tools/test_small_agency_live.js   # Island, WTA and Skagit vehicles land on their routes
+          node tools/test_audit_browser.js
+          node tools/test_planner_edges.js
+          node tools/test_offline_sw.js          # a reload with no network still draws the map
+          node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
+          node tools/run_browser_check.js tools/zoom_check.js
+          node tools/run_browser_check.js tools/corridor_check.js
+          node tools/run_browser_check.js tools/mobile_check.js
+          node tools/run_browser_check.js tools/browser_check.js
+          node tools/run_browser_check.js tools/route_check.js
