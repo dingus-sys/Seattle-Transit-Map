@@ -96,12 +96,14 @@ async function firstVisit(browser, mode, check) {
   const done = await page.evaluate(() => window.warmOfflineCache && window.warmOfflineCache()).catch((e) => ({ error: e.message }));
   // a close look downtown: its street detail is kept too (after a few seconds there)
   await page.evaluate((c) => window.__map.jumpTo({ center: c, zoom: 14.2 }), DOWNTOWN);
-  await page.waitForFunction(async (b) => {
+  // Playwright's waitForFunction takes a promise as a truthy answer and returns at once, so an
+  // async check never waited (Dec 12: the check read the cache before the page's 4 s timer had
+  // saved anything, and passed or failed by luck); poll here instead, up to two minutes
+  const held = (b) => page.evaluate(async (b) => {
     for (const r of await (await caches.open('seattle-transit-tiles-v1')).keys()) if (r.url.includes('/tiles/' + b + '.txt')) return true;
     return false;
-  }, DOWNTOWN_BLOCK, { timeout: 120000, polling: 500 }).catch(() => {});
-  // (Dec 12: in live mode the block landed after the old 45 s wait, and the offline checks below
-  // drew it; a slow shared runner gets two minutes, and a failure lists what the cache holds)
+  }, b);
+  for (const t0 = Date.now(); Date.now() - t0 < 120000 && !(await held(DOWNTOWN_BLOCK));) await page.waitForTimeout(500);
   const st = await cacheState(page);
   check(`${mode}: the data is saved as one complete set for this release`, Boolean(done && done.data) && st.dataComplete && st.dataComplete.ver === st.expect && st.dataSets.length === 1,
     JSON.stringify({ done, complete: st.dataComplete, expect: st.expect, sets: st.dataSets }));

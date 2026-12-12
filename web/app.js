@@ -12308,12 +12308,8 @@
         // the page keeps it itself otherwise
         const r = await fetch(u);
         if (!r.ok) continue;
-        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) { await tc.put(u, r); continue; }
-        // the worker keeps it as it passes; if it hasn't (Dec 12: in live mode the detail blocks
-        // of the place looked at never reached the cache), the page keeps its own copy
-        const keep = r.clone();
-        await r.arrayBuffer();
-        if (!(await tc.match(u))) await tc.put(u, keep);
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) await tc.put(u, r);
+        else await r.arrayBuffer();
       }
       // drop archives of another tile build, and detail blocks no longer remembered
       const keepDetail = new Set(detailList().map(archiveURL));
