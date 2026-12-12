@@ -29,6 +29,10 @@ def make(paths):
     return g
 
 
+def g_node(g, p):
+    return next(n for n, q in g.pos.items() if tuple(q) == tuple(p))
+
+
 def carrying(g, slug):
     return [e for e in g.edges.values() if slug in e["lines"]]
 
@@ -134,6 +138,34 @@ class MergeParallelCopies(unittest.TestCase):
         g = make([([(0, 0), (2000, 0)], {"a": 0}), ([(0, 0), (100, 30), (2000, 30), (2100, 200)], {"b": 0})])
         merge_parallel_copies(g, mask=fwy)
         self.assertEqual(len(g.edges), 2)
+
+    def test_copy_of_a_two_edge_path_is_folded(self):
+        # Bellingham Station: WTA 15 and 331 ran on their own edge 20 m beside the 3 and 10,
+        # whose path passes a junction A that the copy misses by a few meters
+        # (the network's own coordinates there, in meters)
+        A, B, C = (0, 0), (45.2, 6.8), (30.5, -62.6)
+        copy = [B, (28.0, -0.1), (-3.2, -31.9), C]
+        g = make([([A, B], {"3": 1, "10": 1}), ([A, (8.5, -11.7), C], {"3": 2, "10": 2}),
+                  (copy, {"15": 1}), ([(-200, 0), A], {"3": 1}), ([C, (30, -260)], {"10": 1})])
+        merge_parallel_copies(g)
+        self.assertFalse([e for e in g.edges.values() if e["lines"] == {"15"}])
+        ab = next(e for e in g.edges.values() if {e["a"], e["b"]} == {g_node(g, A), g_node(g, B)})
+        ac = next(e for e in g.edges.values() if {e["a"], e["b"]} == {g_node(g, A), g_node(g, C)})
+        self.assertIn("15", ab["lines"])
+        self.assertIn("15", ac["lines"])
+        # the copy ran B -> C, so along A -> B it runs backwards and along A -> C forwards
+        self.assertEqual(ab["dirs"]["15"], 2 if tuple(g.pos[ab["a"]]) == A else 1)
+        self.assertEqual(ac["dirs"]["15"], 1 if tuple(g.pos[ac["a"]]) == A else 2)
+        check_ends(self, g)
+
+    def test_corner_cut_and_block_around_stay(self):
+        # a route turning a corner on its own diagonal, 30 m back from the junction, and a
+        # one-way street a block over, are not copies of the corner path
+        A, B, C = (0, 0), (-60, 0), (0, -60)
+        g = make([([B, A], {"1": 1}), ([A, C], {"1": 1}), ([B, (-30, -30), C], {"2": 1}),
+                  ([(-260, 0), B], {"1": 1, "2": 1}), ([C, (0, -260)], {"1": 1, "2": 1})])
+        merge_parallel_copies(g)
+        self.assertEqual(len([e for e in g.edges.values() if e["lines"] == {"2"}]), 1)
 
     def test_idempotent(self):
         loop = [(0, 0), (200, 0), (200, -80), (0, -80), (0, 0)]

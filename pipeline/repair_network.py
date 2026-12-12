@@ -439,6 +439,42 @@ def _clean_poly_pts(pts, max_ang=135.0, max_arm=45.0):
     return pts
 
 
+def prune_route_stubs(g, stops_by_slug, max_len=80.0, stop_m=25.0):
+    """tidy_junctions' route-stub rule, again after the repairs: a route on a short edge whose
+    far end leads nowhere for it, while the route goes on in two directions at the near end,
+    is a stub left by restoring a span (4th Ave S at S Jackson St: the 5, 24, 28, 33 and 545
+    ran 67 m up 2nd Ave Extension S and stopped). A stub that reaches one of the route's own
+    stops stays. Returns the number of (edge, route) stubs removed."""
+    removed = 0
+    for _ in range(5):
+        changed = False
+        for k in sorted(g.edges):
+            e = g.edges.get(k)
+            if e is None:
+                continue
+            line = LineString(e["c"])
+            if line.length > max_len:
+                continue
+            for slug in sorted(e["lines"]):
+                deg = [sum(1 for j in g.adj[n] if slug in g.edges[j]["lines"]) for n in (e["a"], e["b"])]
+                if min(deg) != 1 or max(deg) < 3:
+                    continue
+                far = Point(e["c"][0] if deg[0] == 1 else e["c"][-1])
+                if any(far.distance(pt) <= stop_m for pt, _ in stops_by_slug.get(slug, ())):
+                    continue
+                e["lines"] = frozenset(e["lines"] - {slug})
+                if "order" in e:
+                    e["order"] = [x for x in e["order"] if x != slug]
+                e.get("dirs", {}).pop(slug, None)
+                removed += 1
+                changed = True
+            if not e["lines"]:
+                g.remove(k)
+        if not changed:
+            break
+    return removed
+
+
 def prune_spikes(g, max_ang=135.0, max_arm=45.0):
     """Remove sharp intra-edge reversals (>135 deg with short arm <45 m) and redundant vertices."""
     pruned = 0
@@ -570,7 +606,9 @@ def main():
     if comp_bridged2:
         stretches2, duplicates2, welded2 = merge_parallel_copies(g, mask=mask)
         stretches, duplicates, welded = stretches + stretches2, duplicates + duplicates2, welded + welded2
+    stubs = prune_route_stubs(g, stops_by_slug)
     pruned_pts = prune_spikes(g)
+    print(f"route stubs left by the repairs: {stubs} removed", flush=True)
     print(f"shared streets: {stretches} stretches and {duplicates} duplicate edges merged onto one "
           f"bundle, {welded} pieces welded; {opened + ml_open} more dead ends, {spikes + ml_drop} more spikes removed, "
           f"{comp_bridged2} post-merge gaps bridged, {pruned_pts} reversal/redundant vertices pruned", flush=True)

@@ -6,11 +6,15 @@
 Two surface edges that carry different routes and lie on top of each other (one runs within
 10 m of the other for most of its length) are drawn as two bundles that overlap and cross
 (Totem Lake Transit Center before pipeline/merge_parallel.py). Rail and boats are separate
-layers and are not checked. Exits non-zero when the overlapping length is over the limit.
+layers and are not checked. Exits non-zero when the overlapping length is over the limit, when
+a pair isn't one of the known ones in tools/parallel_known.json (keyed by the routes on each
+edge and the place), when a known one has grown, or when there are more real copies than
+that file allows.
 """
 import pathlib
 import argparse
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -23,7 +27,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SURFACE = {"local", "peak", "frequent", "dart", "rapidride", "swift", "shuttle", "streetcar"}
 TOL = 10.0          # meters: two edges this close run along the same street
 MIN_OVERLAP = 40.0  # meters of overlap before a pair counts
-LIMIT_M = 500.0     # the gate: total overlapping length allowed (was 309 km before the merge; 0.28 km after Batch 2)
+LIMIT_M = 400.0     # the gate: total overlapping length allowed (was 309 km before the merge; 0.28 km after Batch 2)
+KNOWN = os.path.join(ROOT, "tools", "parallel_known.json")
 
 
 def find_copies(net, routes, tol=TOL):
@@ -81,10 +86,49 @@ def places(net, routes, pairs):
     return sorted(out, key=lambda p: -p[0])
 
 
+def against_known(net, pairs, known):
+    """Each pair must be a listed one (same routes on each edge, near the listed place) no
+    longer than listed; listed copies count against max_copies."""
+    L, E = net["lines"], net["edges"]
+    fwd = Transformer.from_crs(4326, 32610, always_xy=True)
+    bad, copies, seen = [], 0, set()
+    for m, a, b in sorted(pairs, reverse=True):
+        ra, rb = sorted(L[i] for i in E[a]["l"]), sorted(L[i] for i in E[b]["l"])
+        c = E[a]["c"][len(E[a]["c"]) // 2]
+        x, y = fwd.transform(*c)
+        hit = None
+        for n, k in enumerate(known["pairs"]):
+            if {tuple(sorted(k["a"])), tuple(sorted(k["b"]))} != {tuple(ra), tuple(rb)}:
+                continue
+            kx, ky = fwd.transform(*k["near"])
+            if math.hypot(x - kx, y - ky) <= known["near_m"]:
+                hit = (n, k)
+                break
+        where = f"{c[0]:.5f},{c[1]:.5f}"
+        if hit is None:
+            bad.append(f"new overlap {m:.0f} m at {where}: {' '.join(ra)} / {' '.join(rb)}")
+            continue
+        n, k = hit
+        seen.add(n)
+        if m > k["m"] + known["grow_m"]:
+            bad.append(f"overlap at {where} grew from {k['m']:.0f} m to {m:.0f} m: {' '.join(ra)} / {' '.join(rb)}")
+        if k["kind"] == "copy":
+            copies += 1
+            print(f"  still a copy (gone after the next data build): {where} {' '.join(ra)} / {' '.join(rb)}")
+    if copies > known["max_copies"]:
+        bad.append(f"{copies} real copies, more than {known['max_copies']}")
+    gone = [k for n, k in enumerate(known["pairs"]) if n not in seen]
+    if gone:
+        print(f"  {len(gone)} listed overlaps no longer found (fixed): "
+              + "; ".join(f"{'/'.join(k['a'])} vs {'/'.join(k['b'])}" for k in gone))
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", type=int, default=12)
     ap.add_argument("--limit", type=float, default=LIMIT_M)
+    ap.add_argument("--known", default=KNOWN)
     ap.add_argument("--network", default=os.path.join(ROOT, "site", "data", "network.json"))
     args = ap.parse_args()
     net = json.loads(pathlib.Path(args.network).read_text())
@@ -97,8 +141,13 @@ def main():
           f"{total / 1000:.2f} km overlapping (limit {args.limit / 1000:.2f} km)")
     for m, c, labels in found[:args.list]:
         print(f"  {m:7.0f} m  {c[0]:.5f},{c[1]:.5f}  {' '.join(labels)[:100]}")
+    bad = []
     if total > args.limit:
-        print("FAIL: routes on the same street are drawn as separate copies; see pipeline/merge_parallel.py")
+        bad.append("routes on the same street are drawn as separate copies; see pipeline/merge_parallel.py")
+    bad += against_known(net, pairs, json.loads(pathlib.Path(args.known).read_text()))
+    for b in bad:
+        print("FAIL:", b)
+    if bad:
         sys.exit(1)
 
 

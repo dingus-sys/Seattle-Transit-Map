@@ -235,6 +235,36 @@ def main():
             if e is not None and nkey(e, 0) == nkey(e, 1) and length(e["p"]) < 150:
                 edges[j] = None
 
+    # 1b. rail lines that cross at a shallow angle, traced as one short shared link (the Link
+    # tunnel and the BNSF tunnel at King Street: the 1 and 2 Lines ran in one band with the N
+    # Line and Amtrak for 57 m). Real shared track is arrived on or left along one edge by the
+    # lines that share it; here the lines come in on different edges at both ends.
+    rail_x = 0
+    at = index()
+    for k, e in enumerate(edges):
+        if e is None or e["lay"] != "r" or length(e["p"]) > JOG_MAX:
+            continue
+        na, nb = nkey(e, 0), nkey(e, 1)
+        if na == nb:
+            continue
+        ins = {r: {j for j, _ in at[na] if j != k and edges[j] is not None and r in edges[j]["l"]} for r in e["l"]}
+        outs = {r: {j for j, _ in at[nb] if j != k and edges[j] is not None and r in edges[j]["l"]} for r in e["l"]}
+        if any(len(ins[r]) != 1 or len(outs[r]) != 1 for r in e["l"]):
+            continue  # a line ends here, or branches: not a plain crossing
+        groups = {}
+        for r in e["l"]:
+            groups.setdefault((next(iter(ins[r])), next(iter(outs[r]))), []).append(r)
+        if len(groups) < 2 or len({a for a, _ in groups}) < len(groups) or len({b for _, b in groups}) < len(groups):
+            continue  # one group of lines sharing the track, or groups that share an edge in or out
+        M = point_at(e["p"], length(e["p"]) / 2)
+        edges[k] = None
+        for node in (na, nb):
+            for j, end in at[node]:
+                if edges[j] is not None:
+                    move_end(j, end, M)
+        at = index()
+        rail_x += 1
+
     # 3. knotted interchanges
     knots, centers = 0, set()
     at = index()
@@ -456,11 +486,11 @@ def main():
     net["edges"] = out
     with open(path, "w") as fp:
         json.dump(net, fp, separators=(",", ":"))
-    print(f"tidy junctions: {triangles} small triangles made one junction")
+    print(f"tidy junctions: {triangles} small triangles made one junction, {rail_x} shallow rail crossings drawn as one point")
     print(f"tidy junctions: {folded} split crossings folded, {knots} knotted interchanges made one junction "
           f"({merged} side-by-side links merged), {bent} corridors straightened through a junction, "
           f"{removed} route stubs removed, {len(out)} edges")
-    return folded + knots + triangles + merged + bent + removed
+    return folded + rail_x + knots + triangles + merged + bent + removed
 
 
 if __name__ == "__main__":
