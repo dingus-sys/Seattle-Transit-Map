@@ -15,7 +15,8 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
   const results = [];
   const check = (name, ok, info = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${info ? ' (' + info + ')' : ''}`); };
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    // no service worker: a request it makes for the page (the address lookup) never reaches page.route
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' });
     const layers = ['link', 'rail', 'streetcar', 'monorail', 'rapid', 'frequent', 'local', 'peak', 'water', 'dart', 'flex', 'stops', 'trails'];
     await ctx.addInitScript((layers) => { try { if (!sessionStorage.getItem('ra')) { localStorage.clear(); localStorage.setItem('kctm:layers2', JSON.stringify(layers)); sessionStorage.setItem('ra', '1'); } } catch (e) {} }, layers);
     const page = await ctx.newPage();
@@ -39,7 +40,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     check('"545": no address lookup for a route number', geocodes.length === 0, geocodes.join(' '));
     geocodes = [];
     await input.fill('545 Pine');
-    await page.waitForTimeout(900);
+    await page.waitForRequest(/photon\.komoot\.io/, { timeout: 5000 }).catch(() => {});
     check('"545 Pine": an address with a number is still looked up', geocodes.length > 0);
     await input.fill('');
     await page.keyboard.press('Escape');

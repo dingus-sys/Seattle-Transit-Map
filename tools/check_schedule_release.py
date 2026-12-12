@@ -222,10 +222,16 @@ def compare_calendar(sch, routes, key, prefix):
     bridge = os.path.join(FEEDS, f"{key}.zip.bridge")
     on_pre = feed_calendar(bridge, mapped)[0] if os.path.exists(bridge) else None
     trips_for = lambda y: on_pre(y) if (on_pre and y < first) else on(y)  # noqa: E731
-    start = min(ymd_date(v) for v in sch["dates"].values())
+    # the dates the build searched for special dates (90 from its own today: the planner's window);
+    # a date past it is the next build's to mark
+    if sch.get("horizon"):
+        start, ndays = ymd_date(sch["horizon"][0]), int(sch["horizon"][1])
+    else:  # a file from before the horizon was recorded
+        start = ymd_date(min(sch.get("special") or sch["dates"].values()))
+        ndays = 90
     unmarked, short = [], []
     sample = {k: trips_for(v) for k, v in sch["dates"].items()}
-    for i in range(120):
+    for i in range(ndays):
         d = start + dt.timedelta(days=i)
         y = d.strftime("%Y%m%d")
         feed = trips_for(y)
@@ -236,7 +242,7 @@ def compare_calendar(sch, routes, key, prefix):
         have = agency_counts(sch, routes, y).get(prefix.rstrip("-"), 0)
         if have < 0.9 * len(feed):
             short.append((y, have, len(feed)))
-    notes.append(f"{key} calendar: 120 dates read ({'with' if on_pre else 'no'} outgoing feed before {first})")
+    notes.append(f"{key} calendar: {ndays} dates read from {start:%Y%m%d} ({'with' if on_pre else 'no'} outgoing feed before {first})")
     check(not unmarked, f"{key}: dates whose trips differ from their sample day but aren't special dates: {unmarked[:8]}")
     check(not short, f"{key}: dates with fewer trips in the file than in the feed (date, file, feed): {short[:8]}")
 

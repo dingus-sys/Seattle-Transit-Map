@@ -1199,6 +1199,8 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     through = stay_aboard_links(trip_meta, coord)
     xfer = transfer_rules(transfers, gtfs_to_slug, slug_index)
     out = {"dates": DAYS, "patterns": pat_out, "days": days, "special": special, "variants": variants}
+    if horizon:  # the dates the special-date search covered (the gate in check_schedule_release reads it)
+        out["horizon"] = [horizon[0][0], len(horizon)]
     if through:
         out["through"] = through
     if xfer:

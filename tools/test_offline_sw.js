@@ -111,7 +111,12 @@ async function firstVisit(browser, mode, check) {
   check(`${mode}: the whole base map is saved for this tile build`, baseLen === MANIFEST.archives.base.bytes, `${baseLen} of ${MANIFEST.archives.base.bytes} bytes`);
   check(`${mode}: the label glyphs are saved`, (st.tiles['fonts/glyphs.json'] || 0) > 1000);
   const blk = st.tiles['tiles/' + DOWNTOWN_BLOCK + '.txt' + v];
-  check(`${mode}: the street detail of the place looked at is saved`, blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes, `${blk} bytes`);
+  // what the page decided about this place, for a failure to say why
+  const why = blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes ? '' : ' ' + JSON.stringify(await page.evaluate(() => ({
+    remembered: localStorage.getItem('offlineDetail'), zoom: window.__map.getZoom(), onLine: navigator.onLine,
+    bounds: window.__map.getBounds().toArray(),
+  })));
+  check(`${mode}: the street detail of the place looked at is saved`, blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes, `${blk} bytes${why}`);
   const others = Object.keys(st.tiles).filter((k) => /^tiles\/d-/.test(k) && !k.startsWith('tiles/' + DOWNTOWN_BLOCK));
   check(`${mode}: no detail beyond the places looked at`, others.length <= 6, others.join(', '));
   check(`${mode}: no page errors on the first visit`, errors.length === 0, errors.slice(0, 3).join(' | '));
@@ -194,14 +199,18 @@ async function offlineVisit(ctx, label, check, { expectBase = true, url = '/', r
     // 3: take the saved base map away: the same view must now lack water and roads
     await live.setOffline(false);
     live.__offline = false;
+    // From a page of the site that doesn't run the map (the app would save the base map again as
+    // it starts), and with the browser's own HTTP cache emptied too, which an offline fetch can
+    // still answer from: only then is the saved archive really gone.
     const p = await live.newPage();
-    await p.goto(SITE + '/', { waitUntil: 'domcontentloaded' });
+    await p.goto(SITE + '/manifest.json', { waitUntil: 'domcontentloaded' });
     await p.evaluate(async () => {
       const c = await caches.open('seattle-transit-tiles-v1');
       for (const r of await c.keys()) if (/\/tiles\/(base|d-)/.test(r.url)) await c.delete(r);
       localStorage.removeItem('offlineDetail');
-      window.warmOfflineCache = async () => ({}); // nothing may save it again before going offline
     });
+    const cdp = await live.newCDPSession(p);
+    await cdp.send('Network.clearBrowserCache');
     await p.close();
     await offlineVisit(live, 'offline with the base map removed', check, { expectBase: false });
     await live.close();

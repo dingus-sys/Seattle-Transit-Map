@@ -1,32 +1,32 @@
 {
- "about": "Hard limits for the hosted CI runner (max, and min for yes/no checks) and device targets (target, shown, not gated). null: measured and reported, no limit yet. See tools/perf_budget.js.",
+ "about": "Hard limits on the hosted CI runner (GitHub ubuntu-latest, SwiftShader WebGL, no GPU): sizes and counts about 10-20% over the Dec 12, 2026 measurement (run 48926862374), times about 1.8x over it, since a shared runner's timing varies by a third between runs; yes/no checks exact. A phone or laptop is several times faster than this runner, so these catch regressions, not slowness a rider would feel. Raise a limit only with the reason in the commit. PERF_BUDGET_SCALE multiplies every limit (for a slower machine). See tools/perf_budget.js and tools/perf_eval.js.",
  "limits": {
   "load.cold_ready_ms": {
-   "max": null,
+   "max": 10600,
    "required": true
   },
   "load.warm_ready_ms": {
-   "max": null,
+   "max": 10800,
    "required": true
   },
   "load.js_kb": {
-   "max": null,
+   "max": 1070,
    "required": true
   },
   "load.data_kb": {
-   "max": null,
+   "max": 6650,
    "required": true
   },
   "load.requests": {
-   "max": null,
+   "max": 40,
    "required": true
   },
   "load.long_task_total_ms": {
-   "max": null,
+   "max": 5800,
    "required": true
   },
   "load.long_task_max_ms": {
-   "max": null,
+   "max": 3650,
    "required": true
   },
   "load.duplicate_downloads": {
@@ -38,15 +38,15 @@
    "required": true
   },
   "views.regional.worker_ms": {
-   "max": null,
+   "max": 300,
    "required": true
   },
   "views.regional.vertices": {
-   "max": null,
+   "max": 70000,
    "required": true
   },
   "views.regional.pan_p95_frame_ms": {
-   "max": null,
+   "max": 400,
    "required": true
   },
   "views.regional.pan_source_replacements": {
@@ -58,19 +58,19 @@
    "required": true
   },
   "views.regional.settle_ms": {
-   "max": null,
+   "max": 1300,
    "required": true
   },
   "views.downtown.worker_ms": {
-   "max": null,
+   "max": 250,
    "required": true
   },
   "views.downtown.vertices": {
-   "max": null,
+   "max": 131000,
    "required": true
   },
   "views.downtown.pan_p95_frame_ms": {
-   "max": null,
+   "max": 450,
    "required": true
   },
   "views.downtown.pan_source_replacements": {
@@ -82,19 +82,19 @@
    "required": true
   },
   "views.downtown.settle_ms": {
-   "max": null,
+   "max": 1600,
    "required": true
   },
   "views.i90.worker_ms": {
-   "max": null,
+   "max": 500,
    "required": true
   },
   "views.i90.vertices": {
-   "max": null,
+   "max": 332000,
    "required": true
   },
   "views.i90.pan_p95_frame_ms": {
-   "max": null,
+   "max": 450,
    "required": true
   },
   "views.i90.pan_source_replacements": {
@@ -106,19 +106,19 @@
    "required": true
   },
   "views.i90.settle_ms": {
-   "max": null,
+   "max": 1350,
    "required": true
   },
   "views.bellevue.worker_ms": {
-   "max": null,
+   "max": 100,
    "required": true
   },
   "views.bellevue.vertices": {
-   "max": null,
+   "max": 45000,
    "required": true
   },
   "views.bellevue.pan_p95_frame_ms": {
-   "max": null,
+   "max": 350,
    "required": true
   },
   "views.bellevue.pan_source_replacements": {
@@ -130,19 +130,19 @@
    "required": true
   },
   "views.bellevue.settle_ms": {
-   "max": null,
+   "max": 1400,
    "required": true
   },
   "views.tacoma.worker_ms": {
-   "max": null,
+   "max": 150,
    "required": true
   },
   "views.tacoma.vertices": {
-   "max": null,
+   "max": 106000,
    "required": true
   },
   "views.tacoma.pan_p95_frame_ms": {
-   "max": null,
+   "max": 250,
    "required": true
   },
   "views.tacoma.pan_source_replacements": {
@@ -154,19 +154,19 @@
    "required": true
   },
   "views.tacoma.settle_ms": {
-   "max": null,
+   "max": 1550,
    "required": true
   },
   "views.bikes.worker_ms": {
-   "max": null,
+   "max": 300,
    "required": true
   },
   "views.bikes.vertices": {
-   "max": null,
+   "max": 100000,
    "required": true
   },
   "views.bikes.pan_p95_frame_ms": {
-   "max": null,
+   "max": 700,
    "required": true
   },
   "views.bikes.pan_source_replacements": {
@@ -178,23 +178,23 @@
    "required": true
   },
   "views.bikes.settle_ms": {
-   "max": null,
+   "max": 1800,
    "required": true
   },
   "mobile.ready_ms": {
-   "max": null,
+   "max": 12200,
    "required": true
   },
   "mobile.worker_ms": {
-   "max": null,
+   "max": 200,
    "required": true
   },
   "mobile.vertices": {
-   "max": null,
+   "max": 73000,
    "required": true
   },
   "mobile.pan_p95_frame_ms": {
-   "max": null,
+   "max": 550,
    "required": true
   },
   "mobile.pan_source_replacements": {
@@ -202,11 +202,11 @@
    "required": true
   },
   "repeat.heap_growth_mb": {
-   "max": null,
+   "max": 20,
    "required": true
   },
   "repeat.layout_requests_per_cycle": {
-   "max": null,
+   "max": 2,
    "required": true
   },
   "fallback.noworker_draws": {
@@ -220,7 +220,8 @@
    "required": true
   },
   "fallback.context_restored": {
-   "max": null
+   "max": 1,
+   "min": 1
   }
  }
 }

@@ -131,7 +131,7 @@ jobs:
         run: |
           tools/ci_suite.sh performance <<'EOF'
           node tools/test_perf_eval.js   # the budget rules fail a regression (no browser)
-          node tools/bench.js
+          MAX_Z10_MS=320 node tools/bench.js   # 4x slowed CPU on a shared runner: z10 measured 191-244 ms (150 on a laptop)
           node tools/perf_budget.js      # load, layout, vertices, frames, memory, fallbacks: tools/perf_budgets.json
           EOF
       - name: Release screenshots

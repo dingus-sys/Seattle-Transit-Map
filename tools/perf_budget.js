@@ -56,7 +56,9 @@ async function open(browser, opts = {}) {
       const kind = /\.m?js(\?|$)/.test(u) ? 'js' : /\/data\/|\.json(\?|$)|\.pbf(\?|$)/.test(u) ? 'data' : 'other';
       net.bytes[kind] += s.responseBodySize + s.responseHeadersSize;
       net.requests++;
-      if (!(await req.response())?.fromServiceWorker()) net.urls.set(u, (net.urls.get(u) || 0) + 1);
+      // a download is bytes over the wire: a copy the browser already had (the worker starting
+      // from geom.js the page just loaded, a 304) is no second download
+      if (s.responseBodySize > 0 && !(await req.response())?.fromServiceWorker()) net.urls.set(u, (net.urls.get(u) || 0) + 1);
     } catch (e) {}
   });
   return { ctx, page, net, errors };

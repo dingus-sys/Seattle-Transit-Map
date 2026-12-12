@@ -309,7 +309,7 @@ then plans from there and a little earlier so each way of going shows at its lat
 No estimated times: a trip the timetable doesn't run is never offered. 5-70 ms per plan, so it
 stays on the main thread.
 - Dates: `schedule.json` has one sample weekday, Saturday and Sunday, plus `special`/`variants`
-  for every date in the next 120 days whose services differ (holidays: Thanksgiving runs Sunday
+  for every date in the next 90 days (the planner's window; `horizon` in the file) whose services differ (holidays: Thanksgiving runs Sunday
   service and no Sounder or peak ST Express; service changes; a feed that has run out). A variant
   is the nearest sample day with the differing routes swapped for their real trips that date
   (`special_days` in `process_gtfs.py`); `pacificAt` resolves a date to it (`schedDayKey`), so
