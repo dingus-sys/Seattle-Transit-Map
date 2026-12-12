@@ -8,7 +8,7 @@
 //            network: worker layout time (median of 3), mesh vertices and batches, and a pan:
 //            p95 and worst frame gap, source replacements and layout requests while moving,
 //            time until the map has settled
-//   mobile   a 390 x 844 phone at 3x pixel ratio: ready time, vertices, a pan's frames
+//   mobile   a 390 x 844 phone at 3x pixel ratio: ready time, vertices, three pans (median p95 frame)
 //   repeat   20 zoom in/out cycles: JS heap growth, layout requests per cycle
 //   fallback the map without the worker (?noworker) and without the mesh (?noribbons) still draws;
 //            after the WebGL context is lost and restored the mesh draws again
@@ -162,8 +162,16 @@ const VIEW_PROBE = async ({ view, dx }) => {
     {
       const s = await open(browser, { viewport: { width: 390, height: 844 }, dpr: 3, mobile: true });
       results.mobile.ready_ms = await ready(s.page, SITE + '/index.html');
-      const r = await s.page.evaluate(VIEW_PROBE, { view: VIEWS.downtown, dx: 200 });
-      Object.assign(results.mobile, { worker_ms: median(r.worker), vertices: r.vertices, pan_p95_frame_ms: percentile(r.gaps, 0.95), pan_source_replacements: r.movingUpdates });
+      // three pans, back and forth: a 700 ms pan on a software-drawn 3x screen is only 20-40
+      // frames, so one pan's p95 is its slowest frame or two and a busy shared runner moved it
+      // from 467 to 683 ms with nothing changed (Dec 12); the median of three pans is the pan
+      const pans = [];
+      for (const dx of [200, -200, 200]) pans.push(await s.page.evaluate(VIEW_PROBE, { view: VIEWS.downtown, dx }));
+      const r = pans[0];
+      Object.assign(results.mobile, { worker_ms: median(r.worker), vertices: r.vertices,
+        pan_p95_frame_ms: median(pans.map((x) => percentile(x.gaps, 0.95))),
+        pan_p95_each_ms: pans.map((x) => Math.round(percentile(x.gaps, 0.95))),
+        pan_source_replacements: Math.max(...pans.map((x) => x.movingUpdates)) });
       await s.page.screenshot({ path: path.join(OUT, 'mobile-downtown.png') });
       await s.ctx.close();
     }

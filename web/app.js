@@ -12308,8 +12308,12 @@
         // the page keeps it itself otherwise
         const r = await fetch(u);
         if (!r.ok) continue;
-        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) await tc.put(u, r);
-        else await r.arrayBuffer();
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) { await tc.put(u, r); continue; }
+        // the worker keeps it as it passes; if it hasn't (Dec 12: in live mode the detail blocks
+        // of the place looked at never reached the cache), the page keeps its own copy
+        const keep = r.clone();
+        await r.arrayBuffer();
+        if (!(await tc.match(u))) await tc.put(u, keep);
       }
       // drop archives of another tile build, and detail blocks no longer remembered
       const keepDetail = new Set(detailList().map(archiveURL));
@@ -12342,7 +12346,7 @@
         let list = [...seen, ...detailList().filter((x) => !seen.includes(x))], mb = 0;
         list = list.filter((x) => (mb += (MANIFEST.archives[x] ? MANIFEST.archives[x].bytes : 0) / 1e6) <= OFFLINE_DETAIL_MB || x === list[0]);
         try { localStorage.setItem("offlineDetail", JSON.stringify(list)); } catch { /* private mode */ }
-        if ("caches" in window) saveTiles(seen).catch(() => {});
+        if ("caches" in window) saveTiles(seen).catch((e) => { window.__offlineSaveError = String(e && e.message || e); });
       }, 4000);
     }
     window.__offlineRemember = rememberDetail;

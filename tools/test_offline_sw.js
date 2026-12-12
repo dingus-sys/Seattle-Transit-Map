@@ -115,7 +115,7 @@ async function firstVisit(browser, mode, check) {
   const blk = st.tiles['tiles/' + DOWNTOWN_BLOCK + '.txt' + v];
   // what the page decided about this place, for a failure to say why
   const why = blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes ? '' : ' ' + JSON.stringify(await page.evaluate(() => ({
-    remembered: localStorage.getItem('offlineDetail'), zoom: window.__map.getZoom(), onLine: navigator.onLine,
+    remembered: localStorage.getItem('offlineDetail'), zoom: window.__map.getZoom(), onLine: navigator.onLine, error: window.__offlineSaveError || null,
     bounds: window.__map.getBounds().toArray(),
   }))) + ' cached: ' + Object.keys(st.tiles).join(', ');
   check(`${mode}: the street detail of the place looked at is saved`, blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes, `${blk} bytes${why}`);
