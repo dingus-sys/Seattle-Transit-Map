@@ -101,18 +101,28 @@ node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit
 node tools/stress_test_routing.js             # 18 planner tests: every leg timetabled, 2-min buffers, walk caps
 node tools/test_audit_planner.js              # 9 checks: dwell, minimum transfers, stay-aboard, headsign, Arrive-by midnight/now
 node tools/test_audit_browser.js              # 20 checks: no walk over water, ferry cards, Night Owl, alerts, WSF bulletins, Cascades clock
-python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity)
+python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity,
+                                              #   no agency missing from a date of the next two weeks; with --feeds
+                                              #   Pierce's and Metro's calendars read date by date)
+python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built on the 12th, 13th and 14th
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
                                               #   (LAYERS=link,...,stops,trails picks the layers; default has no bikes)
 node tools/bench.js                           # layout time per zoom (worker 5-260 ms is normal)
+node tools/perf_budget.js                     # load, bytes, layout, vertices, pan frames, memory, fallbacks in 6 views
+                                              #   + a 3x phone, gated by tools/perf_budgets.json (rules: perf_eval.js,
+                                              #   tested without a browser by test_perf_eval.js); results in ci-logs/performance
+node tools/test_rider_audit.js                # "545" finds the route first and no address lookup; bike key rows are
+                                              #   buttons that read right; trip cards say "min trip" and "there in"
 node tools/zoomgap2.js tag                    # pinch-zoom check (lines must stay together)
 node tools/strandorder.js                     # strand swaps at junctions (2 current; gate <= 8)
 node tools/geometry_check.js                  # all routes/zoom levels, selection/hover agreement
 python3 tools/check_repair.py                 # omitted branches, anchored repairs, direction metadata
-python3 tools/check_parallel_copies.py        # routes on one street share one bundle (gate: <= 2 km of copies)
+python3 tools/check_parallel_copies.py        # routes on one street share one bundle: every pair left is listed by
+                                              #   route in tools/parallel_known.json with why (a new, longer or third
+                                              #   real copy fails)
 node tools/deployed_watch.js https://dingus-sys.github.io/Seattle-Transit-Map/   # live data on the real site
 python3 tools/near.py -122.15 47.58 250       # network segments near a point
 ```
@@ -140,7 +150,13 @@ then `build_graph` (the shared-corridor network, `site/data/network.json`) then 
 as a flat loop, e.g. Island Transit 4 out to Troxell Rd, becomes a dead-end stub: `open_skinny_loops`;
 then `merge_parallel.merge_parallel_copies` puts routes that the repairs restored as separate copies
 along one street onto one shared edge: within 15 m and parallel, splits under 60 m folded in, a
-closed bubble on a freeway within 40 m; `tools/check_parallel_copies.py` gates it at 2 km),
+closed bubble on a freeway within 40 m, a short edge that copies a two-edge path beside it
+(`fold_triangles`: WTA 10/3/232 beside 15/331 in Bellingham), and twin junctions under 25 m apart
+that share their streets made one (`join_twins`: 4th Ave S and S Jackson St, where southbound buses
+jogged onto Jackson and back); then `prune_route_stubs` drops the dead-end route stubs the repairs
+leave (24/28/33/5/545 at Pioneer Square); `tools/check_parallel_copies.py` gates what is left against
+`tools/parallel_known.json`. `tidy_junctions` also draws a shallow crossing of two rail lines as one
+point (Link and the BNSF tunnel at King Street shared 57 m)),
 then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site`.
 - `network.json`: `{lines: [route ids], edges: [{c: [[lon,lat]...], l: [line indexes], d: [direction per line]}]}`.
   Three separate layers: surface, rail, water.
@@ -300,6 +316,10 @@ stays on the main thread.
   the planner, stop departures and estimated vehicles all use that date's trips.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
+- The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,
+  so after 4 PM Pacific it took tomorrow. `TRANSIT_TODAY=YYYYMMDD` replays a date (the refresh workflow
+  takes it as an input). When a feed's new pick starts after today, the days before it come from the
+  outgoing feed (`bridge_cutoff`; Pierce Transit's S1000139 starts Sun Dec 13, 2026).
 - `TRANSIT_SAMPLE_DAYS=YYYYMMDD,YYYYMMDD,YYYYMMDD python3 pipeline/process_gtfs.py` rebuilds with a
   previous build's sample days (see `schedule.json` `dates`), so a timetable-only change doesn't
   also change which routes are on the map. `process_gtfs` writes raw station positions; restore
