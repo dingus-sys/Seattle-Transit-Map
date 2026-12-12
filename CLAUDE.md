@@ -389,6 +389,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - `MPP0` in `geom.js` is 78271.5 × cos(lat) because MapLibre's world is 512 px wide at zoom 0.
   An earlier value twice as big made lanes sit twice as far apart as the lines were wide.
   Don't "fix" it.
+- Playwright's `page.waitForFunction` takes a returned promise as a truthy answer and returns at once,
+  so an `async` predicate never waits. Poll with `page.evaluate` in a loop instead (Dec 12: the offline
+  check read the tile cache before the page had saved the street detail, and passed or failed by luck).
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
