@@ -41,8 +41,11 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
     // trace the route's own lane: hover it once, then read the path the hover drew
     {
       const mid = path.pts[Math.floor(path.pts.length / 2)];
-      await page.mouse.move(mid[0], mid[1]); await page.waitForTimeout(900);
-      const lane = await page.evaluate((idx) => {
+      await page.mouse.move(mid[0], mid[1]);
+      // read the lane once the hover has drawn the whole route: the same path on two reads 300 ms
+      // apart, with the route as the hover's target (a fixed 900 ms wait read a path still arriving
+      // from the worker on a slow runner, and the walk then left the strand: Dec 12, 7 let go)
+      const readLane = (idx) => page.evaluate((idx) => {
         const m = window.__map, h = window.__atlas.hoverState();
         for (const id of ['hover', 'hover2', 'hover-a', 'hover-b']) {
           const src = m.getSource(id); if (!src || !src._data) continue;
@@ -53,7 +56,15 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
           if (best && best.length > 1) return best.map((q) => [q.x, q.y]);
         }
         return null;
-      }, path.idx);
+      }, idx);
+      let lane = null;
+      for (let t0 = Date.now(), prev = null; Date.now() - t0 < 6000;) {
+        await page.waitForTimeout(300);
+        const on = await page.evaluate((rid) => (window.__atlas.hoverState().key || '').includes(rid), rid);
+        const cur = await readLane(path.idx);
+        if (on && cur && prev && JSON.stringify(cur) === JSON.stringify(prev)) { lane = cur; break; }
+        prev = cur; lane = cur;
+      }
       if (lane) path.pts = lane; else console.log('  (no lane path; walking the street centre)');
     }
     const steps = [];
