@@ -86,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Report refresh failure without pushing broken data
-        if: failure()
+        if: failure() && github.ref_name == 'main'
         run: |
           gh issue create \
             --title "Weekly transit data refresh failed ($(date -u +%Y-%m-%d))" \
