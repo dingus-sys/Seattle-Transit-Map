@@ -621,14 +621,16 @@
       desc: "A painted bike lane on the uphill side only, where bikes climb slowly; downhill, bikes ride in the traffic lane." },
     { k: "greenway", fam: "shared", name: "Neighborhood greenway", c: ["#16a34a", "#86efac"], dash: [3, 1.2], w: 1.4, min: 9,
       desc: "A calm residential street made for walking and biking: 20 mph, speed humps, stop signs that favor the route and help crossing busy streets. Bikes share it with a few cars." },
-    { k: "sharrow", fam: "shared", name: "Sharrows", c: ["#ca8a04", "#fde047"], dash: [1, 1.1], w: 1.25, min: 11,
+    { k: "sharrow", fam: "shared", name: "Sharrows", pl: "sharrows", c: ["#ca8a04", "#fde047"], dash: [1, 1.1], w: 1.25, min: 11,
       desc: "Shared-lane markings (a bike under two chevrons) painted in the traffic lane: bikes and cars share the lane, with no space of their own." },
-    { k: "unknown", fam: "other", name: "Unidentified", c: ["#64748b", "#94a3b8"], dash: [1.6, 1.4], w: 1.25, min: 11,
+    { k: "unknown", fam: "other", name: "Unidentified", pl: "lines with no type recorded", c: ["#64748b", "#94a3b8"], dash: [1.6, 1.4], w: 1.25, min: 11,
       desc: "On SDOT's map with no facility type recorded." },
     { k: "unpaved", fam: "sep", name: "Gravel trail", c: ["#9a3412", "#fb923c"], dash: [2.2, 1.2], w: 1.45,
       desc: "An unpaved regional trail (outside Seattle, from the county's trail data)." },
   ];
   const BIKE_BY = Object.fromEntries(BIKE_KINDS.map((d) => [d.k, d]));
+  // "Show only sharrows", not "sharrowss": a kind's plural, written out where adding an s is wrong
+  const bikePlural = (d) => d.pl || d.name.toLowerCase() + "s";
   const bikeCol = (k, th = theme) => (BIKE_BY[k] || BIKE_BY.trail).c[th === "dark" ? 1 : 0];
   // the map layer each kind is drawn on, and what each key filter shows (a kind or a family)
   const bikeLayerOf = (k) => "trail-" + k;
@@ -5261,8 +5263,11 @@
       btn.addEventListener("click", () => {
         const cat = btn.dataset.bikeCat || null;
         bikeFacilityFilter = (bikeFacilityFilter === cat && cat !== null) ? null : cat;
+        const hadFocus = document.activeElement === btn;
         applyLayerToggles();
         showHome(true);
+        // the key is drawn again: keep the keyboard on the control that was pressed
+        if (hadFocus) body().querySelector(`[data-bike-cat="${CSS.escape(btn.dataset.bikeCat || "")}"]${btn.classList.contains("bike-filter-pill") ? ".bike-filter-pill" : ".bike-legend-row"}`)?.focus();
       }, opts);
       btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || null); }, opts);
       btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); }, opts);
@@ -5733,16 +5738,16 @@
   }
   function bikeLegendCardHTML() {
     const sh = bikeShares(), f = bikeFacilityFilter;
-    const pill = (cat, label) => `<button type="button" class="bike-filter-pill${(f || "") === cat ? " active" : ""}" data-bike-cat="${cat}">${label}</button>`;
+    const pill = (cat, label) => `<button type="button" class="bike-filter-pill${(f || "") === cat ? " active" : ""}" data-bike-cat="${cat}" aria-pressed="${(f || "") === cat}">${label}</button>`;
     const rows = BIKE_FAMS.map((F) => {
       const ks = BIKE_KINDS.filter((d) => d.fam === F.f && (d.k !== "unknown" || (sh && sh.kind.unknown)));
       if (!ks.length) return "";
       return `<li class="bike-legend-fam" aria-hidden="true">${esc(F.name)}${sh && sh.fam[F.f] && F.f !== "other" ? ` · ${pct(sh.fam[F.f])}` : ""}</li>` + ks.map((d) => `
-          <li class="bike-legend-row${f === d.k ? " active" : ""}" data-bike-cat="${d.k}" title="Show only ${esc(d.name.toLowerCase())}s">
+          <li role="none"><button type="button" class="bike-legend-row${f === d.k ? " active" : ""}" data-bike-cat="${d.k}" aria-pressed="${f === d.k}" title="${f === d.k ? "Show every kind again" : `Show only ${esc(bikePlural(d))}`}">
             <span class="sw">${bikeSwatch(d.k)}</span>
             <span class="lbl"><span class="lbl-name">${esc(d.name)}</span><span class="lbl-desc">${esc(BIKE_SHORT[d.k] || "")}</span></span>
             ${sh && sh.kind[d.k] ? `<span class="lbl-pct">${pct(sh.kind[d.k])}</span>` : ""}
-          </li>`).join("");
+          </button></li>`).join("");
     }).join("");
     return `
       <div class="bike-legend-card">
@@ -6674,8 +6679,12 @@
     const implied = (it, w) => (it.kind === "station" && (/^(station|stations|stn|sta)$/.test(w) || (it.s.kind === "ferry" && /^(ferry|terminal|dock)$/.test(w))))
       || (it.kind === "stop" && /^(stop|bus)$/.test(w));
     const namesKind = words.some((w) => /^(station|stn|sta|terminal)$/.test(w));
+    // a number matches a whole number: "545" finds route 545 and stop code 545, not "15451 NE 24th"
+    // or a landmark whose description mentions route 5450
+    const numRe = new Map(words.filter((w) => /^\d+$/.test(w)).map((w) => [w, new RegExp(`(^|\\D)${w}(\\D|$)`)]));
+    const has = (key, w) => (numRe.has(w) ? numRe.get(w).test(key) : key.includes(w));
     for (const it of searchIndex) {
-      if (!words.every((w) => it.key.includes(w) || implied(it, w))) continue;
+      if (!words.every((w) => has(it.key, w) || implied(it, w))) continue;
       let score = it.kind === "route" ? 0 : it.kind === "guide" ? 4 : it.kind === "dest" ? 6 : it.kind === "station" ? 10 : it.kind === "pr" ? 12 : it.kind === "trail" ? 14 : it.kind === "hill" ? 16 : 20;
       if (it.kind === "route" && (it.label === q || it.r.short.toLowerCase() === q)) score -= 100;
       if (it.kind === "guide" && (q.includes("legend") || q.includes("guide") || q.includes("through") || q.includes("transfer") || q.includes("symbol") || q.includes("run") || q.includes("badge"))) score -= 50;
@@ -7217,7 +7226,10 @@
       }
       lastTransitItems = search(val);
       activeSearchIdx = lastTransitItems.length ? 0 : -1;
-      const willGeocode = val.length >= 3;
+      // a bare number that is a route is a route: an address lookup for "545" only adds houses
+      // numbered 545 on some street
+      const routeNumber = /^\d+[a-z]?$/i.test(val) && lastTransitItems.some((it) => it.kind === "route" && (it.label === val.toLowerCase() || it.r.short.toLowerCase() === val.toLowerCase()));
+      const willGeocode = val.length >= 3 && !routeNumber;
       renderResults(lastTransitItems, [], willGeocode && !lastTransitItems.length);
 
       if (willGeocode) {
@@ -9207,13 +9219,17 @@
       </div>` : "";
 
       const cardTitle = it.type === "walk" ? "Walk only" : (it.type === "direct" ? it.route.label : it.type === "multi" ? it.legs.map((leg) => leg.route.label).join(" to ") : `${it.r1.label} to ${it.r2.label}`);
-      const cardAria = `Option ${idx + 1}: ${cardTitle}, ${it.totalDuration} minutes. ${soonest ? soonest.desc : ""}`;
+      // "Leaving now": the card's big number is the trip itself (leave to arrive), so say so, and say
+      // how long from now until you're there (a train 2 min away with a 3 min ride is there in 5)
+      const nowMode = it.planningTime && it.planningTime.mode === "leave-now" && it.type !== "walk" && it.arrivalSec != null;
+      const thereIn = nowMode ? clockSpanMin(it.planningTime, it.planningTime.secs, it.arrivalSec) : null;
+      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${thereIn} minutes from now` : ""}. ${soonest ? soonest.desc : ""}`;
 
       return `<button type="button" class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}" aria-label="${esc(cardAria)}">
         <div class="trip-card-head">
           <div class="trip-card-headline">
-            <span class="trip-time">${it.totalDuration} min</span>
-            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}</span>` : ""}
+            <span class="trip-time" title="From leaving to arriving">${it.totalDuration} min<span class="trip-time-unit"> trip</span></span>
+            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
             ${soonestPillHtml}
           </div>
           ${(it.tags || []).length ? `<span class="trip-tags">${(it.tags.length >= 3 ? ["Best"] : it.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}

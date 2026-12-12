@@ -112,6 +112,7 @@ jobs:
           node tools/test_audit_browser.js
           node tools/test_planner_edges.js
           node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
+          node tools/test_rider_audit.js         # 545 search, bike key buttons and names, "there in" on trip cards
           node tools/run_browser_check.js tools/zoom_check.js
           node tools/run_browser_check.js tools/corridor_check.js
           node tools/run_browser_check.js tools/mobile_check.js
