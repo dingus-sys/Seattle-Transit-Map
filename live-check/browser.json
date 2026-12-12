@@ -1,6 +1,6 @@
 {
  "url": "https://dingus-sys.github.io/Seattle-Transit-Map/",
- "checked_utc": "2026-12-12T22:24:45.929Z",
+ "checked_utc": "2026-12-12T23:44:49.261Z",
  "sizes": [
   {
    "size": "laptop",
@@ -9,33 +9,33 @@
     "height": 900
    },
    "ready": true,
-   "ready_ms": 8543,
+   "ready_ms": 7256,
    "shots": [
     "laptop-region.png",
     "laptop-downtown.png"
    ],
    "live": {
     "vehicles": {
-     "1": 407,
-     "3": 53,
-     "19": 61,
-     "20": 25,
-     "23": 4,
-     "29": 83,
-     "40": 83,
+     "1": 417,
+     "3": 50,
+     "19": 60,
+     "20": 23,
+     "23": 5,
+     "29": 80,
+     "40": 81,
      "95": 17,
-     "97": 2,
+     "97": 3,
      "island": 10,
      "wta": 32,
-     "skagit": 18
+     "skagit": 17
     },
     "total": 795,
-    "last_poll_age_s": 13,
+    "last_poll_age_s": 15,
     "rate_limit_pause": false,
     "wsf": {
      "vessels": 21,
-     "got": 1797114293202,
-     "attempt": 1797114290890,
+     "got": 1797119095013,
+     "attempt": 1797119093349,
      "terminals": null,
      "terminalGot": 0,
      "terminalAttempt": 0,
@@ -53,33 +53,33 @@
     "height": 844
    },
    "ready": true,
-   "ready_ms": 9733,
+   "ready_ms": 9009,
    "shots": [
     "phone-region.png",
     "phone-downtown.png"
    ],
    "live": {
     "vehicles": {
-     "1": 401,
-     "3": 52,
-     "19": 61,
-     "20": 25,
-     "23": 4,
-     "29": 83,
+     "1": 420,
+     "3": 50,
+     "19": 60,
+     "20": 23,
+     "23": 5,
+     "29": 80,
      "40": 83,
      "95": 17,
      "97": 3,
      "island": 10,
      "wta": 32,
-     "skagit": 18
+     "skagit": 17
     },
-    "total": 789,
+    "total": 800,
     "last_poll_age_s": 16,
     "rate_limit_pause": false,
     "wsf": {
      "vessels": 21,
-     "got": 1797114354264,
-     "attempt": 1797114350968,
+     "got": 1797119155382,
+     "attempt": 1797119152510,
      "terminals": null,
      "terminalGot": 0,
      "terminalAttempt": 0,
