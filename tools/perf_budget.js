@@ -5,9 +5,9 @@
 //   load     cold and warm time to a usable map, JS and data bytes, requests, duplicate downloads,
 //            long tasks on the main thread while loading
 //   views    regional overview, dense downtown, I-90 and the bridges, Bellevue, Tacoma, the bike
-//            network: worker layout time (median of 3), mesh vertices and batches, and a pan:
-//            p95 and worst frame gap, source replacements and layout requests while moving,
-//            time until the map has settled
+//            network: worker layout time (median of 9), mesh vertices and batches, and three pans:
+//            p95 frame gap (median of the three) and worst gap, source replacements and layout
+//            requests while moving (the most of the three), time until the map has settled (median)
 //   mobile   a 390 x 844 phone at 3x pixel ratio: ready time, vertices, three pans (median p95 frame)
 //   repeat   20 zoom in/out cycles: JS heap growth, layout requests per cycle
 //   fallback the map without the worker (?noworker) and without the mesh (?noribbons) still draws;
@@ -132,11 +132,21 @@ const VIEW_PROBE = async ({ view, dx }) => {
     for (const [name, view] of Object.entries(VIEWS)) {
       let p = page, s = null;
       if (view.layers) { s = await open(browser, { layers: view.layers }); p = s.page; await ready(p, SITE + '/index.html'); }
-      const r = await p.evaluate(VIEW_PROBE, { view, dx: 420 });
+      // three probes, panning there and back: one busy moment on a shared runner doubled the bike
+      // view's layout time and swallowed its whole pan in one frame (Dec 12, 327 ms and no pan
+      // measured, where the same commit had measured 169 and 183 ms), so each figure is the median
+      // of the three probes (layout: of all nine builds) and the work done while moving the worst
+      const rs = [];
+      for (const dx of [420, -420, 420]) rs.push(await p.evaluate(VIEW_PROBE, { view, dx }));
+      const r = rs[0], allGaps = rs.flatMap((x) => x.gaps);
       results.views[name] = {
-        worker_ms: median(r.worker), vertices: r.vertices, batches: r.batches, features: r.feats,
-        pan_p95_frame_ms: percentile(r.gaps, 0.95), pan_max_frame_ms: Math.max(...r.gaps), pan_frames: r.gaps.length,
-        pan_source_replacements: r.movingUpdates, pan_layout_requests: r.movingRequests, settle_ms: r.settle, renderer: r.renderer,
+        worker_ms: median(rs.flatMap((x) => x.worker)), vertices: r.vertices, batches: r.batches, features: r.feats,
+        pan_p95_frame_ms: median(rs.map((x) => percentile(x.gaps, 0.95))),
+        pan_p95_each_ms: rs.map((x) => Math.round(percentile(x.gaps, 0.95) ?? -1)),
+        pan_max_frame_ms: allGaps.length ? Math.max(...allGaps) : null, pan_frames: rs.map((x) => x.gaps.length),
+        pan_source_replacements: Math.max(...rs.map((x) => x.movingUpdates)),
+        pan_layout_requests: Math.max(...rs.map((x) => x.movingRequests)),
+        settle_ms: median(rs.map((x) => x.settle)), renderer: r.renderer,
       };
       await p.screenshot({ path: path.join(OUT, `view-${name}.png`) });
       if (s) await s.ctx.close();
