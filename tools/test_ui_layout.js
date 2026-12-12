@@ -1,10 +1,13 @@
 // Layout and accessibility across phone, tablet and desktop sizes (320 to 1440 px wide): nothing
 // runs off the side of the screen, no control sits inside another, every button has a name, the
 // bike key's filter pills and the date picker fit, and a route's timetable fits its card.
+// The narrowest and widest sizes run twice, the second time in a wide fallback font (Verdana or
+// DejaVu Sans), because Linux and Windows draw the page wider than a Mac does.
 // Usage (site served on :8765): node tools/test_ui_layout.js
 const { loadPlaywright, routeMapLibre } = require('./pw.js');
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
-const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], [1440, 900]];
+const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], [1440, 900], [320, 568, 'wide'], [1440, 900, 'wide']];
+const WIDE_FONT = '*{font-family:Verdana,"DejaVu Sans",sans-serif !important}';
 
 (async () => {
   const { chromium } = loadPlaywright();
@@ -20,9 +23,10 @@ const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], 
     return { overflow: document.documentElement.scrollWidth - innerWidth, nested, unnamed };
   });
   try {
-    for (const [w, h] of VIEWPORTS) {
+    for (const [w, h, font] of VIEWPORTS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block' });
       const page = await ctx.newPage();
+      if (font) await page.addInitScript((css) => document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }), WIDE_FONT);
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await routeMapLibre(page);
@@ -30,12 +34,12 @@ const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], 
       await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
       await page.waitForTimeout(400);
       const home = await measure(page);
-      check(`${w}x${h} home: nothing runs off the screen`, home.overflow <= 1, `${home.overflow} px`);
-      check(`${w}x${h} home: no control inside another`, home.nested === 0, String(home.nested));
-      check(`${w}x${h} home: every visible button has a name`, !home.unnamed.length, home.unnamed.slice(0, 4).join(', '));
+      check(`${w}x${h}${font ? " wide font" : ""} home: nothing runs off the screen`, home.overflow <= 1, `${home.overflow} px`);
+      check(`${w}x${h}${font ? " wide font" : ""} home: no control inside another`, home.nested === 0, String(home.nested));
+      check(`${w}x${h}${font ? " wide font" : ""} home: every visible button has a name`, !home.unnamed.length, home.unnamed.slice(0, 4).join(', '));
       if (w >= 768) {
         const pills = await page.evaluate(() => { const el = document.querySelector('.bike-filter-pills'); return el ? el.scrollWidth - el.clientWidth : null; });
-        check(`${w}x${h} bike key's filter pills fit`, pills !== null && pills <= 1, String(pills));
+        check(`${w}x${h}${font ? " wide font" : ""} bike key's filter pills fit`, pills !== null && pills <= 1, String(pills));
       }
       // the trip planner and its date picker
       await page.evaluate(() => { const g = document.querySelector('#grabber'); if (g && document.querySelector('#panel').classList.contains('at-peek')) g.click(); });
@@ -43,8 +47,8 @@ const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], 
       await page.click('#planTripBtn');
       await page.waitForTimeout(350);
       const plan = await measure(page);
-      check(`${w}x${h} planner: nothing runs off the screen`, plan.overflow <= 1, `${plan.overflow} px`);
-      check(`${w}x${h} planner: no control inside another`, plan.nested === 0, String(plan.nested));
+      check(`${w}x${h}${font ? " wide font" : ""} planner: nothing runs off the screen`, plan.overflow <= 1, `${plan.overflow} px`);
+      check(`${w}x${h}${font ? " wide font" : ""} planner: no control inside another`, plan.nested === 0, String(plan.nested));
       if (w === 320 || w === 1440) {
         await page.click('#dirTime button[data-plan-time="depart-at"]');
         await page.waitForTimeout(200);
@@ -55,22 +59,23 @@ const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], 
           const r = p && p.getBoundingClientRect();
           return r ? { left: r.left, right: r.right, presets: pr ? pr.scrollWidth - pr.clientWidth : 0 } : null;
         });
-        check(`${w}x${h} date picker fits the screen`, pk && pk.left >= 0 && pk.right <= w, JSON.stringify(pk));
-        check(`${w}x${h} date picker's quick picks fit`, pk && pk.presets <= 1, pk && String(pk.presets));
+        check(`${w}x${h}${font ? " wide font" : ""} date picker fits the screen`, pk && pk.left >= 0 && pk.right <= w, JSON.stringify(pk));
+        check(`${w}x${h}${font ? " wide font" : ""} date picker's quick picks fit`, pk && pk.presets <= 1, pk && String(pk.presets));
       }
-      check(`${w}x${h} no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
+      check(`${w}x${h}${font ? " wide font" : ""} no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
       await ctx.close();
     }
     // a route's timetable ("Schedule at a glance") fits its card on a phone
-    for (const [w, h] of [[320, 568], [375, 667]]) {
+    for (const [w, h, font] of [[320, 568], [375, 667], [320, 568, 'wide']]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block' });
       const page = await ctx.newPage();
+      if (font) await page.addInitScript((css) => document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }), WIDE_FONT);
       await routeMapLibre(page);
       await page.goto(SITE + '/index.html#route-metro-7', { waitUntil: 'load', timeout: 60000 });
       await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
       await page.waitForFunction(() => document.querySelector('table.sched'), null, { timeout: 30000 }).catch(() => {});
       const t = await page.evaluate(() => [...document.querySelectorAll('table.sched')].map((x) => x.scrollWidth - x.parentElement.clientWidth));
-      check(`${w}x${h} a route's timetable fits its card`, t.length > 0 && t.every((d) => d <= 1), `${t.length} tables, overflow ${JSON.stringify(t)}`);
+      check(`${w}x${h}${font ? " wide font" : ""} a route's timetable fits its card`, t.length > 0 && t.every((d) => d <= 1), `${t.length} tables, overflow ${JSON.stringify(t)}`);
       await ctx.close();
     }
   } catch (e) {

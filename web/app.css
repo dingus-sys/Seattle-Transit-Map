@@ -152,7 +152,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   border-radius: var(--r-sheet);
   animation: jelly-in .7s var(--ease-out) both;
 }
-.sheet-head { position: relative; padding: 14px 16px 12px; display: grid; gap: 12px; }
+.sheet-head { position: relative; padding: 14px 16px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .grabber { display: none; }
 .title-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 /* Header mark is a logo, not an app tile: no rounded square or drop shadow. */
@@ -626,16 +626,14 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--muted); margin: 0;
 }
+/* the pills wrap onto a second row when a wider fallback font (Linux, Windows) needs it */
 .bike-filter-pills {
-  display: flex; flex-wrap: nowrap; gap: 4px; padding-bottom: 6px; margin-bottom: 8px;
+  display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 6px; margin-bottom: 8px;
 }
 .bike-filter-pill {
   flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: -.01em; padding: 4px 7.5px; border-radius: 999px;
   border: 1px solid var(--rim); background: var(--fill); color: var(--ink-2); cursor: pointer;
   transition: all .15s ease;
-}
-@media (max-width: 400px) {
-  .bike-filter-pills { flex-wrap: wrap; }
 }
 .bike-filter-pill:hover { background: var(--fill-hi); color: var(--ink); }
 .bike-filter-pill.active {
