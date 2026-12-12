@@ -26,7 +26,10 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     page.on('pageerror', (e) => errors.push(e.message));
     await routeMapLibre(page);
     let geocodes = [];
-    await page.route('https://photon.komoot.io/**', (r) => { geocodes.push(r.request().url()); r.fulfill({ contentType: 'application/json', body: '{"features":[]}' }); });
+    // every address lookup the page asks for, answered here with nothing (counted from the request itself,
+    // whichever route handler takes it)
+    page.on('request', (r) => { if (/photon\.komoot\.io/.test(r.url())) geocodes.push(r.url()); });
+    await page.route(/photon\.komoot\.io/, (r) => r.fulfill({ contentType: 'application/json', body: '{"features":[]}' }));
     await page.goto(SITE + '/index.html', { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('loading')?.hidden === true, null, { timeout: 120000 });
 

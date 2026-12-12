@@ -1469,7 +1469,8 @@
       // the one-file preview has it inline, so the worker starts from that text instead
       const el = document.getElementById("geom-src");
       const ribbonEl = document.getElementById("ribbons-src");
-      worker = new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl.textContent, "\n", el.textContent], { type: "text/javascript" })));
+      // (the website's geom.js has ribbons.js inside it; the preview keeps both inline)
+      worker = new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl ? ribbonEl.textContent : "", "\n", el.textContent], { type: "text/javascript" })));
       worker.onmessage = (e) => {
         const m = e.data;
         if (m.type === "route") {
@@ -1488,7 +1489,7 @@
         settleBuilds();
       };
       worker.onerror = () => { runHere(); rebuild(); };
-      worker.postMessage({ type: "init", init: engineInit(), ribbonsURL: ribbonEl.src || null });
+      worker.postMessage({ type: "init", init: engineInit(), ribbonsURL: (ribbonEl && ribbonEl.src) || null });
     } catch (err) {
       runHere();
     }

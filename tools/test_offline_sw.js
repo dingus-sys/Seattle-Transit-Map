@@ -99,7 +99,9 @@ async function firstVisit(browser, mode, check) {
   await page.waitForFunction(async (b) => {
     for (const r of await (await caches.open('seattle-transit-tiles-v1')).keys()) if (r.url.includes('/tiles/' + b + '.txt')) return true;
     return false;
-  }, DOWNTOWN_BLOCK, { timeout: 45000, polling: 500 }).catch(() => {});
+  }, DOWNTOWN_BLOCK, { timeout: 120000, polling: 500 }).catch(() => {});
+  // (Dec 12: in live mode the block landed after the old 45 s wait, and the offline checks below
+  // drew it; a slow shared runner gets two minutes, and a failure lists what the cache holds)
   const st = await cacheState(page);
   check(`${mode}: the data is saved as one complete set for this release`, Boolean(done && done.data) && st.dataComplete && st.dataComplete.ver === st.expect && st.dataSets.length === 1,
     JSON.stringify({ done, complete: st.dataComplete, expect: st.expect, sets: st.dataSets }));
@@ -115,7 +117,7 @@ async function firstVisit(browser, mode, check) {
   const why = blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes ? '' : ' ' + JSON.stringify(await page.evaluate(() => ({
     remembered: localStorage.getItem('offlineDetail'), zoom: window.__map.getZoom(), onLine: navigator.onLine,
     bounds: window.__map.getBounds().toArray(),
-  })));
+  }))) + ' cached: ' + Object.keys(st.tiles).join(', ');
   check(`${mode}: the street detail of the place looked at is saved`, blk === MANIFEST.archives[DOWNTOWN_BLOCK].bytes, `${blk} bytes${why}`);
   const others = Object.keys(st.tiles).filter((k) => /^tiles\/d-/.test(k) && !k.startsWith('tiles/' + DOWNTOWN_BLOCK));
   check(`${mode}: no detail beyond the places looked at`, others.length <= 6, others.join(', '));

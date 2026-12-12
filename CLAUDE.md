@@ -204,8 +204,9 @@ then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site
 - `config.py`: `REGION` (map area), `FEEDS`, live settings. Rebuilding for a new region is one edit.
 
 **Browser** (`web/`; `build_site.py` copies it into `site/` as `index.html` beside `app.js`, `app.css`
-`geom.js` and `ribbons.js`, each linked with a content hash `?v=` so browsers cache them, and inlines it all into
-one file for the artifact):
+`geom.js` (with `ribbons.js` written into its start, so the page and the layout worker load one file and
+the worker never fetches a second; Dec 12), each linked with a content hash `?v=` so browsers cache them, and
+inlines it all into one file for the artifact):
 - `geom.js` is the line engine. It runs in a Web Worker started from `geom.js` (`<script id="geom-src">`;
   in the one-file artifact, from that script's inline text). `?noworker` forces it onto the page. It turns the network into what one view draws: each route is a
   continuous route path; the overview draws one solid band per service type, growing gently

@@ -1451,7 +1451,7 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
   self.onmessage = (e) => {
     const m = e.data;
     if (m.type === "init") {
-      if (m.ribbonsURL) importScripts(m.ribbonsURL);
+      if (m.ribbonsURL && typeof KCTMRibbons === "undefined") importScripts(m.ribbonsURL);
       engine = KCTMGeom.createEngine(m.init);
       self.postMessage({ type: "ready" });
     } else if (m.type === "route" && engine) {

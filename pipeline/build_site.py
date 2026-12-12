@@ -1,7 +1,7 @@
 """Assemble the web page from web/ into site/.
 
   site/index.html     the website (GitHub Pages): a small page that links app.js, app.css,
-                      geom.js, ribbons.js and logos/ as separate files, so browsers cache each one and a
+                      geom.js (with ribbons.js inside) and logos/ as separate files, so browsers cache each one and a
                       code change only re-downloads what changed. Loads OpenFreeMap tiles
                       live and falls back to the bundled tiles.
   site/artifact.html  one self-contained file for the claude.ai artifact preview (bundled
@@ -133,9 +133,17 @@ def build_artifact(page, css, js, geom, ribbons, logos):
 def build_website(page, css, js, geom, ribbons, logos, with_key):
     """index.html plus app.css, app.js, geom.js and logos/ beside it."""
     mlcss = maplibre_css()
-    for name, text in (("app.css", css), ("app.js", js), ("geom.js", geom), ("ribbons.js", ribbons), ("maplibre-gl.css", mlcss)):
+    # ribbons.js goes into geom.js: the page and the layout worker each need both, and a worker's
+    # importScripts of a second file was a second download of it in Check map's performance
+    # suite (Dec 12); one file is one request on the page and none in the worker
+    engine = ribbons.rstrip() + "\n" + geom
+    for name, text in (("app.css", css), ("app.js", js), ("geom.js", engine), ("maplibre-gl.css", mlcss)):
         with open(os.path.join(SITE, name), "w") as output:
             output.write(text)
+    try:
+        os.remove(os.path.join(SITE, "ribbons.js"))  # from a build before the two were one file
+    except FileNotFoundError:
+        pass
     logo_dir = os.path.join(SITE, "logos")
     shutil.rmtree(logo_dir, ignore_errors=True)
     os.makedirs(logo_dir)
@@ -150,8 +158,8 @@ def build_website(page, css, js, geom, ribbons, logos, with_key):
     body = sub(body, "<style>/*APP_CSS*/</style>", f'<link rel="stylesheet" href="app.css?v={version(css)}">')
     body = sub(body, "<script>/*LOGOS*/</script>", f"<script>{logos_js(urls)}</script>")
     # the geometry engine runs on the page and, from the same file, as a background worker
-    body = sub(body, '<script id="geom-src">/*GEOM_JS*/</script>', f'<script id="geom-src" src="geom.js?v={version(geom)}"></script>')
-    body = sub(body, '<script id="ribbons-src">/*RIBBONS_JS*/</script>', f'<script id="ribbons-src" src="ribbons.js?v={version(ribbons)}"></script>')
+    body = sub(body, '<script id="geom-src">/*GEOM_JS*/</script>', f'<script id="geom-src" src="geom.js?v={version(engine)}"></script>')
+    body = sub(body, '<script id="ribbons-src">/*RIBBONS_JS*/</script>\n', '')
     body = sub(body, "<script>/*APP_JS*/</script>", f'<script src="app.js?v={version(js)}"></script>')
     body = sub(sub(body, "/*MODE*/", "auto"), "/*LIVE*/", f" window.ATLAS_DATA = {json.dumps(data_version())};" + live_js(with_key))
     body = sub(body, '\n<div id="map"', '\n</head>\n<body>\n<div id="map"')
