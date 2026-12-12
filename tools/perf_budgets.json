@@ -1,0 +1,227 @@
+{
+ "about": "Hard limits on the hosted CI runner (GitHub ubuntu-latest, SwiftShader WebGL, no GPU): sizes and counts about 10-20% over the Dec 12, 2026 measurement (run 48926862374), times about 1.8x over it, since a shared runner's timing varies by a third between runs; yes/no checks exact. A phone or laptop is several times faster than this runner, so these catch regressions, not slowness a rider would feel. Raise a limit only with the reason in the commit. PERF_BUDGET_SCALE multiplies every limit (for a slower machine). See tools/perf_budget.js and tools/perf_eval.js.",
+ "limits": {
+  "load.cold_ready_ms": {
+   "max": 10600,
+   "required": true
+  },
+  "load.warm_ready_ms": {
+   "max": 10800,
+   "required": true
+  },
+  "load.js_kb": {
+   "max": 1070,
+   "required": true
+  },
+  "load.data_kb": {
+   "max": 6650,
+   "required": true
+  },
+  "load.requests": {
+   "max": 40,
+   "required": true
+  },
+  "load.long_task_total_ms": {
+   "max": 5800,
+   "required": true
+  },
+  "load.long_task_max_ms": {
+   "max": 3650,
+   "required": true
+  },
+  "load.duplicate_downloads": {
+   "max": 0,
+   "required": true
+  },
+  "load.page_errors": {
+   "max": 0,
+   "required": true
+  },
+  "views.regional.worker_ms": {
+   "max": 300,
+   "required": true
+  },
+  "views.regional.vertices": {
+   "max": 70000,
+   "required": true
+  },
+  "views.regional.pan_p95_frame_ms": {
+   "max": 400,
+   "required": true
+  },
+  "views.regional.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.regional.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.regional.settle_ms": {
+   "max": 1300,
+   "required": true
+  },
+  "views.downtown.worker_ms": {
+   "max": 250,
+   "required": true
+  },
+  "views.downtown.vertices": {
+   "max": 131000,
+   "required": true
+  },
+  "views.downtown.pan_p95_frame_ms": {
+   "max": 450,
+   "required": true
+  },
+  "views.downtown.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.downtown.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.downtown.settle_ms": {
+   "max": 1600,
+   "required": true
+  },
+  "views.i90.worker_ms": {
+   "max": 500,
+   "required": true
+  },
+  "views.i90.vertices": {
+   "max": 332000,
+   "required": true
+  },
+  "views.i90.pan_p95_frame_ms": {
+   "max": 450,
+   "required": true
+  },
+  "views.i90.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.i90.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.i90.settle_ms": {
+   "max": 1350,
+   "required": true
+  },
+  "views.bellevue.worker_ms": {
+   "max": 100,
+   "required": true
+  },
+  "views.bellevue.vertices": {
+   "max": 45000,
+   "required": true
+  },
+  "views.bellevue.pan_p95_frame_ms": {
+   "max": 350,
+   "required": true
+  },
+  "views.bellevue.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.bellevue.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.bellevue.settle_ms": {
+   "max": 1400,
+   "required": true
+  },
+  "views.tacoma.worker_ms": {
+   "max": 150,
+   "required": true
+  },
+  "views.tacoma.vertices": {
+   "max": 106000,
+   "required": true
+  },
+  "views.tacoma.pan_p95_frame_ms": {
+   "max": 250,
+   "required": true
+  },
+  "views.tacoma.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.tacoma.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.tacoma.settle_ms": {
+   "max": 1550,
+   "required": true
+  },
+  "views.bikes.worker_ms": {
+   "max": 300,
+   "required": true
+  },
+  "views.bikes.vertices": {
+   "max": 100000,
+   "required": true
+  },
+  "views.bikes.pan_p95_frame_ms": {
+   "max": 700,
+   "required": true
+  },
+  "views.bikes.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "views.bikes.pan_layout_requests": {
+   "max": 0,
+   "required": true
+  },
+  "views.bikes.settle_ms": {
+   "max": 1800,
+   "required": true
+  },
+  "mobile.ready_ms": {
+   "max": 12200,
+   "required": true
+  },
+  "mobile.worker_ms": {
+   "max": 200,
+   "required": true
+  },
+  "mobile.vertices": {
+   "max": 73000,
+   "required": true
+  },
+  "mobile.pan_p95_frame_ms": {
+   "max": 550,
+   "required": true
+  },
+  "mobile.pan_source_replacements": {
+   "max": 0,
+   "required": true
+  },
+  "repeat.heap_growth_mb": {
+   "max": 20,
+   "required": true
+  },
+  "repeat.layout_requests_per_cycle": {
+   "max": 2,
+   "required": true
+  },
+  "fallback.noworker_draws": {
+   "max": 1,
+   "min": 1,
+   "required": true
+  },
+  "fallback.noribbons_draws": {
+   "max": 1,
+   "min": 1,
+   "required": true
+  },
+  "fallback.context_restored": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

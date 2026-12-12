@@ -17,9 +17,11 @@ class BuildTests(unittest.TestCase):
         page = (Path(config.ROOT) / 'web' / 'page.html').read_text()
         with tempfile.TemporaryDirectory() as directory, patch.object(build_site, 'SITE', directory):
             html = build_site.build_website(page, 'styles', 'app', 'geometry', 'ribbons', [], False)
-            self.assertEqual((Path(directory) / 'ribbons.js').read_text(), 'ribbons')
-            self.assertIn('<script id="ribbons-src" src="ribbons.js?v=', html)
-            self.assertLess(html.index('id="ribbons-src"'), html.index('id="geom-src"'))
+            # one file for the page and the layout worker: ribbons first, then the engine
+            self.assertEqual((Path(directory) / 'geom.js').read_text(), 'ribbons\ngeometry')
+            self.assertFalse((Path(directory) / 'ribbons.js').exists())
+            self.assertIn('<script id="geom-src" src="geom.js?v=', html)
+            self.assertNotIn('ribbons-src', html)
             self.assertNotIn('/*RIBBONS_JS*/', html)
         with patch.object(build_site, 'maplibre_css', return_value='map styles'):
             inline = build_site.build_artifact(page, 'styles', 'app', 'geometry', 'ribbons', [])

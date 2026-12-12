@@ -21,3 +21,5 @@ vid2/
 .agents/
 site/maplibre-gl.css
 site/icon-*.png
+ci-logs/
+site/release.json

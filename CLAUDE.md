@@ -82,11 +82,15 @@ node tools/test_hover_reach.js                # 21 checks: route, tag and bike c
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
-python3 tools/check_bikes.py                  # 11 checks: bikes.json matches network.json, pieces join without hooks
+python3 tools/check_trail_identity.py         # trails: no two named trails in one route, known splits only
+                                              #   (SPLIT_OK), each whole trail at least its length (WHOLE)
+python3 tools/check_bikes.py [--corners]      # 14 checks: bikes.json matches network.json, pieces join without hooks
                                               #   (as the page slices them, in Web Mercator), on OSM ways, no doubles,
                                               #   no breaks or angles, Burke-Gilman one route, Seattle is SDOT's own map
                                               #   (each of its kinds drawn as itself along >= 97% of its length), lines
-                                              #   meet where SDOT's meet (>= 96% of corners), county trails not cut out
+                                              #   meet where SDOT's meet (>= 97% of corners; every gap over 8 m and
+                                              #   every sharp corner listed with why in tools/bike_outliers.json,
+                                              #   repaired ones must stay met), county trails not cut out
 node tools/test_offline_sw.js                 # 8 checks: after one visit, a reload with no network still draws the map
 node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen, no nested controls, date picker and
                                               #   timetable fit
@@ -94,21 +98,32 @@ node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus s
                                               #   a bus waiting at a stop with no heading still points the way it goes
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
-node tools/stress_test_routing.js             # 18 planner tests: every leg timetabled, 2-min buffers, walk caps
+node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
 node tools/test_audit_planner.js              # 9 checks: dwell, minimum transfers, stay-aboard, headsign, Arrive-by midnight/now
 node tools/test_audit_browser.js              # 20 checks: no walk over water, ferry cards, Night Owl, alerts, WSF bulletins, Cascades clock
-python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity)
+python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity,
+                                              #   no agency missing from a date of the next two weeks; with --feeds
+                                              #   Pierce's and Metro's calendars read date by date)
+python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built on the 12th, 13th and 14th
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
                                               #   (LAYERS=link,...,stops,trails picks the layers; default has no bikes)
 node tools/bench.js                           # layout time per zoom (worker 5-260 ms is normal)
+node tools/perf_budget.js                     # load, bytes, layout, vertices, pan frames, memory, fallbacks in 6 views
+                                              #   + a 3x phone, gated by tools/perf_budgets.json (rules: perf_eval.js,
+                                              #   tested without a browser by test_perf_eval.js); results in ci-logs/performance
+node tools/test_rider_audit.js                # "545" finds the route first and no address lookup; bike key rows are
+                                              #   buttons that read right; trip cards say "min trip" and "there in"
+                                              #   and one card per ride, its other times as buttons, departures its own
 node tools/zoomgap2.js tag                    # pinch-zoom check (lines must stay together)
 node tools/strandorder.js                     # strand swaps at junctions (2 current; gate <= 8)
 node tools/geometry_check.js                  # all routes/zoom levels, selection/hover agreement
 python3 tools/check_repair.py                 # omitted branches, anchored repairs, direction metadata
-python3 tools/check_parallel_copies.py        # routes on one street share one bundle (gate: <= 2 km of copies)
+python3 tools/check_parallel_copies.py        # routes on one street share one bundle: every pair left is listed by
+                                              #   route in tools/parallel_known.json with why (a new, longer or third
+                                              #   real copy fails)
 node tools/deployed_watch.js https://dingus-sys.github.io/Seattle-Transit-Map/   # live data on the real site
 python3 tools/near.py -122.15 47.58 250       # network segments near a point
 ```
@@ -136,7 +151,13 @@ then `build_graph` (the shared-corridor network, `site/data/network.json`) then 
 as a flat loop, e.g. Island Transit 4 out to Troxell Rd, becomes a dead-end stub: `open_skinny_loops`;
 then `merge_parallel.merge_parallel_copies` puts routes that the repairs restored as separate copies
 along one street onto one shared edge: within 15 m and parallel, splits under 60 m folded in, a
-closed bubble on a freeway within 40 m; `tools/check_parallel_copies.py` gates it at 2 km),
+closed bubble on a freeway within 40 m, a short edge that copies a two-edge path beside it
+(`fold_triangles`: WTA 10/3/232 beside 15/331 in Bellingham), and twin junctions under 25 m apart
+that share their streets made one (`join_twins`: 4th Ave S and S Jackson St, where southbound buses
+jogged onto Jackson and back); then `prune_route_stubs` drops the dead-end route stubs the repairs
+leave (24/28/33/5/545 at Pioneer Square); `tools/check_parallel_copies.py` gates what is left against
+`tools/parallel_known.json`. `tidy_junctions` also draws a shallow crossing of two rail lines as one
+point (Link and the BNSF tunnel at King Street shared 57 m)),
 then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site`.
 - `network.json`: `{lines: [route ids], edges: [{c: [[lon,lat]...], l: [line indexes], d: [direction per line]}]}`.
   Three separate layers: surface, rail, water.
@@ -164,7 +185,12 @@ then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site
   junctions included (a sharrow network up Discovery Park Blvd and 43rd Ave W lights as one, not
   0.1 mi of it after a turn); kinds never merge into one route. Trails join same name end to end,
   the only two at a junction, and one named trail across a gap under 800 m (the Burke-Gilman's
-  missing link). Names are tidied (`sdot_name`, `TIDY`). `stats.sdot_miles` (each kind's miles in
+  missing link). A trail's identity is `ident(name)` (`TRAIL_ALIAS`: "Cross Kirkland Corridor" is the
+  Eastrail, "Mountains to Sound" the I-90 Trail); two different named trails never share a route, however
+  they meet (Dec 12: the Snoqualmie Valley Trail and Palouse to Cascades were one 82 km "route", the
+  Sammamish River, SR 520 and Bill Dawson trails another). `close_gaps` carries an end over 12 m along
+  OSM's path (`Ways.route`), onto a line that only passes its corner (a T), and leaves an end that already
+  sits on the corner its source meets. Names are tidied (`sdot_name`, `TIDY`). `stats.sdot_miles` (each kind's miles in
   SDOT's data) goes to bikes.json for the key's shares. Then `build_bikes.py` ties every stretch that runs along a
   transit edge (within `ATTACH_M` 35 m, same way) to that edge: `site/data/bikes.json` steps are
   `[edge, f0, f1, side(, off)]` or `[-1, lon/lat...]` for its own line. Side is per run of steps:
@@ -178,8 +204,9 @@ then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site
 - `config.py`: `REGION` (map area), `FEEDS`, live settings. Rebuilding for a new region is one edit.
 
 **Browser** (`web/`; `build_site.py` copies it into `site/` as `index.html` beside `app.js`, `app.css`
-`geom.js` and `ribbons.js`, each linked with a content hash `?v=` so browsers cache them, and inlines it all into
-one file for the artifact):
+`geom.js` (with `ribbons.js` written into its start, so the page and the layout worker load one file and
+the worker never fetches a second; Dec 12), each linked with a content hash `?v=` so browsers cache them, and
+inlines it all into one file for the artifact):
 - `geom.js` is the line engine. It runs in a Web Worker started from `geom.js` (`<script id="geom-src">`;
   in the one-file artifact, from that script's inline text). `?noworker` forces it onto the page. It turns the network into what one view draws: each route is a
   continuous route path; the overview draws one solid band per service type, growing gently
@@ -278,19 +305,26 @@ with k rides (max 4). Walking transfers 360 m, 650 m at stations/ferry terminals
 connection buffer (0 for through-routed pairs). One plan runs four searches (full; least walking;
 the fastest trip's longest route banned; next departure) and keeps options that arrive within
 max(30 min, half the trip) of the fastest, one card per route sequence, tagged Fastest / Fewest
-transfers / Least walking ("Best" when one wins all three). Arrive-by (`planArriveBy`) binary-searches
+transfers / Least walking ("Best" when one wins all three). Later departures of the same ride (same
+routes and stops) are one card with "Leave in 29 min · 9:23 PM" buttons (`groupTripRuns`; `runOf`
+is the run a card shows); a card's departure and live time are its own trip's, matched by the
+agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Arrive-by (`planArriveBy`) binary-searches
 the departure (earliest arrival only grows with it) for the latest one that still arrives in time,
 then plans from there and a little earlier so each way of going shows at its latest departure.
 No estimated times: a trip the timetable doesn't run is never offered. 5-70 ms per plan, so it
 stays on the main thread.
 - Dates: `schedule.json` has one sample weekday, Saturday and Sunday, plus `special`/`variants`
-  for every date in the next 120 days whose services differ (holidays: Thanksgiving runs Sunday
+  for every date in the next 90 days (the planner's window; `horizon` in the file) whose services differ (holidays: Thanksgiving runs Sunday
   service and no Sounder or peak ST Express; service changes; a feed that has run out). A variant
   is the nearest sample day with the differing routes swapped for their real trips that date
   (`special_days` in `process_gtfs.py`); `pacificAt` resolves a date to it (`schedDayKey`), so
   the planner, stop departures and estimated vehicles all use that date's trips.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
+- The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,
+  so after 4 PM Pacific it took tomorrow. `TRANSIT_TODAY=YYYYMMDD` replays a date (the refresh workflow
+  takes it as an input). When a feed's new pick starts after today, the days before it come from the
+  outgoing feed (`bridge_cutoff`; Pierce Transit's S1000139 starts Sun Dec 13, 2026).
 - `TRANSIT_SAMPLE_DAYS=YYYYMMDD,YYYYMMDD,YYYYMMDD python3 pipeline/process_gtfs.py` rebuilds with a
   previous build's sample days (see `schedule.json` `dates`), so a timetable-only change doesn't
   also change which routes are on the map. `process_gtfs` writes raw station positions; restore

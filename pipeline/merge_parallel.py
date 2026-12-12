@@ -35,6 +35,9 @@ STEP = 4.0        # sample spacing along an edge
 COS_MIN = 0.8     # parallel: within about 37 degrees
 SNAP = 5.0        # a cut this close to an edge's end uses the end node
 KNOT = 12.0       # junctions closer than this, where merged routes part, become one
+BUBBLE_TOL = 25.0  # a short edge this close to the two-edge path between its own ends is that path
+BUBBLE_MAX = 200.0  # ... when it is shorter than this
+TWIN_M = 25.0      # two junctions this close, joined to the same two neighbours alongside each other, are one
 
 
 def _flip(dirs):
@@ -347,6 +350,128 @@ class _Merger:
             return True
         return gap <= self.fwy_tol and self.on_freeway(la) and self.on_freeway(lb)
 
+    def fold_triangles(self, tol=BUBBLE_TOL, max_len=BUBBLE_MAX):
+        """A short edge B-C that runs beside the two-edge path B-A-C (within `tol` all along,
+        about as long) is a copy of that path: its routes go onto the two edges and it goes.
+        Bellingham Station: WTA 15 and 331 ran 20 m beside the 3, 10 and 232 on their own edge,
+        repaired from their shapes, which pass the junction A a few meters off; the two-edge
+        path isn't one edge, so merge_multi_edges never saw them, and the copy is wider than
+        `tol` at its widest. Returns the number of edges folded."""
+        g = self.g
+        folded = 0
+        for k in sorted(list(g.edges), key=lambda k: _strength(g, k)):
+            if k not in g.edges:
+                continue
+            e = g.edges[k]
+            b, c = e["a"], e["b"]
+            if b == c:
+                continue
+            le = LineString(e["c"])
+            if le.length > max_len or le.length < 1:
+                continue
+            best = None
+            for x in list(g.adj[b]):
+                if x == k:
+                    continue
+                a = g.other(x, b)
+                if a in (b, c):
+                    continue
+                for y in list(g.adj[a]):
+                    if y in (x, k) or g.other(y, a) != c:
+                        continue
+                    path = LineString(list(g.coords_from(x, b)) + list(g.coords_from(y, a))[1:])
+                    if not 0.8 * le.length <= path.length <= 1.25 * le.length:
+                        continue
+                    gap = le.hausdorff_distance(path)
+                    # a copy, not a corner cut: on top of the path (within 10 m) for most of its length
+                    inside = le.intersection(path.buffer(10.0)).length
+                    if gap <= tol and inside >= 0.6 * le.length and (best is None or gap < best[0]):
+                        best = (gap, x, y, a)
+            if best is None:
+                continue
+            _, x, y, a = best
+            g.remove(k)
+            for eid, start in ((x, b), (y, a)):
+                t = g.edges[eid]
+                along = t["a"] == start  # the copy ran b -> a -> c; does this edge?
+                dirs = dict(t.get("dirs", {}))
+                for slug in e["lines"]:
+                    d = e.get("dirs", {}).get(slug, 0)
+                    d = d if along or not d else 3 - d
+                    dirs[slug] = d if slug not in t["lines"] else (dirs.get(slug, 0) if dirs.get(slug, 0) == d else 0)
+                order = list(t.get("order", sorted(t["lines"])))
+                order += [s_ for s_ in e.get("order", sorted(e["lines"])) if s_ not in order]
+                order += sorted(e["lines"] - set(order))
+                t.update(lines=frozenset(t["lines"] | e["lines"]), order=order, dirs=dirs)
+            self.touched_nodes |= {a, b, c}
+            folded += 1
+        return folded
+
+    def join_twins(self, near=TWIN_M):
+        """Two junctions `near` each other that both join the same two (or more) neighbours,
+        each pair of edges to a neighbour running alongside each other, are one junction
+        traced twice. At 4th Ave S and S Jackson St the southbound buses had their own
+        junction 20 m west of the northbound ones, on Jackson, so they jogged off 4th Ave
+        and back across the intersection. The junction whose edges to the shared neighbours
+        run straightest through it is kept (that is the street's own line); the other's edges
+        move to it and the copies merge (merge_multi_edges). Returns junctions joined."""
+        g = self.g
+        cells = {}
+        for n, adj in g.adj.items():
+            if len(adj) >= 3:
+                x, y = g.pos[n]
+                cells.setdefault((int(x // near), int(y // near)), []).append(n)
+
+        def edges_to(n):
+            out = {}
+            for k in g.adj[n]:
+                o = g.other(k, n)
+                if o != n:
+                    out.setdefault(o, []).append(k)
+            return out
+
+        def straightness(n, pairs):
+            best = -1.0
+            for x1, k1 in pairs:
+                for x2, k2 in pairs:
+                    if x1 >= x2:
+                        continue
+                    d1 = _tangents(LineString(g.coords_from(k1, n)), np.array([6.0]))[0]
+                    d2 = _tangents(LineString(g.coords_from(k2, n)), np.array([6.0]))[0]
+                    best = max(best, -float(d1 @ d2))
+            return best
+
+        joined = 0
+        for n in sorted(g.adj):
+            if n not in g.adj or len(g.adj[n]) < 3:
+                continue
+            x, y = g.pos[n]
+            cx, cy = int(x // near), int(y // near)
+            for m in sorted(m for i in (-1, 0, 1) for j in (-1, 0, 1) for m in cells.get((cx + i, cy + j), ())):
+                if m <= n or m not in g.adj or len(g.adj[m]) < 3 or math.dist(g.pos[n], g.pos[m]) > near:
+                    continue
+                en, em = edges_to(n), edges_to(m)
+                pn, pm = [], []
+                for o in set(en) & set(em) - {n, m}:
+                    pair = min(((kn, km) for kn in en[o] for km in em[o]),
+                               key=lambda p: LineString(g.edges[p[0]]["c"]).hausdorff_distance(LineString(g.edges[p[1]]["c"])))
+                    if LineString(g.edges[pair[0]]["c"]).hausdorff_distance(LineString(g.edges[pair[1]]["c"])) <= near:
+                        pn.append((o, pair[0]))
+                        pm.append((o, pair[1]))
+                if len(pn) < 2:
+                    continue
+                if self.mask is not None and all(self.on_freeway(LineString(g.edges[k]["c"])) for _, k in pn + pm):
+                    continue  # two carriageways of a freeway, which build_graph keeps as it finds them
+                keep, drop = (n, m) if straightness(n, pn) >= straightness(m, pm) else (m, n)
+                for k in [k for k in g.adj[drop] if g.other(k, drop) == keep]:
+                    g.remove(k)  # the link between the two becomes nothing
+                self.move_node(drop, keep)
+                self.drop_knots({keep})
+                joined += 1
+                if drop == n:
+                    break
+        return joined
+
     def contract_knots(self, max_len=KNOT):
         """Merging leaves junctions a few meters apart where the routes peel off one by one
         (a 7 m piece, then an 8 m piece...). Pull the ends of each such piece into one node,
@@ -430,8 +555,8 @@ def merge_parallel_copies(g, tol=TOL, max_split=MAX_SPLIT, min_run=MIN_RUN, roun
     dirty = None
     for _ in range(8):
         s, mm, dirty = _merge_stretches(g, m, tol, rounds, dirty)
-        knots = m.contract_knots()
-        mm += m.merge_multi_edges()
+        knots = m.contract_knots() + m.join_twins()
+        mm += m.merge_multi_edges() + m.fold_triangles()
         j = m.join_chains()
         mm += m.merge_multi_edges()
         stretches, multi, joined = stretches + s, multi + mm, joined + j

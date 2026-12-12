@@ -61,6 +61,13 @@
   // Isolate a badge near a real busy band. The source is restored even if the check fails.
   const source = m.getSource('vehicles'), originalData = source._data, originalSet = source.setData, badgeVisibility = [];
   try {
+    // Route-number tags are hidden for both taps: a tap on a tag opens its route by design (Dec 12:
+    // the E Line's tag sat on the chosen point at one hour and not at another), and the adjacent
+    // case must be a band tap, not a tag tap.
+    for (const id of ['badges', 'sel-badges']) if (m.getLayer(id)) {
+      badgeVisibility.push([id, m.getLayoutProperty(id, 'visibility') || 'visible']);
+      m.setLayoutProperty(id, 'visibility', 'none');
+    }
     source.setData = function () { return this; };
     const route = target.routes.find((r) => !['link', 'sounder', 'amtrak'].includes(r.cat)) || target.routes[0];
     originalSet.call(source, { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {
@@ -71,15 +78,12 @@
     const distance = narrow ? 18 : 16;
     m.fire('click', { point: target.point, lngLat: m.unproject(target.point), originalEvent: { clientX: target.point.x, clientY: target.point.y } }); await wait(100);
     const card = document.querySelector('.maplibregl-popup')?.textContent || '';
-    check('tapping the badge itself still opens its vehicle card', /Estimated position/.test(card), card.slice(0, 160) || location.hash);
+    // on a failure, say what the page had under the tap
+    const under = () => JSON.stringify({ hash: location.hash, vis: m.getLayer('veh-icon') && m.getLayoutProperty('veh-icon', 'visibility'),
+      veh: m.queryRenderedFeatures([[target.point.x - 8, target.point.y - 8], [target.point.x + 8, target.point.y + 8]], { layers: ['veh-icon'].filter((id) => m.getLayer(id)) }).length,
+      feats: (m.getSource('vehicles')._data.features || []).length, zoom: +m.getZoom().toFixed(2), point: target.point });
+    check('tapping the badge itself still opens its vehicle card', /Estimated position/.test(card), card ? card.slice(0, 160) : under());
     document.querySelector('.maplibregl-popup-close-button')?.click();
-    // The adjacent case must be a band tap, rather than a tap on a route-number label.
-    for (const id of ['badges', 'sel-badges']) if (m.getLayer(id)) {
-      badgeVisibility.push([id, m.getLayoutProperty(id, 'visibility') || 'visible']);
-      m.setLayoutProperty(id, 'visibility', 'none');
-    }
-    await new Promise((r) => m.once('render', () => setTimeout(r, 200)));
-    await idle();
     const blockers = ['stations', 'stops', 'badges', 'sel-badges', 'hov-stops', 'sel-stops', 'flex', 'destinations-hit', 'destinations-major-icon', 'destinations-icon'].filter((id) => m.getLayer(id));
     const nearby = Array.from({ length: 36 }, (_, i) => ({ x: target.point.x + Math.cos(i * Math.PI / 18) * distance, y: target.point.y + Math.sin(i * Math.PI / 18) * distance })).find((point) =>
       a.routesAt(point, narrow ? 10 : 6).length > 1 &&

@@ -1,16 +1,20 @@
 name: Check map
 
+# Pull requests run these checks on their own. Main doesn't: the Pages workflow calls this one
+# (workflow_call) and deploys only when every check here passes, so a push to main, a manual
+# Pages run and the weekly data refresh all go through the same gate (Dec 11: Check map failed
+# on 96cedc9 while Pages, which ran separately, published it anyway).
 on:
   pull_request:
-  # only main on push: a branch with an open pull request is checked once, by the pull_request run
-  # (pushes to working branches ran every check twice and mailed two failures per push)
-  push:
-    branches: [main]
-    paths: ["web/**", "pipeline/**", "tools/**", "site/data/**", "requirements.txt", ".github/workflows/**"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  # one Playwright (and so one Chromium build) for every run, not whatever npm has that day
+  PLAYWRIGHT_VERSION: "1.66.0"
 
 jobs:
   check:
@@ -28,13 +32,18 @@ jobs:
         run: pip install -r requirements.txt
       - name: Check source and credential handling
         run: |
+          tools/ci_suite.sh source <<'EOF'
           python3 -m py_compile pipeline/*.py
           python3 -m unittest discover -s tools -p 'test_*.py'
           node --check web/app.js
           node --check web/geom.js
           node --check web/ribbons.js
-      - name: Check route geometry across zoom levels
+          node --check web/sw.js
+          EOF
+      - name: Check route geometry, timetables and data
+        if: ${{ !cancelled() }}
         run: |
+          tools/ci_suite.sh data <<'EOF'
           node tools/geometry_check.js
           node tools/ribbon_check.js
           node tools/strandorder.js
@@ -59,15 +68,34 @@ jobs:
           python3 tools/check_repair.py
           python3 tools/check_parallel_copies.py
           python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks, angles or hooks
+          python3 tools/check_trail_identity.py   # no two named trails in one route; known splits only
           python3 tools/jogscan.py       # junction jogs and route stubs stay under their limits
+          EOF
       - name: Build the keyless website
+        if: ${{ !cancelled() }}
         run: python3 pipeline/build_site.py
-      - name: Run Playwright browser test sweep
+      - name: Install the browser
+        if: ${{ !cancelled() }}
         run: |
-          npm install --no-save playwright
+          npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
           npx playwright install --with-deps chromium
-          python3 -m http.server -d site 8765 &
-          sleep 2
+      - name: Serve the site, at the root and at the Pages prefix
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/pages && ln -sfn "$PWD/site" /tmp/pages/Seattle-Transit-Map
+          nohup python3 -m http.server -d site 8765 > /tmp/http-root.log 2>&1 &
+          nohup python3 -m http.server -d /tmp/pages 8766 > /tmp/http-prefix.log 2>&1 &
+          # wait until both answer with the page, rather than a fixed sleep
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:8765/index.html \
+              && curl -sf -o /dev/null http://127.0.0.1:8766/Seattle-Transit-Map/index.html && exit 0
+            sleep 0.5
+          done
+          echo "::error::the local site did not start"; cat /tmp/http-*.log; exit 1
+      - name: Browser checks
+        if: ${{ !cancelled() }}
+        run: |
+          tools/ci_suite.sh browser <<'EOF'
           node tools/sweep.js
           node tools/test_hover_cards.js
           node tools/test_hover_release.js
@@ -83,10 +111,42 @@ jobs:
           node tools/test_small_agency_live.js   # Island, WTA and Skagit vehicles land on their routes
           node tools/test_audit_browser.js
           node tools/test_planner_edges.js
-          node tools/test_offline_sw.js          # a reload with no network still draws the map
           node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
+          node tools/test_rider_audit.js         # 545 search, bike key buttons and names, "there in" on trip cards
           node tools/run_browser_check.js tools/zoom_check.js
           node tools/run_browser_check.js tools/corridor_check.js
           node tools/run_browser_check.js tools/mobile_check.js
           node tools/run_browser_check.js tools/browser_check.js
           node tools/run_browser_check.js tools/route_check.js
+          EOF
+      - name: Offline and Pages-prefix checks
+        if: ${{ !cancelled() }}
+        run: |
+          tools/ci_suite.sh offline <<'EOF'
+          node tools/test_offline_sw.js          # after one visit the map, streets and water draw with no network
+          SITE=http://127.0.0.1:8766/Seattle-Transit-Map node tools/test_offline_sw.js   # the same at the Pages path
+          EOF
+      - name: Performance budgets
+        if: ${{ !cancelled() }}
+        run: |
+          tools/ci_suite.sh performance <<'EOF'
+          node tools/test_perf_eval.js   # the budget rules fail a regression (no browser)
+          MAX_Z10_MS=320 node tools/bench.js   # 4x slowed CPU on a shared runner: z10 measured 191-244 ms (150 on a laptop)
+          node tools/perf_budget.js      # load, layout, vertices, frames, memory, fallbacks: tools/perf_budgets.json
+          EOF
+      - name: Release screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          # the places the geometry rules of this release change, for review in the logs artifact
+          node tools/close.js '[["pioneer-square",[-122.3296,47.5995],17],["king-street",[-122.3297,47.6008],16.5],["link-bnsf-crossing",[-122.28379,47.5073],16],["bellingham-wta",[-122.4786,48.7516],16],["ballard",[-122.37639,47.66367],16.5],["kent",[-122.22792,47.38233],16.5],["federal-way",[-122.30304,47.31735],16.5],["kingston",[-122.65198,47.75896],16],["mill-creek",[-122.22098,47.88051],16.5],["downtown",[-122.3365,47.6085],15]]' || true
+          mkdir -p ci-logs/shots && cp shots/c-*.png ci-logs/shots/ 2>/dev/null || true
+      - name: Keep the logs and screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-logs/
+            shots/
+          if-no-files-found: ignore
+          retention-days: 14

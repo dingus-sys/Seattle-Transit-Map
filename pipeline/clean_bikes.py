@@ -55,7 +55,10 @@ inv = Transformer.from_crs(32610, 4326, always_xy=True)
 STEP = 5.0          # resample every 5 m
 SIGMA = 7.0         # how far the saved lines sit off OSM's
 DUP_M = 9.0         # a line within 9 m of a kept one, the same way, is a double
-DUP_NAMED = 22.0    # ...or within 22 m when it has the same name (two surveys of one trail)
+DUP_NAMED = 22.0    # ...or within 22 m when it has the same name (two surveys of one trail). Not between two of
+                    # SDOT's own lines: one survey, so a same-named line 10-20 m off is a spur of its own (the
+                    # Mountains to Sound Trail's 120 m arm to 12th Ave S and Golf Dr S runs 12 m beside the trail
+                    # before it turns in, and was cut out, leaving that corner 32 m apart)
 DUP_SDOT = 30.0     # ...and a county line within 30 m of one of SDOT's own trails is that trail (two surveys
                     # under two names: "520 Trail" and "SR 520 Trail")
 DUP_STREET = 15.0   # ...or within 15 m of one of SDOT's street facilities: the county's survey of that street's
@@ -132,6 +135,49 @@ def norm_name(n):
     n = re.sub(r"\b(?:trail|connector)\b", "", n)
     n = re.sub(r"^sr\s+", "", re.sub(r"\s+", " ", n).strip())
     return n
+
+
+# Trail identity (Dec 12). A route of the trail family is one public trail: two trails that meet end
+# to end, cross, or are linked by an unnamed piece stay two routes. They used to join wherever two
+# trail pieces met, so the map named 32 km of the Palouse to Cascades State Park Trail (state parks,
+# east from Rattlesnake Lake) "Snoqualmie Valley Trail" (King County, Duvall to Rattlesnake Lake), and
+# lit the SR 520 Trail, Bill Dawson Trail and Sammamish River Trail as one route. `ident` is the name
+# that decides identity: the counties' and SDOT's names for one trail (TRAIL_ALIAS) and the qualifier
+# in brackets kept, so the North and South Interurban (and the Milton-Edgewood one) are three trails.
+# SDOT names a few street trail pieces after their street ("18th Ave S (Multi-Use Trail)"): those
+# carry no identity and join whichever trail they continue.
+TRAIL_ALIAS = {
+    # SDOT's Seattle stretch of the North Interurban (Linden Ave N / N 110th St to the city line)
+    "interurban": "interurban (north)",
+    # the Pierce County Interurban Trail runs Edgewood to Milton; King County names it after Milton
+    "interurban edgewood": "interurban (milton)",
+    # the Mountains to Sound Trail is the I-90 Trail (WSDOT/King County call it both)
+    "mountains to sound": "i 90 (mountains to sound)",
+    # the Cross Kirkland Corridor is Kirkland's part of Eastrail
+    "cross kirkland corridor": "eastrail",
+    # King County's piece of the Foothills Trail (Enumclaw) continues Pierce County's
+    "enumclaw foothills": "foothills",
+    # SDOT's GIS calls the West Marginal Way trail the Duwamish River Trail; King County, the Duwamish
+    # Trail (West Seattle Bridge to the Green River Trail)
+    "duwamish river": "duwamish",
+}
+# the name a route of one identity is shown with, where its pieces' names differ only in form
+TRAIL_DISPLAY = {"520": "SR 520 Trail", "duwamish": "Duwamish Trail"}
+# documented trails built in signed sections that do not touch: one route, several drawn parts, even
+# beyond TRAIL_GAP_M. The Lake to Sound Trail (King County) is built in Renton and in SeaTac-Burien.
+TRAIL_SECTIONS_M = {"lake to sound": 7000.0}
+
+
+def ident(n):
+    """The trail a piece belongs to (see TRAIL_ALIAS); "" for an SDOT street piece or no name."""
+    n = (n or "").lower().replace("\u2013", "-").strip()
+    if not n or re.search(r"\(multi-use trail\)$", n):
+        return ""
+    n = re.sub(r"\s*[-/]\s*", " ", n)
+    n = re.sub(r"\b(?:trail)\b", "", n)
+    n = re.sub(r"^sr\s+", "", re.sub(r"\s+", " ", n).strip())
+    n = re.sub(r"\s+\(", " (", n)
+    return TRAIL_ALIAS.get(n, n)
 
 
 TIDY = {"Ne": "NE", "Nw": "NW", "Se": "SE", "Sw": "SW", "Bv": "Blvd", "Py": "Pkwy", "Av": "Ave", "Wy": "Way",
@@ -381,6 +427,79 @@ class Ways:
         # on-street kinds (greenway, lanes, sharrow): a street, not the path beside it
         return 0.0 if cls in ROAD else 3.0
 
+    def route(self, a, b, k, limit):
+        """The way along OSM from point a to point b (both on or near OSM ways of a kind k may use),
+        no longer than limit metres; None when there is none. Points in between, a and b excluded."""
+        import heapq
+        d = float(np.hypot(*(b - a)))
+        box = shapely.Point((a + b) / 2).buffer(d / 2 + 30)
+        ws = [int(w) for w in self.tree.query(box) if self.penalty(int(w), k) is not None]
+        if not ws:
+            return None
+        key = lambda q: (round(float(q[0]) * 2), round(float(q[1]) * 2))  # 0.5 m
+        pos, adj = {}, defaultdict(list)
+        for w in ws:
+            c = np.asarray(self.geoms[w].coords)
+            for u, v in zip(c[:-1], c[1:]):
+                ku, kv = key(u), key(v)
+                pos[ku], pos[kv] = u, v
+                L = float(np.hypot(*(v - u)))
+                adj[ku].append((kv, L))
+                adj[kv].append((ku, L))
+        nodes = list(pos)
+        P = np.array([pos[q] for q in nodes])
+        # ends of two ways that meet a little apart are one corner
+        for x in range(len(nodes)):
+            close = np.nonzero(np.hypot(*(P - P[x]).T) < 2.0)[0]
+            for y in close:
+                if y != x:
+                    adj[nodes[x]].append((nodes[y], float(np.hypot(*(P[y] - P[x])))))
+        # a and b join the graph where they lie on a way (between two of its points), or at a point
+        segs = {}
+        for name, q in (("A", a), ("B", b)):
+            pos[name] = q
+            segs[name] = set()
+            for w in ws:
+                c = np.asarray(self.geoms[w].coords)
+                for u, v in zip(c[:-1], c[1:]):
+                    if _off_chord(q, u, v) < 4.0:
+                        segs[name].add((key(u), key(v)))
+                        for e in (u, v):
+                            L = float(np.hypot(*(e - q)))
+                            adj[name].append((key(e), L))
+                            adj[key(e)].append((name, L))
+            for x in np.nonzero(np.hypot(*(P - q).T) < 4.0)[0]:
+                L = float(np.hypot(*(P[x] - q)))
+                adj[name].append((nodes[x], L))
+                adj[nodes[x]].append((name, L))
+        if segs["A"] & segs["B"]:  # both on one stretch of one way: straight along it
+            return []
+        goals = {"B": 0.0}
+        dist, prev, hp = {}, {}, []
+        dist["A"] = 0.0
+        tick = 0
+        heapq.heappush(hp, (0.0, tick, "A"))
+        end = None
+        while hp:
+            dd, _, u = heapq.heappop(hp)
+            if dd > dist.get(u, 1e18) or dd > limit:
+                continue
+            if u in goals and (end is None or dd + goals[u] < end[0]):
+                end = (dd + goals[u], u)
+            for v, L in adj[u]:
+                nd = dd + L
+                if nd < dist.get(v, 1e18):
+                    dist[v], prev[v] = nd, u
+                    tick += 1
+                    heapq.heappush(hp, (nd, tick, v))
+        if end is None or end[0] > limit:
+            return None
+        path, u = [], prev.get(end[1])
+        while u is not None and u != "A":
+            path.append(pos[u])
+            u = prev.get(u)
+        return path[::-1]
+
 
 def snap(pts, k, ways):
     """Match a resampled line onto OSM pieces (Viterbi). Returns the matched points and, per point,
@@ -541,7 +660,7 @@ class Kept:
             sd = np.array([county and self.sdot[j] for j in li], bool)
             tr = np.array([self.kinds[j] == "trail" for j in li], bool)
             st = street[pi] if street is not None else np.zeros(len(pi), bool)
-            nm = np.array([bool(name) and self.names[j] == name for j in li], bool)
+            nm = np.array([bool(name) and self.names[j] == name and (county or not self.sdot[j]) for j in li], bool)
             lim = np.where(sd, np.where(tr | st, DUP_SDOT, DUP_STREET), np.where(nm, DUP_NAMED, DUP_M))
             pi, li = pi[near <= lim], li[near <= lim]
         if len(pi):
@@ -584,7 +703,15 @@ def on_street(s, raw, ways):
     return out
 
 
-def close_gaps(pieces):
+def _off_chord(m, a, b):
+    """How far point m lies off the segment a-b (metres)."""
+    ab = b - a
+    L2 = float(ab @ ab)
+    t = 0.0 if L2 < 1e-9 else min(1.0, max(0.0, float((m - a) @ ab) / L2))
+    return float(np.hypot(*(m - (a + t * ab))))
+
+
+def close_gaps(pieces, ways=None):
     """Where two lines meet in the source, they meet on the map. SDOT's blocks meet at the street
     corner, but a line's last metres can match onto the cross street's OSM way, or be cut off as a
     double of it or as a leftover too short to keep, leaving its end short of the line it meets:
@@ -601,12 +728,18 @@ def close_gaps(pieces):
     n = 0
 
     def heading_ang(c, end, t):
-        a, b = c[end], c[1 if end == 0 else -2]
+        # the way the end runs over its last 10 m, not its last segment: a matched end can wiggle a
+        # metre or two (11th Ave NE's last step pointed 80 degrees off the corner it runs into)
+        a = c[end]
+        L = LineString(c if end == -1 else c[::-1])
+        b = np.asarray(L.interpolate(max(0.0, L.length - 10.0)).coords[0])
+        if np.hypot(*(a - b)) < 1e-6:
+            b = c[1 if end == 0 else -2]
         out, to = a - b, t - a
         return math.acos(max(-1.0, min(1.0, float(out @ to) / (np.hypot(*out) * np.hypot(*to) + 1e-9))))
 
-    def heading_ok(c, end, t, d):
-        return d <= 10 or heading_ang(c, end, t) <= math.radians(60)  # (a corner within 10 m is reached whichever way the end turns)
+    def heading_ok(c, end, t, d, lim=60):
+        return d <= 10 or heading_ang(c, end, t) <= math.radians(lim)  # (a corner within 10 m is reached whichever way the end turns)
 
     for i, p in [(i, p) for _ in range(2) for i, p in enumerate(pieces)]:  # twice: a corner reached by one line
         for end in (0, -1):                                                # is then there for the next
@@ -623,6 +756,14 @@ def close_gaps(pieces):
                 src = raws[i].intersection(E.buffer(GAP_M))
             else:
                 src = raws[i].interpolate(raws[i].project(E))
+            # an end already on the line its source end meets is at its corner: a crossing a few metres
+            # in (S Lander St's pbl and sharrow meet at 4th Ave S, 9 m from the SODO Trail) must not pull
+            # it off that corner onto the crossing line
+            lim0 = MEET_SDOT if p["sdot"] else MEET_COUNTY
+            Eraw = shapely.Point(min((raws[i].coords[0], raws[i].coords[-1]), key=lambda q: E.distance(shapely.Point(q))))
+            if E.distance(Eraw) < 2.0 and any(lines[j].distance(E) < 0.5 and Eraw.distance(raws[j]) <= max(lim0, MEET_SDOT)
+                   for j in tree.query(E, predicate="dwithin", distance=0.5) if j != i):
+                continue
             best = None
             for j in near:
                 lim = MEET_SDOT if p["sdot"] and pieces[j]["sdot"] else MEET_COUNTY
@@ -632,7 +773,16 @@ def close_gaps(pieces):
                     # 6 m), else to the corner itself
                     Q = nearest_points(src, raws[j])[1]
                     t = np.asarray(lines[j].interpolate(lines[j].project(Q)).coords[0])
-                    if lines[j].distance(Q) > 6:
+                    # ...unless line j only passes the corner (a T: this end on j's middle, where j is
+                    # never carried), then onto line j wherever it is drawn (Latona Ave NE ends on the
+                    # Burke-Gilman, drawn on its own path 13 m off the street's end; the Portside Trail on
+                    # Alaskan Way S's; SW Holly St on Sylvan Way SW)
+                    # (going straight on, or under 15 m: turned 63 degrees onto the Ship Canal Trail 15 m
+                    # off, the Fremont Bridge drew a kink; there the end goes to the corner, as before)
+                    tee = min(Q.distance(shapely.Point(raws[j].coords[k])) for k in (0, -1)) > GAP_M
+                    if tee and float(np.hypot(*(t - c[end]))) > 15 and heading_ang(c, end, t) > math.radians(30):
+                        tee = False
+                    if lines[j].distance(Q) > 6 and not tee:
                         t = np.asarray(Q.coords[0])
                 elif streets[i] and streets[i] == streets[j]:
                     # the same street across a crossing: end to end, facing each other
@@ -644,7 +794,12 @@ def close_gaps(pieces):
                 else:
                     continue
                 d = float(np.hypot(*(t - c[end])))
-                if d <= GAP_M + (CROSS_M if md > lim else 0) and heading_ok(c, end, t, d) and (best is None or d < best[0]):
+                if d < 1.0:
+                    continue  # (already there: a crossing it touches says nothing about the corner it runs to)
+                # where the source's own lines meet, the end may bend a little more to reach the corner: a
+                # street merging into another at a Y (West Green Lake Way N into East Green Lake Way N, its
+                # end matched onto the sidewalk 8 m over) comes in at 66 degrees
+                if d <= GAP_M + (CROSS_M if md > lim else 0) and heading_ok(c, end, t, d, 75 if md <= lim else 60) and (best is None or d < best[0]):
                     best = (d, t)
             if best is None or best[0] < 0.3:
                 continue
@@ -656,7 +811,16 @@ def close_gaps(pieces):
                 pts_new[end] = t
                 p["pts"] = _prune_foldbacks(pts_new)
             else:
-                p["pts"] = _prune_foldbacks(np.vstack([t[None], c]) if end == 0 else np.vstack([c, t[None]]))
+                # a carry of more than a few metres follows OSM's path where there is one, not the
+                # chord (Dec 12: two pieces of the Centennial Trail at 84th St NE were joined by a 38 m
+                # straight line across the corner OSM's cycleway takes, drawing a 31 degree kink)
+                via = []
+                if ways is not None and best[0] > 12:
+                    r = ways.route(np.asarray(c[end]), np.asarray(t), p["k"], 1.6 * best[0] + 10)
+                    if r and max(_off_chord(q, np.asarray(c[end]), np.asarray(t)) for q in r) > 2.0:
+                        via = r
+                ext = np.array(via + [t]) if via else t[None]
+                p["pts"] = _prune_foldbacks(np.vstack([ext[::-1], c]) if end == 0 else np.vstack([c, ext]))
             lines[i] = LineString(p["pts"])
             n += 1
     return n
@@ -681,6 +845,11 @@ def join_routes(pieces):
         ends.append((i, 0, c[0], h0))
         ends.append((i, 1, c[-1], h1))
     parent = list(range(len(pieces)))
+    # trail identity of each piece's route so far (TRAIL_ALIAS): two trails never become one route,
+    # even through an unnamed piece between them
+    trailf = {"trail", "unpaved"}
+    tid = [ident(p["p"].get("name")) if p["k"] in trailf else "" for p in pieces]
+    rid = [{t} if t else set() for t in tid]
 
     def find(x):
         while parent[x] != x:
@@ -688,18 +857,32 @@ def join_routes(pieces):
             x = parent[x]
         return x
 
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            return True
+        if rid[ra] and rid[rb] and rid[ra] != rid[rb]:
+            return False
+        parent[ra] = rb
+        rid[rb] = rid[ra] | rid[rb]
+        return True
+
     def join(A, B):
         # one route, and one point where the two pieces meet, so the line has no gap or step there;
         # two of SDOT's street kinds meet but stay two routes (each is its own kind's network: a
         # street whose painted lane becomes sharrows lights the lanes, then the sharrows; chained,
         # the networks of every kind made one route of 76 km)
+        joined = False
         if not (pieces[A[0]]["k"] != pieces[B[0]]["k"] and pieces[A[0]]["k"] in NETWORK_KINDS
                 and pieces[B[0]]["k"] in NETWORK_KINDS):
-            parent[find(A[0])] = find(B[0])
+            joined = union(A[0], B[0])
         m = (np.asarray(A[2]) + np.asarray(B[2])) / 2
         for e in (A, B):
             pieces[e[0]]["pts"][0 if e[1] == 0 else -1] = m
-    names = [norm_name(p["p"].get("name")) for p in pieces]
+        return joined
+    # same name: a trail's identity, a street's name
+    # (an SDOT street trail piece, with no identity of its own, goes by its street's name)
+    names = [tid[i] or norm_name(p["p"].get("name")) for i, p in enumerate(pieces)]
     for es in [ends]:
         pts = np.array([e[2] for e in es])
         tree = STRtree(shapely.points(pts))
@@ -744,14 +927,14 @@ def join_routes(pieces):
             for _, _, x, y in sorted(pairs):
                 if x in used or y in used:
                     continue
-                used |= {x, y}
-                join(node[x], node[y])
+                if join(node[x], node[y]):
+                    used |= {x, y}
             # one street or trail through its own junction (a loop and its stem) is one route
             for x in range(len(node)):
                 for y in range(x + 1, len(node)):
                     A, B = node[x], node[y]
                     if names[A[0]] and names[A[0]] == names[B[0]] and pieces[A[0]]["k"] == pieces[B[0]]["k"]:
-                        parent[find(A[0])] = find(B[0])
+                        union(A[0], B[0])
     # SDOT's street kinds: everything of one kind that touches, at its ends or at a T-junction
     lines = [LineString(p["pts"]) for p in pieces]
     lt = STRtree(lines)
@@ -761,17 +944,19 @@ def join_routes(pieces):
         for e in (p["pts"][0], p["pts"][-1]):
             for j in lt.query(shapely.Point(e), predicate="dwithin", distance=NODE_M):
                 if j != i and pieces[j]["k"] == p["k"]:
-                    parent[find(i)] = find(int(j))
+                    union(i, int(j))
     # one named trail across a wider bridge/street interruption (same norm_name + trail family)
-    tr = [e for e in ends if pieces[e[0]]["k"] in {"trail", "unpaved"} and names[e[0]]]
+    # (a trail built in sections that do not touch reaches further: TRAIL_SECTIONS_M)
+    tr = [e for e in ends if pieces[e[0]]["k"] in trailf and names[e[0]]]
     if tr:
         pts = np.array([e[2] for e in tr])
-        a, b = STRtree(shapely.points(pts)).query(shapely.points(pts), predicate="dwithin", distance=TRAIL_GAP_M)
+        far = max([TRAIL_GAP_M, *TRAIL_SECTIONS_M.values()])
+        a, b = STRtree(shapely.points(pts)).query(shapely.points(pts), predicate="dwithin", distance=far)
         for x, y in zip(a.tolist(), b.tolist()):
             A, B = tr[x], tr[y]
             if A[0] != B[0] and names[A[0]] == names[B[0]] and KIND_FAMILY.get(pieces[A[0]]["k"]) == KIND_FAMILY.get(pieces[B[0]]["k"]):
-                if find(A[0]) != find(B[0]):
-                    parent[find(A[0])] = find(B[0])
+                if math.dist(A[2], B[2]) <= TRAIL_SECTIONS_M.get(names[A[0]], TRAIL_GAP_M):
+                    union(A[0], B[0])
     # collinear same-street SDOT / street gaps (<= 250 m), strictly gated by facing headings
     st_names = [norm_name(p["p"].get("street") or p["p"].get("name")) for p in pieces]
     st_ends = [e for e in ends if pieces[e[0]]["k"] not in {"trail", "unpaved"} and len(st_names[e[0]]) >= 2]
@@ -792,7 +977,7 @@ def join_routes(pieces):
             dx, dy = float(B[2][0] - A[2][0]), float(B[2][1] - A[2][1])
             d = math.hypot(dx, dy)
             if d < 1e-3:
-                parent[find(A[0])] = find(B[0])
+                union(A[0], B[0])
                 continue
             ux, uy = dx / d, dy / d
             hax, hay = math.cos(A[3]), math.sin(A[3])
@@ -801,7 +986,7 @@ def join_routes(pieces):
             collinear = (ux * hax + uy * hay) > cos30 and (-ux * hbx - uy * hby) > cos30
             lateral_jog = d <= 25.0 and abs(hax * hbx + hay * hby) > cos30
             if collinear or lateral_jog:
-                parent[find(A[0])] = find(B[0])
+                union(A[0], B[0])
     for p in pieces:
         p["pts"] = _prune_foldbacks(p["pts"])
     groups = defaultdict(list)
@@ -869,7 +1054,7 @@ def main():
             if not c and (j - i) * 2.5 >= MIN_PIECE:
                 kept.add(s[i:j], nm, sdot, q["k"])
     print(f"doubles removed: {dropped / 1000:.1f} km; {len(pieces)} pieces kept")
-    print(f"ends carried on to the line they meet: {close_gaps(pieces)}")
+    print(f"ends carried on to the line they meet: {close_gaps(pieces, ways)}")
     groups = join_routes(pieces)
     out = []
     for b, grp in enumerate(sorted(groups, key=lambda g: -sum(LineString(pieces[i]["pts"]).length for i in g))):
@@ -878,6 +1063,8 @@ def main():
             names[pieces[i]["p"].get("name") or ""] += LineString(pieces[i]["pts"]).length
             kinds[pieces[i]["k"]] += LineString(pieces[i]["pts"]).length
         bn, bk = names.most_common(1)[0][0], kinds.most_common(1)[0][0]
+        if bk in ("trail", "unpaved"):
+            bn = TRAIL_DISPLAY.get(ident(bn), bn)
         km = sum(names.values()) / 1000
         for i in grp:
             pr = dict(pieces[i]["p"])

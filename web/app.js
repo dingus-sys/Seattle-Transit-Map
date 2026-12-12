@@ -349,16 +349,28 @@
     return out;
   }
   const ARCHIVE_KEEP = 14; // decoded archives kept at once: the newest few, not every one visited
+  const TILE_CACHE = "seattle-transit-tiles-v1";
+  // An archive's address carries the tile build it belongs to, so a visitor's saved copy of an
+  // older build is never read against a newer manifest (and the service worker, which keeps
+  // tiles cache-first, picks up a rebuilt base map instead of serving the old one for good).
+  const archiveURL = (name) => `tiles/${name}.txt` + (MANIFEST && MANIFEST.version ? `?v=${encodeURIComponent(MANIFEST.version)}` : "");
+  class TileGap extends Error { constructor(name) { super(`tile-gap: ${name} unavailable`); this.name = "TileGap"; } }
   function loadArchive(name) {
     let hit = archives.get(name);
     if (hit) { archives.delete(name); archives.set(name, hit); return hit; } // most recent last
-    hit = fetch(`tiles/${name}.txt`).then((r) => {
-      if (!r.ok) throw new Error(`tiles/${name}.txt: ${r.status}`);
-      if ("caches" in window) {
-        const copy = r.clone();
-        caches.open("seattle-transit-tiles-v1").then((c) => c.put(`tiles/${name}.txt`, copy)).catch(() => {});
+    const url = archiveURL(name), want = MANIFEST && MANIFEST.archives[name] ? MANIFEST.archives[name].bytes : 0;
+    hit = fetch(url).then(async (r) => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      // before a service worker controls the page (the first visit), keep the copy ourselves
+      const keep = "caches" in window && !(navigator.serviceWorker && navigator.serviceWorker.controller) ? r.clone() : null;
+      const txt = await r.text();
+      // a cut-off download or a damaged saved copy: drop it rather than read garbage
+      if (want && txt.length !== want) {
+        if ("caches" in window) caches.open(TILE_CACHE).then((c) => c.delete(url)).catch(() => {});
+        throw new Error(`${url}: ${txt.length} of ${want} bytes`);
       }
-      return r.text();
+      if (keep) caches.open(TILE_CACHE).then((c) => c.put(url, keep)).catch(() => {});
+      return txt;
     }).then((txt) => {
       const buf = b64ToBytes(txt).buffer;
       const n = new DataView(buf).getUint32(0, true);
@@ -382,8 +394,12 @@
       const [z, x, y] = m.slice(1).map(Number);
       const B = MANIFEST.blocks;
       const name = !B || z < B.fromZoom ? "base" : `d-${(x << (14 - z)) >> B.shift}-${(y << (14 - z)) >> B.shift}`;
-      if (!MANIFEST.archives[name]) return { data: new ArrayBuffer(0) };
-      const a = await loadArchive(name);
+      // Where a detail block can't be had (offline and never saved, or outside the detail area),
+      // the tile fails on purpose: MapLibre then asks for its parent, down to the base map's
+      // zoom 12, and draws that enlarged, instead of a blank square.
+      if (!MANIFEST.archives[name]) { if (name === "base") return { data: new ArrayBuffer(0) }; throw new TileGap(name); }
+      let a;
+      try { a = await loadArchive(name); } catch (e) { if (name === "base") throw e; throw new TileGap(name); }
       const ent = a.index[`${z}/${x}/${y}`];
       if (!ent) return { data: new ArrayBuffer(0) };
       return { data: await gunzip(new Uint8Array(a.buf, a.base + ent[0], ent[1])) };
@@ -408,6 +424,9 @@
   }
   async function liveTiles() {
     if (MODE === "bundled") return null;
+    // offline: the saved base map at once (not after a 3.5 s wait for OpenFreeMap; and a TileJSON a
+    // cache or proxy still answers must not pick live tiles that cannot load)
+    if (navigator.onLine === false) return null;
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 3500);
@@ -602,14 +621,16 @@
       desc: "A painted bike lane on the uphill side only, where bikes climb slowly; downhill, bikes ride in the traffic lane." },
     { k: "greenway", fam: "shared", name: "Neighborhood greenway", c: ["#16a34a", "#86efac"], dash: [3, 1.2], w: 1.4, min: 9,
       desc: "A calm residential street made for walking and biking: 20 mph, speed humps, stop signs that favor the route and help crossing busy streets. Bikes share it with a few cars." },
-    { k: "sharrow", fam: "shared", name: "Sharrows", c: ["#ca8a04", "#fde047"], dash: [1, 1.1], w: 1.25, min: 11,
+    { k: "sharrow", fam: "shared", name: "Sharrows", pl: "sharrows", c: ["#ca8a04", "#fde047"], dash: [1, 1.1], w: 1.25, min: 11,
       desc: "Shared-lane markings (a bike under two chevrons) painted in the traffic lane: bikes and cars share the lane, with no space of their own." },
-    { k: "unknown", fam: "other", name: "Unidentified", c: ["#64748b", "#94a3b8"], dash: [1.6, 1.4], w: 1.25, min: 11,
+    { k: "unknown", fam: "other", name: "Unidentified", pl: "lines with no type recorded", c: ["#64748b", "#94a3b8"], dash: [1.6, 1.4], w: 1.25, min: 11,
       desc: "On SDOT's map with no facility type recorded." },
     { k: "unpaved", fam: "sep", name: "Gravel trail", c: ["#9a3412", "#fb923c"], dash: [2.2, 1.2], w: 1.45,
       desc: "An unpaved regional trail (outside Seattle, from the county's trail data)." },
   ];
   const BIKE_BY = Object.fromEntries(BIKE_KINDS.map((d) => [d.k, d]));
+  // "Show only sharrows", not "sharrowss": a kind's plural, written out where adding an s is wrong
+  const bikePlural = (d) => d.pl || d.name.toLowerCase() + "s";
   const bikeCol = (k, th = theme) => (BIKE_BY[k] || BIKE_BY.trail).c[th === "dark" ? 1 : 0];
   // the map layer each kind is drawn on, and what each key filter shows (a kind or a family)
   const bikeLayerOf = (k) => "trail-" + k;
@@ -1448,7 +1469,8 @@
       // the one-file preview has it inline, so the worker starts from that text instead
       const el = document.getElementById("geom-src");
       const ribbonEl = document.getElementById("ribbons-src");
-      worker = new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl.textContent, "\n", el.textContent], { type: "text/javascript" })));
+      // (the website's geom.js has ribbons.js inside it; the preview keeps both inline)
+      worker = new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl ? ribbonEl.textContent : "", "\n", el.textContent], { type: "text/javascript" })));
       worker.onmessage = (e) => {
         const m = e.data;
         if (m.type === "route") {
@@ -1467,7 +1489,7 @@
         settleBuilds();
       };
       worker.onerror = () => { runHere(); rebuild(); };
-      worker.postMessage({ type: "init", init: engineInit(), ribbonsURL: ribbonEl.src || null });
+      worker.postMessage({ type: "init", init: engineInit(), ribbonsURL: (ribbonEl && ribbonEl.src) || null });
     } catch (err) {
       runHere();
     }
@@ -3918,7 +3940,7 @@
     const at = x.predictedDepartureTime > 0 ? x.predictedDepartureTime : x.scheduledDepartureTime;
     const r = RTMAP.get(x.routeId);
     if (!at || !r || LINEIDX[r.id] == null) return null;
-    return { at, r, toName: tidyHeadsign(x.tripHeadsign), live: !!(x.predicted && x.predictedDepartureTime > 0), vid: x.vehicleId ? plainId(x.vehicleId) : "",
+    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, r, toName: tidyHeadsign(x.tripHeadsign), live: !!(x.predicted && x.predictedDepartureTime > 0), vid: x.vehicleId ? plainId(x.vehicleId) : "",
       occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : x.predictedOccupancy) };
   }
   async function loadStopDepartures(obaId) {
@@ -3972,7 +3994,8 @@
       const k = d.r.id + "|" + d.toName;
       if (last.has(k) && d.at - last.get(k) < 150000) continue;
       last.set(k, d.at);
-      res.push({ t: (d.at - now) / 1000, r: d.r, toName: d.toName, live: d.live, occ: d.occ, vid: d.vid });
+      // s: when the timetable has this trip leaving, which says which planned trip it is
+      res.push({ t: (d.at - now) / 1000, s: d.sch ? (d.sch - now) / 1000 : null, r: d.r, toName: d.toName, live: d.live, occ: d.occ, vid: d.vid });
       if (res.length >= limit) break;
     }
     return res;
@@ -5242,8 +5265,11 @@
       btn.addEventListener("click", () => {
         const cat = btn.dataset.bikeCat || null;
         bikeFacilityFilter = (bikeFacilityFilter === cat && cat !== null) ? null : cat;
+        const hadFocus = document.activeElement === btn;
         applyLayerToggles();
         showHome(true);
+        // the key is drawn again: keep the keyboard on the control that was pressed
+        if (hadFocus) body().querySelector(`[data-bike-cat="${CSS.escape(btn.dataset.bikeCat || "")}"]${btn.classList.contains("bike-filter-pill") ? ".bike-filter-pill" : ".bike-legend-row"}`)?.focus();
       }, opts);
       btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || null); }, opts);
       btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); }, opts);
@@ -5714,16 +5740,16 @@
   }
   function bikeLegendCardHTML() {
     const sh = bikeShares(), f = bikeFacilityFilter;
-    const pill = (cat, label) => `<button type="button" class="bike-filter-pill${(f || "") === cat ? " active" : ""}" data-bike-cat="${cat}">${label}</button>`;
+    const pill = (cat, label) => `<button type="button" class="bike-filter-pill${(f || "") === cat ? " active" : ""}" data-bike-cat="${cat}" aria-pressed="${(f || "") === cat}">${label}</button>`;
     const rows = BIKE_FAMS.map((F) => {
       const ks = BIKE_KINDS.filter((d) => d.fam === F.f && (d.k !== "unknown" || (sh && sh.kind.unknown)));
       if (!ks.length) return "";
       return `<li class="bike-legend-fam" aria-hidden="true">${esc(F.name)}${sh && sh.fam[F.f] && F.f !== "other" ? ` · ${pct(sh.fam[F.f])}` : ""}</li>` + ks.map((d) => `
-          <li class="bike-legend-row${f === d.k ? " active" : ""}" data-bike-cat="${d.k}" title="Show only ${esc(d.name.toLowerCase())}s">
+          <li role="none"><button type="button" class="bike-legend-row${f === d.k ? " active" : ""}" data-bike-cat="${d.k}" aria-pressed="${f === d.k}" title="${f === d.k ? "Show every kind again" : `Show only ${esc(bikePlural(d))}`}">
             <span class="sw">${bikeSwatch(d.k)}</span>
             <span class="lbl"><span class="lbl-name">${esc(d.name)}</span><span class="lbl-desc">${esc(BIKE_SHORT[d.k] || "")}</span></span>
             ${sh && sh.kind[d.k] ? `<span class="lbl-pct">${pct(sh.kind[d.k])}</span>` : ""}
-          </li>`).join("");
+          </button></li>`).join("");
     }).join("");
     return `
       <div class="bike-legend-card">
@@ -6655,8 +6681,12 @@
     const implied = (it, w) => (it.kind === "station" && (/^(station|stations|stn|sta)$/.test(w) || (it.s.kind === "ferry" && /^(ferry|terminal|dock)$/.test(w))))
       || (it.kind === "stop" && /^(stop|bus)$/.test(w));
     const namesKind = words.some((w) => /^(station|stn|sta|terminal)$/.test(w));
+    // a number matches a whole number: "545" finds route 545 and stop code 545, not "15451 NE 24th"
+    // or a landmark whose description mentions route 5450
+    const numRe = new Map(words.filter((w) => /^\d+$/.test(w)).map((w) => [w, new RegExp(`(^|\\D)${w}(\\D|$)`)]));
+    const has = (key, w) => (numRe.has(w) ? numRe.get(w).test(key) : key.includes(w));
     for (const it of searchIndex) {
-      if (!words.every((w) => it.key.includes(w) || implied(it, w))) continue;
+      if (!words.every((w) => has(it.key, w) || implied(it, w))) continue;
       let score = it.kind === "route" ? 0 : it.kind === "guide" ? 4 : it.kind === "dest" ? 6 : it.kind === "station" ? 10 : it.kind === "pr" ? 12 : it.kind === "trail" ? 14 : it.kind === "hill" ? 16 : 20;
       if (it.kind === "route" && (it.label === q || it.r.short.toLowerCase() === q)) score -= 100;
       if (it.kind === "guide" && (q.includes("legend") || q.includes("guide") || q.includes("through") || q.includes("transfer") || q.includes("symbol") || q.includes("run") || q.includes("badge"))) score -= 50;
@@ -7198,7 +7228,10 @@
       }
       lastTransitItems = search(val);
       activeSearchIdx = lastTransitItems.length ? 0 : -1;
-      const willGeocode = val.length >= 3;
+      // a bare number that is a route is a route: an address lookup for "545" only adds houses
+      // numbered 545 on some street
+      const routeNumber = /^\d+[a-z]?$/i.test(val) && lastTransitItems.some((it) => it.kind === "route" && (it.label === val.toLowerCase() || it.r.short.toLowerCase() === val.toLowerCase()));
+      const willGeocode = val.length >= 3 && !routeNumber;
       renderResults(lastTransitItems, [], willGeocode && !lastTransitItems.length);
 
       if (willGeocode) {
@@ -8698,7 +8731,17 @@
     // 1. Live departures check from agency
     const live = isFuturePlan ? [] : liveDepartures(sIds, 30);
     if (live && live.length) {
-      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d));
+      // The agency's prediction for the trip this card rides, not just the route's next bus (Dec 11:
+      // three cards for the 9:28, 9:58 and 10:28 PM buses all said "in 4 min · 8:58 PM", a bus the
+      // rider couldn't walk to in time). The timetable time names the trip; with none, the
+      // prediction has to sit within three minutes of the planned departure.
+      const nowWall = planningTime.date instanceof Date ? planningTime.date.getTime() : Date.now();
+      const sinceNow = (Date.now() - nowWall) / 1000;
+      const plannedDep = plannedTrip && Number.isFinite(plannedTrip.depSec) ? plannedTrip.depSec : null;
+      const sameTrip = (d) => plannedDep == null ? true
+        : d.s != null ? Math.abs(planningTime.secs + sinceNow + d.s - plannedDep) <= 90
+        : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
+      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d) && sameTrip(d));
       if (match) {
         const waitMin = Math.max(0, Math.round(match.t / 60));
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
@@ -8713,7 +8756,7 @@
           text,
           clock: clockStr,
           routeLabel: route.short || route.label,
-          desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `Soonest ${vehWord} in ${waitMin} min (${tag} · ${clockStr})`
+          desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${tag} · ${clockStr})`
         };
       }
     }
@@ -8733,7 +8776,7 @@
         text,
         clock: clockStr,
         routeLabel: route.short || route.label,
-        desc: isFuturePlan ? `Scheduled ${vehWord} departure at ${clockStr}` : (waitMin === 0 ? `Scheduled ${vehWord} now (${clockStr})` : `Soonest ${vehWord} in ${waitMin} min (${clockStr})`)
+        desc: isFuturePlan ? `Scheduled ${vehWord} departure at ${clockStr}` : (waitMin === 0 ? `Scheduled ${vehWord} now (${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${clockStr})`)
       };
     }
 
@@ -9066,13 +9109,37 @@
       }
       allItins.sort((a, b) => (a.arrivalSec ?? 0) - (b.arrivalSec ?? 0) || (a.rides ?? 0) - (b.rides ?? 0));
     }
-    currentItineraries = allItins;
+    currentItineraries = groupTripRuns(allItins);
     selectedItinerary = currentItineraries[0] || null;
     panelView = "directions";
     renderTripPlanView();
     if (selectedItinerary) renderTripOnMap(selectedItinerary, { fit: true });
     else clearTripMap();
   }
+
+  // Later departures of the same ride (same routes, boarding and getting off at the same stops) are
+  // one card with its departure times on it, not a card each (Dec 11: three identical 255 cards).
+  // The card stands for its first run in the list; .runs holds every run in departure order.
+  function groupTripRuns(list) {
+    const byKey = new Map(), out = [];
+    for (const it of list) {
+      const key = it.type === "walk" || !it.sig ? null : it.sig.split("#")[0];
+      const head = key != null ? byKey.get(key) : null;
+      if (head) {
+        head.runs.push(it);
+        for (const t of it.tags || []) if (!head.tags.includes(t)) head.tags.push(t);
+        continue;
+      }
+      it.runs = [it];
+      it.tags = it.tags || [];
+      if (key != null) byKey.set(key, it);
+      out.push(it);
+    }
+    for (const it of out) it.runs.sort((a, b) => a.departSec - b.departSec);
+    return out;
+  }
+  // the run a card shows: the chosen one when the card is chosen, else its first
+  const runOf = (grp) => (grp && grp.runs && grp.runs.includes(selectedItinerary) ? selectedItinerary : grp);
 
   function renderTripPlanView() {
     if (dirOrigin && dirDest) {
@@ -9143,8 +9210,10 @@
     const origTitle = dirOrigin.isLocation ? "Your location" : dirOrigin.name;
     const destTitle = dirDest.isLocation ? "Your location" : dirDest.name;
 
-    const cardsHtml = currentItineraries.map((it, idx) => {
-      const isAct = it === cur;
+    const cardsHtml = currentItineraries.map((grp, idx) => {
+      const runs = grp.runs || [grp];
+      const isAct = runs.includes(cur);
+      const it = runOf(grp);
       const soonest = getSoonestBus(it);
       let badgeHtml = "";
       let descHtml = "";
@@ -9175,9 +9244,10 @@
         <span class="soonest-text">${soonest.text}${soonest.clock ? ` · ${soonest.clock}` : ""}</span>
       </span>` : "";
 
+      const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `Soonest ${soonest.vehWord || "departure"}${(it.type === "transfer" || it.type === "multi") && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""}:`;
+        : `${vw}${(it.type === "transfer" || it.type === "multi") && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${soonest.clock}</b>` : `<b>Walk anytime</b>`)
         : `<b>${soonest.text}</b>${soonest.clock ? ` (${soonest.clock})` : ""}`;
@@ -9188,21 +9258,38 @@
       </div>` : "";
 
       const cardTitle = it.type === "walk" ? "Walk only" : (it.type === "direct" ? it.route.label : it.type === "multi" ? it.legs.map((leg) => leg.route.label).join(" to ") : `${it.r1.label} to ${it.r2.label}`);
-      const cardAria = `Option ${idx + 1}: ${cardTitle}, ${it.totalDuration} minutes. ${soonest ? soonest.desc : ""}`;
+      // "Leaving now": the card's big number is the trip itself (leave to arrive), so say so, and say
+      // how long from now until you're there (a train 2 min away with a 3 min ride is there in 5)
+      const nowMode = it.planningTime && it.planningTime.mode === "leave-now" && it.type !== "walk" && it.arrivalSec != null;
+      const thereIn = nowMode ? clockSpanMin(it.planningTime, it.planningTime.secs, it.arrivalSec) : null;
+      // the same ride at other times: one button each, "Leave in 29 min · 9:23 PM" when leaving now
+      const runsHtml = runs.length > 1 ? `<div class="trip-runs" role="group" aria-label="Other times for this trip">
+        <span class="trip-runs-label">${nowMode ? "Leave in" : "Leave at"}</span>
+        ${runs.map((r, k) => {
+          const clock = tripClock(r.planningTime, r.departSec);
+          const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec) : null;
+          const on = r === it;
+          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${mins} minutes`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
+        }).join("")}
+      </div>` : "";
+      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${thereIn} minutes from now` : ""}. ${soonest ? soonest.desc : ""}`;
 
-      return `<button type="button" class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}" aria-label="${esc(cardAria)}">
+      return `<div class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}">
+        <button type="button" class="trip-card-main" aria-label="${esc(cardAria)}"${isAct ? ' aria-current="true"' : ""}>
         <div class="trip-card-head">
           <div class="trip-card-headline">
-            <span class="trip-time">${it.totalDuration} min</span>
-            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}</span>` : ""}
+            <span class="trip-time" title="From leaving to arriving">${it.totalDuration} min<span class="trip-time-unit"> trip</span></span>
+            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
             ${soonestPillHtml}
           </div>
-          ${(it.tags || []).length ? `<span class="trip-tags">${(it.tags.length >= 3 ? ["Best"] : it.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
+          ${(grp.tags || []).length ? `<span class="trip-tags">${(grp.tags.length >= 3 ? ["Best"] : grp.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
         </div>
         <div class="trip-ribbon">${badgeHtml}</div>
         <div class="trip-desc">${descHtml}</div>
+        </button>
+        ${runsHtml}
         ${soonestFootHtml}
-      </button>`;
+      </div>`;
     }).join("");
 
     const origBadge = dirOrigin.isLocation ? { bg: "#2563eb", label: "Your location" } : (dirOrigin.badge || getPlaceBadge(dirOrigin));
@@ -9257,7 +9344,7 @@
           <span class="step-icon transit">${modeIcon(cur.route)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.route)} towards ${esc(String(cur.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
           </div>
         </div>
         <div class="step-row">
@@ -9297,7 +9384,7 @@
           <span class="step-icon transit">${modeIcon(cur.r1)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.r1)} towards ${esc(String(cur.p1.headsign || "Transfer").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${cur.numStops1} stops</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${cur.numStops1} stops</div>
           </div>
         </div>
         <div class="step-row">
@@ -9336,7 +9423,7 @@
       rows.push(`<div class="step-row"><span class="step-line"></span>${origIconHtml}<div class="step-content"><div class="step-main">Start at ${esc(origTitle)}</div></div></div>`);
       if ((cur.walk1Dist ?? 99) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
       cur.legs.forEach((leg, index) => {
-        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : "";
+        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : "";
         rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon transit">${modeIcon(leg.route)}</span><div class="step-content"><div class="step-main">Board ${badgeHTML(leg.route)} towards ${esc(String(leg.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div><div class="step-meta">${firstDeparture}${leg.rideTime} min · ${leg.numStops} stop${leg.numStops === 1 ? "" : "s"}</div></div></div>`);
         if (index < cur.legs.length - 1) {
           const next = cur.legs[index + 1];
@@ -9400,11 +9487,11 @@
       renderTripPlanView();
     });
     let tripHoverTimer = null;
-    for (const b of body().querySelectorAll("[data-plan-idx]")) {
+    for (const b of body().querySelectorAll(".trip-card[data-plan-idx]")) {
       b.addEventListener("mouseenter", () => {
         clearTimeout(tripHoverTimer);
         const idx = +b.dataset.planIdx;
-        const it = currentItineraries[idx];
+        const it = runOf(currentItineraries[idx]);
         if (it) {
           b.classList.add("is-hovered");
           renderTripOnMap(it, { fit: false, isHover: true });
@@ -9419,15 +9506,26 @@
           }
         }, 70);
       });
-      b.addEventListener("click", () => {
+      b.addEventListener("click", (e) => {
         clearTimeout(tripHoverTimer);
-        const idx = +b.dataset.planIdx;
-        if (currentItineraries[idx]) {
-          selectedItinerary = currentItineraries[idx];
-          renderTripPlanView();
-          renderTripOnMap(selectedItinerary, { fit: false });
-        }
+        const grp = currentItineraries[+b.dataset.planIdx];
+        if (!grp) return;
+        const chip = e.target.closest && e.target.closest("[data-run-idx]");
+        const pick = chip ? (grp.runs || [grp])[+chip.dataset.runIdx] : runOf(grp);
+        if (!pick) return;
+        selectedItinerary = pick;
+        renderTripPlanView();
+        renderTripOnMap(selectedItinerary, { fit: false });
+        // a departure time was chosen: keep the keyboard where it was
+        if (chip) body().querySelector(`.trip-card[data-plan-idx="${b.dataset.planIdx}"] [data-run-idx="${chip.dataset.runIdx}"]`)?.focus();
       });
+      // pointing at another time shows that run on the map; leaving the card puts the chosen one back
+      for (const chip of b.querySelectorAll("[data-run-idx]")) {
+        chip.addEventListener("mouseenter", () => {
+          const r = (currentItineraries[+b.dataset.planIdx]?.runs || [])[+chip.dataset.runIdx];
+          if (r) renderTripOnMap(r, { fit: false, isHover: true });
+        });
+      }
     }
 
     body().querySelectorAll("[data-plan-route]").forEach((badge) => {
@@ -9453,9 +9551,9 @@
     if (allBoardStops.length) {
       ensureDepartures(allBoardStops, () => {
         if (panelView === "directions") {
-          for (const card of body().querySelectorAll("[data-plan-idx]")) {
+          for (const card of body().querySelectorAll(".trip-card[data-plan-idx]")) {
             const idx = +card.dataset.planIdx;
-            const it = currentItineraries[idx];
+            const it = runOf(currentItineraries[idx]);
             if (!it) continue;
             const updated = getSoonestBus(it);
             if (!updated) continue;
@@ -11049,6 +11147,7 @@
     });
     map.on("zoom", onZoom);
     map.on("moveend", onMoveEnd);
+    map.on("moveend", () => { if (window.__offlineRemember) window.__offlineRemember(); }); // keep this place's street detail for offline
     // tags are placed afresh after a move: re-take the hovered route's tags once they settle
     map.on("moveend", () => { if (hovDim.ids) map.once("idle", () => { if (hovDim.ids) { hovDim.key = hovDim.key || " "; hoverTags(); } }); });
     // anything drawn as a button but not built as one (role="button") opens with Enter and Space, as it does with a click
@@ -11711,6 +11810,18 @@
       idle: () => new Promise((res) => { if (!inFlight && !queued && !needsRebuild) res(); else idleWaiters.push(res); }),
     };
     map.touchZoomRotate.disableRotation();
+    // A detail block that isn't there is expected (see TileGap): the base map stands in for it.
+    // Every other map error still reaches the console, as it would with no listener.
+    map.on("error", (e) => {
+      const err = e && e.error;
+      if (err && (err.name === "TileGap" || /^tile-gap:/.test(err.message || ""))) return;
+      console.error(err || e);
+    });
+    // Back online after drawing from the saved base map: ask again for the detail that was missing.
+    if (!live) window.addEventListener("online", () => {
+      const src = map.getSource("base");
+      if (src && src.setTiles) src.setTiles(["atlas://{z}/{x}/{y}"]);
+    });
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.on("styleimagemissing", (e) => {
       if (e.id.startsWith("veh:") || e.id.startsWith("vdir:") || e.id.startsWith("vglyph:")) drawVehicle(e.id);
@@ -11765,10 +11876,9 @@
       setupInteraction();
       showHome();
       applyHash();
-      if (typeof warmOfflineCache === "function") warmOfflineCache(false);
       loadSchedule().then(() => {
         if (selected?.type === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
-        if (typeof warmOfflineCache === "function") warmOfflineCache(true);
+        if (typeof warmOfflineCache === "function") warmOfflineCache();
       });
       pollAlerts();
       setupOfflineNotice();
@@ -12157,47 +12267,105 @@
     window.addEventListener("hashchange", applyHash);
     window.addEventListener("popstate", () => { if (appPushes > 0) appPushes--; applyHash(true); });
     let warmPromise = null;
-    window.warmOfflineCache = async function warmOfflineCache(includeSchedule = true) {
-      if (!("caches" in window)) return;
-      if (warmPromise) await warmPromise;
-      warmPromise = (async () => {
-        const coreUrls = [
-          "data/routes.json", "data/network.json", "data/stops.json",
-          "data/areas.json?v=20261106_sdot", "data/bikes.json", "tiles/manifest.json"
-        ];
-        const schedUrls = includeSchedule ? ["data/water.json", "data/schedule.json"] : [];
-        const dataUrls = [...coreUrls, ...schedUrls];
-        // tile archives are stored by loadArchive as each one downloads (and by the service worker,
-        // cache-first); fetching them again here with only-if-cached raced that store and logged
-        // net::ERR_CACHE_MISS errors. Only the glyph pack is left to keep.
-        const tileUrls = ["fonts/glyphs.json"];
-        try {
-          const sw = navigator.serviceWorker?.controller;
-          if (sw) {
-            sw.postMessage({ type: "CACHE_URLS", cache: "data", urls: dataUrls });
-            sw.postMessage({ type: "CACHE_URLS", cache: "tiles", urls: tileUrls });
+    // What a visit leaves behind for the next one without a network (the service worker serves it):
+    // - the data, as one complete set named by window.ATLAS_DATA (build_site.py). The set is
+    //   written whole and only then replaces the previous one, so an offline visit never mixes
+    //   one release's network with another's timetable or stops.
+    // - the base map (tiles/base.txt, about 13 MB over the wire, zooms 0-12 for the whole region)
+    //   and the label glyphs. A normal visit draws OpenFreeMap's live tiles and never opened the
+    //   bundled base map, so without this an offline reload had transit lines on a blank page.
+    //   Skipped when the browser asks to save data.
+    // - the street-level detail blocks of the places looked at closely, newest first, up to
+    //   OFFLINE_DETAIL_MB (rememberDetail below). Elsewhere the base map stands in, enlarged.
+    const DATA_PREFIX = "seattle-transit-data-";
+    const OFFLINE_DATA_URLS = ["data/routes.json", "data/network.json", "data/stops.json", "data/areas.json?v=20261106_sdot",
+      "data/bikes.json", "data/water.json", "data/schedule.json", "tiles/manifest.json"];
+    const OFFLINE_DETAIL_MB = 24;
+    const saveData = () => Boolean(navigator.connection && navigator.connection.saveData);
+    async function saveDataSet() {
+      const ver = window.ATLAS_DATA || (META && META.built) || "dev";
+      const name = DATA_PREFIX + ver;
+      const c = await caches.open(name);
+      if (!(await c.match("offline-set-complete"))) {
+        for (const u of OFFLINE_DATA_URLS) {
+          if (await c.match(u)) continue;
+          const r = await fetch(u, { cache: "force-cache" }); // mostly from the HTTP cache this visit filled
+          if (!r.ok) throw new Error(`${u}: ${r.status}`);
+          await c.put(u, r);
+        }
+        await c.put("offline-set-complete", new Response(ver));
+      }
+      // only once the new set is whole: the older sets (and the pre-Dec 2026 "-v1" cache) go
+      for (const k of await caches.keys()) if (k.startsWith(DATA_PREFIX) && k !== name) await caches.delete(k);
+    }
+    async function saveTiles(names) {
+      if (!MANIFEST) return;
+      const tc = await caches.open(TILE_CACHE);
+      const want = new Set(names.filter((n) => MANIFEST.archives[n]).map(archiveURL));
+      for (const u of [...want, "fonts/glyphs.json"]) {
+        if (await tc.match(u)) continue;
+        // through the service worker when it controls the page (it keeps what it fetches);
+        // the page keeps it itself otherwise
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) { await tc.put(u, r); continue; }
+        // the worker keeps it as it passes; if it hasn't (Dec 12: in live mode the detail blocks
+        // of the place looked at never reached the cache), the page keeps its own copy
+        const keep = r.clone();
+        await r.arrayBuffer();
+        if (!(await tc.match(u))) await tc.put(u, keep);
+      }
+      // drop archives of another tile build, and detail blocks no longer remembered
+      const keepDetail = new Set(detailList().map(archiveURL));
+      for (const req of await tc.keys()) {
+        const u = new URL(req.url), path = u.pathname.replace(/^.*\/tiles\//, "");
+        if (!/\.txt$/.test(path)) continue;
+        const name = path.replace(/\.txt$/, ""), rel = archiveURL(name);
+        const stale = u.searchParams.get("v") !== (MANIFEST.version || null);
+        if (stale || (name !== "base" && !keepDetail.has(rel) && !want.has(rel))) await tc.delete(req);
+      }
+    }
+    // the detail blocks of the places looked at closely, newest first, as many as fit OFFLINE_DETAIL_MB
+    const detailList = () => { try { return JSON.parse(localStorage.getItem("offlineDetail") || "[]"); } catch { return []; } };
+    let detailTimer = 0;
+    function rememberDetail() {
+      clearTimeout(detailTimer);
+      detailTimer = setTimeout(() => {
+        const B = MANIFEST && MANIFEST.blocks;
+        if (!B || !map || map.getZoom() < B.fromZoom - 0.5 || saveData() || !navigator.onLine) return;
+        const b = map.getBounds(), n = 1 << 14;
+        const tx = (lon) => Math.floor((lon + 180) / 360 * n);
+        const ty = (lat) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+        const seen = [];
+        for (let bx = tx(b.getWest()) >> B.shift; bx <= tx(b.getEast()) >> B.shift; bx++)
+          for (let by = ty(b.getNorth()) >> B.shift; by <= ty(b.getSouth()) >> B.shift; by++) {
+            const name = `d-${bx}-${by}`;
+            if (MANIFEST.archives[name]) seen.push(name);
           }
-          const dc = await caches.open("seattle-transit-data-v1");
-          await Promise.allSettled(dataUrls.map(async (u) => {
-            if (await dc.match(u)) return;
-            const r = await fetch(u, { cache: "force-cache" });
-            if (r && r.ok) await dc.put(u, r);
-          }));
-          const tc = await caches.open("seattle-transit-tiles-v1");
-          await Promise.allSettled(tileUrls.map(async (u) => {
-            if (await tc.match(u)) return;
-            const r = await fetch(u, { cache: "force-cache" });
-            if (r && r.ok) await tc.put(u, r);
-          }));
-        } catch (e) { /* offline storage quota or sandbox unavailable */ }
+        if (!seen.length || seen.length > 6) return; // a close look, not a sweep across the region
+        let list = [...seen, ...detailList().filter((x) => !seen.includes(x))], mb = 0;
+        list = list.filter((x) => (mb += (MANIFEST.archives[x] ? MANIFEST.archives[x].bytes : 0) / 1e6) <= OFFLINE_DETAIL_MB || x === list[0]);
+        try { localStorage.setItem("offlineDetail", JSON.stringify(list)); } catch { /* private mode */ }
+        if ("caches" in window) saveTiles(seen).catch((e) => { window.__offlineSaveError = String(e && e.message || e); });
+      }, 4000);
+    }
+    window.__offlineRemember = rememberDetail;
+    window.warmOfflineCache = async function warmOfflineCache() {
+      if (!("caches" in window) || !navigator.onLine) return;
+      if (warmPromise) return warmPromise;
+      warmPromise = (async () => {
+        const done = { data: false, tiles: false };
+        try { await saveDataSet(); done.data = true; } catch (e) { /* storage full or a file missing: the previous set stays */ }
+        try { await saveTiles(saveData() ? [] : ["base"]); done.tiles = true; } catch (e) { /* storage full */ }
+        return done;
       })().finally(() => { warmPromise = null; });
       return warmPromise;
     };
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-      navigator.serviceWorker.addEventListener("controllerchange", () => { if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED); });
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (typeof warmOfflineCache === "function") warmOfflineCache(); });
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
-          if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED);
+          if (typeof warmOfflineCache === "function") warmOfflineCache();
         }).catch(() => {});
       });
     }

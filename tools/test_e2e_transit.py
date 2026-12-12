@@ -1017,7 +1017,7 @@ class TestTier2BoundaryAndCornerCases(E2EBaseTestCase):
             from unittest.mock import patch
             with patch.object(build_site, "SITE", td):
                 html = build_site.build_website(page, "styles", "app", "geom", "ribbons", [], False)
-                self.assertTrue((Path(td) / "ribbons.js").exists())
+                self.assertIn("ribbons", (Path(td) / "geom.js").read_text())
                 self.assertGreater(len(html), 0)
 
     def test_t2_f13_02_content_hash_changes_on_modification(self):

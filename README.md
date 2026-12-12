@@ -38,8 +38,8 @@ pipeline/         Python build steps (run in this order by build_all.py)
   tidy_junctions.py  folds small junction knots and removes stray stubs
   repair_network.py restores gaps and turnarounds from route shapes and simplifies to 2 m
   merge_parallel.py  (run by repair_network) puts routes repaired along one street on one edge
-  build_site.py     builds the page from web/: site/index.html with app.js, app.css, geom.js,
-                    ribbons.js and logos/ beside it (+ artifact.html, one self-contained file)
+  build_site.py     builds the page from web/: site/index.html with app.js, app.css, geom.js
+                    (ribbons.js inside it) and logos/ beside it (+ artifact.html, one self-contained file)
 web/              page template, styles, app script, geom.js (layout) and ribbons.js (drawing)
 site/             the finished static site (this is what gets published); its data/, tiles/
                   and fonts/ are committed, the page files are built on deploy

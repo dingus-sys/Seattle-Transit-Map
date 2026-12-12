@@ -94,12 +94,25 @@ def is_holiday(day):
     return len(USFederalHolidayCalendar().holidays(pd.Timestamp(day), pd.Timestamp(day))) > 0
 
 
+MAP_TZ = "America/Los_Angeles"
+
+
+def service_today():
+    """The date the build is for: Seattle's date (a GitHub runner's clock is UTC, so a run
+    started after 4 PM Pacific took tomorrow for today), or TRANSIT_TODAY=YYYYMMDD, which makes
+    a rebuild (and the tests) give the same answer whatever day it runs on."""
+    v = os.environ.get("TRANSIT_TODAY")
+    if v:
+        return dt.datetime.strptime(v, "%Y%m%d").date()
+    return dt.datetime.now(ZoneInfo(MAP_TZ)).date()
+
+
 def sample_days(today=None):
     """Next Wednesday, Saturday and Sunday (today counts) that aren't a federal holiday, used as
     typical service days. Holiday timetables drop weekday-only routes (Kitsap's commuter and school
     runs, Metro's peak-only routes), so a holiday sample day would take them off the map: on
     Veterans Day 2026 that dropped 47 Kitsap and 6 Metro routes."""
-    today = today or dt.date.today()
+    today = today or service_today()
 
     def nxt(wd):
         d = today + dt.timedelta(days=(wd - today.weekday()) % 7)
@@ -145,7 +158,6 @@ def fetch(url, dest):
     raise last_err
 
 
-MAP_TZ = "America/Los_Angeles"
 # a gap this long between two consecutive stops is a feed error, not a timetable: no vehicle on
 # this map takes more than eight hours between two stops
 MAX_SEGMENT_SEC = 8 * 3600
@@ -158,7 +170,7 @@ def tz_shift_sec(feed_tz, when=None):
     same dates, so one offset serves every day of the year."""
     if not feed_tz or feed_tz == MAP_TZ:
         return 0
-    when = when or dt.datetime.combine(dt.date.today(), dt.time(12))
+    when = when or dt.datetime.combine(service_today(), dt.time(12))
     off = lambda z: ZoneInfo(z).utcoffset(when.replace(tzinfo=None)).total_seconds()  # noqa: E731
     return int(off(MAP_TZ) - off(feed_tz))
 
@@ -345,7 +357,7 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
     }
 
 
-def _feed_window(tbl):
+def _feed_window(tbl, today=None):
     cal, cal_dates = tbl["cal"], tbl["cal_dates"]
     used = set(tbl["trips"].service_id)
     starts = []
@@ -358,7 +370,7 @@ def _feed_window(tbl):
         if len(cd_used):
             starts.append(cd_used.date.min())
     cal_min = min(starts) if starts else None
-    today = dt.date.today()
+    today = today or service_today()
     first_active = None
     for off in range(60):
         ymd = (today + dt.timedelta(days=off)).strftime("%Y%m%d")
@@ -368,15 +380,28 @@ def _feed_window(tbl):
     return cal_min, first_active
 
 
-def load_feeds():
+def bridge_cutoff(cal_min, first_active, today):
+    """Last date to take from the feed that runs now, when a newly published feed starts in the
+    future (a pick change: Pierce Transit's December 2026 feed starts Sunday the 13th, the one
+    before it ends Saturday the 12th). None when the feed already runs today.
+    Dates are YYYYMMDD; `today` is a date."""
+    today_ymd = today.strftime("%Y%m%d")
+    if not (first_active is None or (first_active > today_ymd and (cal_min is None or cal_min > today_ymd))):
+        return None
+    cutoff = ((dt.datetime.strptime(first_active, "%Y%m%d").date() - dt.timedelta(days=1)).strftime("%Y%m%d")
+              if first_active else (today + dt.timedelta(days=60)).strftime("%Y%m%d"))
+    return cutoff if cutoff >= today_ymd else None
+
+
+def load_feeds(feeds=None, today=None):
     """Read every feed in config.FEEDS into combined tables with feed-prefixed ids."""
     os.makedirs(FEED_DIR, exist_ok=True)
     parts = defaultdict(list)
     versions = {}
-    today = dt.date.today()
+    today = today or service_today()
     today_ymd = today.strftime("%Y%m%d")
     fresh = bool(os.environ.get("FRESH_FEEDS"))
-    for f in FEEDS:
+    for f in (FEEDS if feeds is None else feeds):
         key = f["key"]
         path = os.path.join(FEED_DIR, f"{key}.zip")
         prev_path = path + ".prev"
@@ -405,41 +430,39 @@ def load_feeds():
         tbl = _read_feed_zip(z, f)
         if tbl is None:
             continue
-        cal_min, first_active = _feed_window(tbl)
+        cal_min, first_active = _feed_window(tbl, today)
         # If a newly published feed starts in the future (pick change), bridge pre-pick active
         # service from the fallback or prior cached zip so today's routes stay live and routable.
-        if first_active is None or (first_active > today_ymd and (cal_min is None or cal_min > today_ymd)):
-            cutoff = ((dt.datetime.strptime(first_active, "%Y%m%d").date() - dt.timedelta(days=1)).strftime("%Y%m%d")
-                      if first_active else (today + dt.timedelta(days=60)).strftime("%Y%m%d"))
-            if cutoff >= today_ymd:
-                bridge = None
-                bridge_src = None
-                candidates = []
-                if not used_fallback and f.get("fallback"):
-                    bpath = path + ".bridge"
-                    try:
-                        fetch(f["fallback"], bpath)
-                        candidates.append(("fallback", bpath))
-                    except Exception as e:
-                        print(f"  ! {key}: bridge fallback failed ({e})")
-                if os.path.exists(prev_path):
-                    candidates.append(("prev-cache", prev_path))
-                for label, bpath in candidates:
-                    try:
-                        zb = zipfile.ZipFile(bpath)
-                        bridge = _read_feed_zip(zb, f, id_tag=f"{key}~pre", min_date=today_ymd, max_date=cutoff)
-                        if bridge is not None:
-                            bridge_src = label
-                            break
-                    except Exception as e:
-                        print(f"  ! {key}: bridge {label} failed ({e})")
-                if bridge is not None:
-                    tbl["routes"] = pd.concat([tbl["routes"], bridge["routes"]], ignore_index=True).drop_duplicates("route_id", keep="first")
-                    tbl["stops"] = pd.concat([tbl["stops"], bridge["stops"]], ignore_index=True).drop_duplicates("stop_id", keep="first")
-                    for k in ("trips", "cal", "cal_dates", "st", "transfers", "shapes"):
-                        items = [x for x in (tbl[k], bridge[k]) if x is not None and len(x)]
-                        tbl[k] = pd.concat(items, ignore_index=True) if items else None
-                    print(f"  {key}: bridged pre-pick active service ({today_ymd}..{cutoff}) from {bridge_src}")
+        cutoff = bridge_cutoff(cal_min, first_active, today)
+        if cutoff is not None:
+            bridge = None
+            bridge_src = None
+            candidates = []
+            if not used_fallback and f.get("fallback"):
+                bpath = path + ".bridge"
+                try:
+                    fetch(f["fallback"], bpath)
+                    candidates.append(("fallback", bpath))
+                except Exception as e:
+                    print(f"  ! {key}: bridge fallback failed ({e})")
+            if os.path.exists(prev_path):
+                candidates.append(("prev-cache", prev_path))
+            for label, bpath in candidates:
+                try:
+                    zb = zipfile.ZipFile(bpath)
+                    bridge = _read_feed_zip(zb, f, id_tag=f"{key}~pre", min_date=today_ymd, max_date=cutoff)
+                    if bridge is not None:
+                        bridge_src = label
+                        break
+                except Exception as e:
+                    print(f"  ! {key}: bridge {label} failed ({e})")
+            if bridge is not None:
+                tbl["routes"] = pd.concat([tbl["routes"], bridge["routes"]], ignore_index=True).drop_duplicates("route_id", keep="first")
+                tbl["stops"] = pd.concat([tbl["stops"], bridge["stops"]], ignore_index=True).drop_duplicates("stop_id", keep="first")
+                for k in ("trips", "cal", "cal_dates", "st", "transfers", "shapes"):
+                    items = [x for x in (tbl[k], bridge[k]) if x is not None and len(x)]
+                    tbl[k] = pd.concat(items, ignore_index=True) if items else None
+                print(f"  {key}: bridged pre-pick active service ({today_ymd}..{cutoff}) from {bridge_src}")
         if os.path.exists(prev_path):
             os.remove(prev_path)
         for k in ("routes", "trips", "cal", "cal_dates", "stops", "st", "transfers", "shapes"):
@@ -870,7 +893,7 @@ def main():
         })
     os.makedirs(DATA, exist_ok=True)
     meta = {
-        "built": dt.date.today().isoformat(),
+        "built": service_today().isoformat(),
         "days": DAYS,
         "periods": [[k, label, h0, h1] for k, label, h0, h1 in PERIODS],
         "categories": CATEGORIES,
@@ -902,7 +925,7 @@ def horizon_services(cal, cal_dates):
     """[(yyyymmdd, day type, services running)] for every date the planner can look at."""
     if cal is None:
         return []
-    today = dt.date.today()
+    today = service_today()
     out = []
     for i in range(SPECIAL_HORIZON_DAYS):
         d = today + dt.timedelta(days=i)
@@ -1176,6 +1199,8 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     through = stay_aboard_links(trip_meta, coord)
     xfer = transfer_rules(transfers, gtfs_to_slug, slug_index)
     out = {"dates": DAYS, "patterns": pat_out, "days": days, "special": special, "variants": variants}
+    if horizon:  # the dates the special-date search covered (the gate in check_schedule_release reads it)
+        out["horizon"] = [horizon[0][0], len(horizon)]
     if through:
         out["through"] = through
     if xfer:

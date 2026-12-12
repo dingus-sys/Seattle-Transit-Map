@@ -1,7 +1,9 @@
 /* Puget Sound Transit Map service worker - Reliable Offline & Dynamic Cache */
 const CACHE_PREFIX = "seattle-transit-shell-";
 const CACHE_NAME = "seattle-transit-shell-/*SW_VERSION*/";
-const DATA_CACHE = "seattle-transit-data-v1";
+// Data is kept by the page (warmOfflineCache in app.js) as whole sets, one cache per release,
+// named "seattle-transit-data-<hash>"; this worker only reads them when the network is gone.
+const DATA_PREFIX = "seattle-transit-data-";
 const TILE_CACHE = "seattle-transit-tiles-v1";
 // The page shell only. Core data files (~4-5 MB) are cached from the browser's preload/HTTP
 // cache after boot() finishes so the first visit never downloads them twice.
@@ -36,7 +38,7 @@ async function precache() {
         const u = m[1];
         if (/^(https?:)?\/\//.test(u) && !/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(u)) continue;
         if (/^(data:|blob:|mailto:|javascript:)/.test(u)) continue;
-        if (/(^|\/)data\//.test(u)) continue; // preloaded data: cached post-boot via DATA_CACHE
+        if (/(^|\/)data\//.test(u)) continue; // data is saved as one complete set after boot (warmOfflineCache)
         if (/\.(js|css|json|svg|png|webp|ico|webmanifest)(\?|$)/.test(u)) urls.add(u);
       }
     }
@@ -66,19 +68,32 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Older pages asked the worker to keep files for them; the page keeps them itself now. Tiles are
+// still accepted (the worker keeps what it fetches below anyway).
 self.addEventListener("message", (event) => {
   const msg = event.data;
-  if (!msg || msg.type !== "CACHE_URLS" || !Array.isArray(msg.urls)) return;
-  const targetCache = msg.cache === "tiles" ? TILE_CACHE : DATA_CACHE;
+  if (!msg || msg.type !== "CACHE_URLS" || !Array.isArray(msg.urls) || msg.cache !== "tiles") return;
   event.waitUntil((async () => {
-    const cache = await caches.open(targetCache);
+    const cache = await caches.open(TILE_CACHE);
     await Promise.allSettled(msg.urls.map(async (u) => {
       if (await cache.match(u)) return;
-      const r = await fetch(u, { cache: "force-cache" }); // from the HTTP cache the page just filled
+      const r = await fetch(u, { cache: "force-cache" });
       if (r && r.ok && (r.type === "basic" || r.type === "cors")) await cache.put(u, r);
     }));
   })().catch(() => {}));
 });
+
+// The newest complete data set has the answer; a set still being written has no marker yet.
+async function fromDataSets(req) {
+  const names = (await caches.keys()).filter((k) => k.startsWith(DATA_PREFIX)).reverse();
+  for (const n of names) {
+    const c = await caches.open(n);
+    if (!(await c.match("offline-set-complete"))) continue;
+    const hit = await c.match(req);
+    if (hit) return hit;
+  }
+  return null;
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
@@ -111,23 +126,20 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Transit and map data: Network-first with persistent DATA_CACHE fallback
-  if (url.pathname.includes("/data/")) {
+  // Transit data and the tile manifest: always the network when there is one (a release's data
+  // must never be held back by an old copy), the last complete saved set when there isn't
+  if (url.pathname.includes("/data/") || /\/tiles\/manifest\.json$/.test(url.pathname)) {
     event.respondWith(
-      fetch(req).then((response) => {
-        if (response && response.status === 200) {
-          event.waitUntil(safePut(DATA_CACHE, req, response.clone()));
-        }
-        return response;
-      }).catch(async () => (await caches.match(req)) || Response.error())
+      fetch(req).catch(async () => (await fromDataSets(req)) || Response.error())
     );
     return;
   }
 
-  // Bundled tile archives & local glyph/font packs: Cache-first in persistent TILE_CACHE
+  // Bundled tile archives & local glyph/font packs: Cache-first in persistent TILE_CACHE.
+  // Archive addresses carry their tile build (?v=), so a rebuilt base map is a new address.
   if (url.pathname.includes("/tiles/") || url.pathname.includes("/fonts/")) {
     event.respondWith(
-      caches.match(req).then((cached) => {
+      caches.open(TILE_CACHE).then((c) => c.match(req)).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((response) => {
           if (response && response.status === 200 && (response.type === "basic" || response.type === "cors")) {

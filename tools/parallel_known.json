@@ -1,0 +1,20 @@
+{
+  "about": "Places where two surface edges carrying different routes overlap (tools/check_parallel_copies.py). Each is keyed by the routes on each edge, which stay the same from one data build to the next, and the place. 'fork': routes that part at a shallow angle at a shared junction, drawn as they run. 'copy': a real duplicate, fixed in the pipeline; listed until the next data build drops it. The gate fails on any overlap not listed here, on one that grows by more than grow_m, and on more than max_copies copies.",
+  "grow_m": 10,
+  "near_m": 150,
+  "max_copies": 2,
+  "pairs": [
+    {"a": ["everett-8"], "b": ["ct-907"], "near": [-122.2775, 47.90822], "m": 53.7, "kind": "fork",
+     "why": "Everett Station loop: the 907 comes back down its own street and meets the 8 at a ~20 degree angle at the junction they share; the overlap is the last 50 m before it."},
+    {"a": ["skagit-301", "skagit-305", "skagit-70x"], "b": ["skagit-300"], "near": [-122.24619, 48.50734], "m": 49.1, "kind": "fork",
+     "why": "Mount Vernon: the 300 leaves the 301/305/70X at a shallow angle; the two edges converge from 18 m to 0 m into the junction they share."},
+    {"a": ["metro-181", "metro-917"], "b": ["sound-transit-566", "sound-transit-578"], "near": [-122.23118, 47.30488], "m": 46.4, "kind": "fork",
+     "why": "Auburn Station approach: converges 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."},
+    {"a": ["wta-10", "wta-232", "wta-3"], "b": ["wta-15", "wta-331"], "near": [-122.478559, 48.751637], "m": 45.6, "kind": "copy",
+     "why": "Bellingham Station: the 15 and 331 ran on their own edge 20 m beside the 3, 10 and 232 around a junction it misses. Fixed by merge_parallel.fold_triangles; gone after the next data build."},
+    {"a": ["metro-a-line"], "b": ["metro-902"], "near": [-122.302821, 47.317505], "m": 41.5, "kind": "fork",
+     "why": "Federal Way: the 902 leaves the A Line at a shallow angle, 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."},
+    {"a": ["everett-8"], "b": ["everett-12", "everett-8"], "near": [-122.261294, 47.92933], "m": 41.0, "kind": "fork",
+     "why": "Everett: the 8 alone and the 8 with the 12 part at a junction and diverge 0 m to 17 m."}
+  ]
+}

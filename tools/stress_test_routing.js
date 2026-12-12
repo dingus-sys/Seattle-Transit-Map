@@ -547,8 +547,9 @@ test('5.1 Live GPS arrival: live=true sets isLive=true, tag="Live GPS", no false
   const stop = stopIndex['westlake-st-c03'];
   const it = { type: 'direct', route, boardStop: stop, alightStop: stopIndex['seatac-airport-st-c37'], walk1Time: 2 };
 
-  // Mock live departure with live: true
-  mockLive = [{ r: route, t: 180, live: true }];
+  // Mock live departure with live: true, for the train the plan rides (its timetable time names it)
+  const tt = timetableTripTimes(route, stop, it.alightStop, 36000 + 120, 'weekday', 'weekday');
+  mockLive = [{ r: route, t: tt.depSec - 36000, s: tt.depSec - 36000, live: true }];
   const soonest = getSoonestBus(it);
   assert(soonest, 'Expected soonest bus result');
   assert.equal(soonest.isLive, true, 'isLive must be true when match.live is true');
@@ -564,7 +565,8 @@ test('5.2 Scheduled GPS feed item: live=false sets isLive=false, tag="Scheduled"
   const it = { type: 'direct', route, boardStop: stop, alightStop: stopIndex['seatac-airport-st-c37'], walk1Time: 2 };
 
   // Mock live departure with live: false (feed report is scheduled prediction, not GPS)
-  mockLive = [{ r: route, t: 300, live: false }];
+  const tt = timetableTripTimes(route, stop, it.alightStop, 36000 + 120, 'weekday', 'weekday');
+  mockLive = [{ r: route, t: tt.depSec - 36000 + 60, live: false }];
   const soonest = getSoonestBus(it);
   assert(soonest, 'Expected soonest bus result');
   assert.equal(soonest.isLive, false, 'isLive must be false when match.live is false');
@@ -619,6 +621,25 @@ test('5.5 Direct pedestrian walk trip: isLive=false, vehWord="walk"', () => {
   assert.equal(soonest.vehWord, 'walk');
   assert.equal(soonest.clock, 'Now');
   totalAssertions += 4;
+});
+
+test("5.6 A live bus of the same route that isn't the card's trip is not that card's departure", () => {
+  // Dec 11: cards for the 9:28, 9:58 and 10:28 PM 255 all said "in 4 min · 8:58 PM"
+  const route = RBY['sound-transit-1-line'];
+  const stop = stopIndex['westlake-st-c03'];
+  const it = { type: 'direct', route, boardStop: stop, alightStop: stopIndex['seatac-airport-st-c37'], walk1Time: 2,
+    schedTrip: { depSec: 36000 + 1800, waitMin: 28, clock: '10:30 AM' } };
+  mockLive = [{ r: route, t: 240, s: 240, live: true }];
+  const soonest = getSoonestBus(it);
+  assert.equal(soonest.type, 'sched', 'an earlier train is not this card\'s');
+  assert.equal(soonest.clock, '10:30 AM');
+  assert.equal(soonest.mins, 30);
+  // the same trip running three minutes late is this card's, live
+  mockLive = [{ r: route, t: 240, s: 240, live: true }, { r: route, t: 1980, s: 1800, live: true }];
+  const late = getSoonestBus(it);
+  assert.equal(late.isLive, true);
+  assert.equal(late.mins, 33);
+  totalAssertions += 5;
 });
 
 console.log('\n================================================================');
