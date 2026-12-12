@@ -3939,7 +3939,7 @@
     const at = x.predictedDepartureTime > 0 ? x.predictedDepartureTime : x.scheduledDepartureTime;
     const r = RTMAP.get(x.routeId);
     if (!at || !r || LINEIDX[r.id] == null) return null;
-    return { at, r, toName: tidyHeadsign(x.tripHeadsign), live: !!(x.predicted && x.predictedDepartureTime > 0), vid: x.vehicleId ? plainId(x.vehicleId) : "",
+    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, r, toName: tidyHeadsign(x.tripHeadsign), live: !!(x.predicted && x.predictedDepartureTime > 0), vid: x.vehicleId ? plainId(x.vehicleId) : "",
       occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : x.predictedOccupancy) };
   }
   async function loadStopDepartures(obaId) {
@@ -3993,7 +3993,8 @@
       const k = d.r.id + "|" + d.toName;
       if (last.has(k) && d.at - last.get(k) < 150000) continue;
       last.set(k, d.at);
-      res.push({ t: (d.at - now) / 1000, r: d.r, toName: d.toName, live: d.live, occ: d.occ, vid: d.vid });
+      // s: when the timetable has this trip leaving, which says which planned trip it is
+      res.push({ t: (d.at - now) / 1000, s: d.sch ? (d.sch - now) / 1000 : null, r: d.r, toName: d.toName, live: d.live, occ: d.occ, vid: d.vid });
       if (res.length >= limit) break;
     }
     return res;
@@ -8729,7 +8730,17 @@
     // 1. Live departures check from agency
     const live = isFuturePlan ? [] : liveDepartures(sIds, 30);
     if (live && live.length) {
-      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d));
+      // The agency's prediction for the trip this card rides, not just the route's next bus (Dec 11:
+      // three cards for the 9:28, 9:58 and 10:28 PM buses all said "in 4 min · 8:58 PM", a bus the
+      // rider couldn't walk to in time). The timetable time names the trip; with none, the
+      // prediction has to sit within three minutes of the planned departure.
+      const nowWall = planningTime.date instanceof Date ? planningTime.date.getTime() : Date.now();
+      const sinceNow = (Date.now() - nowWall) / 1000;
+      const plannedDep = plannedTrip && Number.isFinite(plannedTrip.depSec) ? plannedTrip.depSec : null;
+      const sameTrip = (d) => plannedDep == null ? true
+        : d.s != null ? Math.abs(planningTime.secs + sinceNow + d.s - plannedDep) <= 90
+        : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
+      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d) && sameTrip(d));
       if (match) {
         const waitMin = Math.max(0, Math.round(match.t / 60));
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
@@ -8744,7 +8755,7 @@
           text,
           clock: clockStr,
           routeLabel: route.short || route.label,
-          desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `Soonest ${vehWord} in ${waitMin} min (${tag} · ${clockStr})`
+          desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${tag} · ${clockStr})`
         };
       }
     }
@@ -8764,7 +8775,7 @@
         text,
         clock: clockStr,
         routeLabel: route.short || route.label,
-        desc: isFuturePlan ? `Scheduled ${vehWord} departure at ${clockStr}` : (waitMin === 0 ? `Scheduled ${vehWord} now (${clockStr})` : `Soonest ${vehWord} in ${waitMin} min (${clockStr})`)
+        desc: isFuturePlan ? `Scheduled ${vehWord} departure at ${clockStr}` : (waitMin === 0 ? `Scheduled ${vehWord} now (${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${clockStr})`)
       };
     }
 
@@ -9097,13 +9108,37 @@
       }
       allItins.sort((a, b) => (a.arrivalSec ?? 0) - (b.arrivalSec ?? 0) || (a.rides ?? 0) - (b.rides ?? 0));
     }
-    currentItineraries = allItins;
+    currentItineraries = groupTripRuns(allItins);
     selectedItinerary = currentItineraries[0] || null;
     panelView = "directions";
     renderTripPlanView();
     if (selectedItinerary) renderTripOnMap(selectedItinerary, { fit: true });
     else clearTripMap();
   }
+
+  // Later departures of the same ride (same routes, boarding and getting off at the same stops) are
+  // one card with its departure times on it, not a card each (Dec 11: three identical 255 cards).
+  // The card stands for its first run in the list; .runs holds every run in departure order.
+  function groupTripRuns(list) {
+    const byKey = new Map(), out = [];
+    for (const it of list) {
+      const key = it.type === "walk" || !it.sig ? null : it.sig.split("#")[0];
+      const head = key != null ? byKey.get(key) : null;
+      if (head) {
+        head.runs.push(it);
+        for (const t of it.tags || []) if (!head.tags.includes(t)) head.tags.push(t);
+        continue;
+      }
+      it.runs = [it];
+      it.tags = it.tags || [];
+      if (key != null) byKey.set(key, it);
+      out.push(it);
+    }
+    for (const it of out) it.runs.sort((a, b) => a.departSec - b.departSec);
+    return out;
+  }
+  // the run a card shows: the chosen one when the card is chosen, else its first
+  const runOf = (grp) => (grp && grp.runs && grp.runs.includes(selectedItinerary) ? selectedItinerary : grp);
 
   function renderTripPlanView() {
     if (dirOrigin && dirDest) {
@@ -9174,8 +9209,10 @@
     const origTitle = dirOrigin.isLocation ? "Your location" : dirOrigin.name;
     const destTitle = dirDest.isLocation ? "Your location" : dirDest.name;
 
-    const cardsHtml = currentItineraries.map((it, idx) => {
-      const isAct = it === cur;
+    const cardsHtml = currentItineraries.map((grp, idx) => {
+      const runs = grp.runs || [grp];
+      const isAct = runs.includes(cur);
+      const it = runOf(grp);
       const soonest = getSoonestBus(it);
       let badgeHtml = "";
       let descHtml = "";
@@ -9206,9 +9243,10 @@
         <span class="soonest-text">${soonest.text}${soonest.clock ? ` · ${soonest.clock}` : ""}</span>
       </span>` : "";
 
+      const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `Soonest ${soonest.vehWord || "departure"}${(it.type === "transfer" || it.type === "multi") && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""}:`;
+        : `${vw}${(it.type === "transfer" || it.type === "multi") && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${soonest.clock}</b>` : `<b>Walk anytime</b>`)
         : `<b>${soonest.text}</b>${soonest.clock ? ` (${soonest.clock})` : ""}`;
@@ -9223,21 +9261,34 @@
       // how long from now until you're there (a train 2 min away with a 3 min ride is there in 5)
       const nowMode = it.planningTime && it.planningTime.mode === "leave-now" && it.type !== "walk" && it.arrivalSec != null;
       const thereIn = nowMode ? clockSpanMin(it.planningTime, it.planningTime.secs, it.arrivalSec) : null;
+      // the same ride at other times: one button each, "Leave in 29 min · 9:23 PM" when leaving now
+      const runsHtml = runs.length > 1 ? `<div class="trip-runs" role="group" aria-label="Other times for this trip">
+        <span class="trip-runs-label">${nowMode ? "Leave in" : "Leave at"}</span>
+        ${runs.map((r, k) => {
+          const clock = tripClock(r.planningTime, r.departSec);
+          const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec) : null;
+          const on = r === it;
+          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${mins} minutes`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
+        }).join("")}
+      </div>` : "";
       const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${thereIn} minutes from now` : ""}. ${soonest ? soonest.desc : ""}`;
 
-      return `<button type="button" class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}" aria-label="${esc(cardAria)}">
+      return `<div class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}">
+        <button type="button" class="trip-card-main" aria-label="${esc(cardAria)}"${isAct ? ' aria-current="true"' : ""}>
         <div class="trip-card-head">
           <div class="trip-card-headline">
             <span class="trip-time" title="From leaving to arriving">${it.totalDuration} min<span class="trip-time-unit"> trip</span></span>
             ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
             ${soonestPillHtml}
           </div>
-          ${(it.tags || []).length ? `<span class="trip-tags">${(it.tags.length >= 3 ? ["Best"] : it.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
+          ${(grp.tags || []).length ? `<span class="trip-tags">${(grp.tags.length >= 3 ? ["Best"] : grp.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
         </div>
         <div class="trip-ribbon">${badgeHtml}</div>
         <div class="trip-desc">${descHtml}</div>
+        </button>
+        ${runsHtml}
         ${soonestFootHtml}
-      </button>`;
+      </div>`;
     }).join("");
 
     const origBadge = dirOrigin.isLocation ? { bg: "#2563eb", label: "Your location" } : (dirOrigin.badge || getPlaceBadge(dirOrigin));
@@ -9292,7 +9343,7 @@
           <span class="step-icon transit">${modeIcon(cur.route)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.route)} towards ${esc(String(cur.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
           </div>
         </div>
         <div class="step-row">
@@ -9332,7 +9383,7 @@
           <span class="step-icon transit">${modeIcon(cur.r1)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.r1)} towards ${esc(String(cur.p1.headsign || "Transfer").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${cur.numStops1} stops</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${cur.numStops1} stops</div>
           </div>
         </div>
         <div class="step-row">
@@ -9371,7 +9422,7 @@
       rows.push(`<div class="step-row"><span class="step-line"></span>${origIconHtml}<div class="step-content"><div class="step-main">Start at ${esc(origTitle)}</div></div></div>`);
       if ((cur.walk1Dist ?? 99) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
       cur.legs.forEach((leg, index) => {
-        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Soonest departure:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : "";
+        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : "";
         rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon transit">${modeIcon(leg.route)}</span><div class="step-content"><div class="step-main">Board ${badgeHTML(leg.route)} towards ${esc(String(leg.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div><div class="step-meta">${firstDeparture}${leg.rideTime} min · ${leg.numStops} stop${leg.numStops === 1 ? "" : "s"}</div></div></div>`);
         if (index < cur.legs.length - 1) {
           const next = cur.legs[index + 1];
@@ -9435,11 +9486,11 @@
       renderTripPlanView();
     });
     let tripHoverTimer = null;
-    for (const b of body().querySelectorAll("[data-plan-idx]")) {
+    for (const b of body().querySelectorAll(".trip-card[data-plan-idx]")) {
       b.addEventListener("mouseenter", () => {
         clearTimeout(tripHoverTimer);
         const idx = +b.dataset.planIdx;
-        const it = currentItineraries[idx];
+        const it = runOf(currentItineraries[idx]);
         if (it) {
           b.classList.add("is-hovered");
           renderTripOnMap(it, { fit: false, isHover: true });
@@ -9454,15 +9505,26 @@
           }
         }, 70);
       });
-      b.addEventListener("click", () => {
+      b.addEventListener("click", (e) => {
         clearTimeout(tripHoverTimer);
-        const idx = +b.dataset.planIdx;
-        if (currentItineraries[idx]) {
-          selectedItinerary = currentItineraries[idx];
-          renderTripPlanView();
-          renderTripOnMap(selectedItinerary, { fit: false });
-        }
+        const grp = currentItineraries[+b.dataset.planIdx];
+        if (!grp) return;
+        const chip = e.target.closest && e.target.closest("[data-run-idx]");
+        const pick = chip ? (grp.runs || [grp])[+chip.dataset.runIdx] : runOf(grp);
+        if (!pick) return;
+        selectedItinerary = pick;
+        renderTripPlanView();
+        renderTripOnMap(selectedItinerary, { fit: false });
+        // a departure time was chosen: keep the keyboard where it was
+        if (chip) body().querySelector(`.trip-card[data-plan-idx="${b.dataset.planIdx}"] [data-run-idx="${chip.dataset.runIdx}"]`)?.focus();
       });
+      // pointing at another time shows that run on the map; leaving the card puts the chosen one back
+      for (const chip of b.querySelectorAll("[data-run-idx]")) {
+        chip.addEventListener("mouseenter", () => {
+          const r = (currentItineraries[+b.dataset.planIdx]?.runs || [])[+chip.dataset.runIdx];
+          if (r) renderTripOnMap(r, { fit: false, isHover: true });
+        });
+      }
     }
 
     body().querySelectorAll("[data-plan-route]").forEach((badge) => {
@@ -9488,9 +9550,9 @@
     if (allBoardStops.length) {
       ensureDepartures(allBoardStops, () => {
         if (panelView === "directions") {
-          for (const card of body().querySelectorAll("[data-plan-idx]")) {
+          for (const card of body().querySelectorAll(".trip-card[data-plan-idx]")) {
             const idx = +card.dataset.planIdx;
-            const it = currentItineraries[idx];
+            const it = runOf(currentItineraries[idx]);
             if (!it) continue;
             const updated = getSoonestBus(it);
             if (!updated) continue;

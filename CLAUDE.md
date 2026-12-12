@@ -98,7 +98,7 @@ node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus s
                                               #   a bus waiting at a stop with no heading still points the way it goes
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
-node tools/stress_test_routing.js             # 18 planner tests: every leg timetabled, 2-min buffers, walk caps
+node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
 node tools/test_audit_planner.js              # 9 checks: dwell, minimum transfers, stay-aboard, headsign, Arrive-by midnight/now
 node tools/test_audit_browser.js              # 20 checks: no walk over water, ferry cards, Night Owl, alerts, WSF bulletins, Cascades clock
 python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity,
@@ -116,6 +116,7 @@ node tools/perf_budget.js                     # load, bytes, layout, vertices, p
                                               #   tested without a browser by test_perf_eval.js); results in ci-logs/performance
 node tools/test_rider_audit.js                # "545" finds the route first and no address lookup; bike key rows are
                                               #   buttons that read right; trip cards say "min trip" and "there in"
+                                              #   and one card per ride, its other times as buttons, departures its own
 node tools/zoomgap2.js tag                    # pinch-zoom check (lines must stay together)
 node tools/strandorder.js                     # strand swaps at junctions (2 current; gate <= 8)
 node tools/geometry_check.js                  # all routes/zoom levels, selection/hover agreement
@@ -303,7 +304,10 @@ with k rides (max 4). Walking transfers 360 m, 650 m at stations/ferry terminals
 connection buffer (0 for through-routed pairs). One plan runs four searches (full; least walking;
 the fastest trip's longest route banned; next departure) and keeps options that arrive within
 max(30 min, half the trip) of the fastest, one card per route sequence, tagged Fastest / Fewest
-transfers / Least walking ("Best" when one wins all three). Arrive-by (`planArriveBy`) binary-searches
+transfers / Least walking ("Best" when one wins all three). Later departures of the same ride (same
+routes and stops) are one card with "Leave in 29 min · 9:23 PM" buttons (`groupTripRuns`; `runOf`
+is the run a card shows); a card's departure and live time are its own trip's, matched by the
+agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Arrive-by (`planArriveBy`) binary-searches
 the departure (earliest arrival only grows with it) for the latest one that still arrives in time,
 then plans from there and a little earlier so each way of going shows at its latest departure.
 No estimated times: a trip the timetable doesn't run is never offered. 5-70 ms per plan, so it

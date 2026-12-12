@@ -5,6 +5,8 @@
 //           ("Show only sharrows", not "sharrowss"; no "unidentifieds"); keyboard focus stays put
 //   planner: under "Leaving now" the big number says it is the trip, and the card says how long
 //           from now until you're there (a train 2 min away with a 3 min ride is there in 5)
+//           one card per ride, with its other times as buttons on it, and each card's departure is its
+//           own trip's (Dec 11: three 255 cards, each "in 4 min · 8:58 PM" for buses at 9:28 and later)
 // Usage (site served on :8765): node tools/test_rider_audit.js
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
 const { loadPlaywright, routeMapLibre } = require('./pw');
@@ -72,11 +74,38 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await page.waitForTimeout(400);
     }
     const got = await page.waitForFunction(() => document.querySelectorAll('.trip-card').length > 0 || /no (trips|service)|nothing runs/i.test(document.getElementById('panelBody')?.textContent || ''), null, { timeout: 60000 }).then(() => true, () => false);
-    const cards = await page.$$eval('.trip-card', (els) => els.map((e) => ({ text: e.textContent.replace(/\s+/g, ' ').trim(), aria: e.getAttribute('aria-label') })));
+    const readCards = () => page.$$eval('.trip-card', (els) => els.map((e) => {
+      const q = (sel) => (e.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
+      return {
+        text: e.textContent.replace(/\s+/g, ' ').trim(),
+        aria: e.querySelector('.trip-card-main')?.getAttribute('aria-label') || '',
+        ride: q('.trip-ribbon') + ' | ' + q('.trip-desc'),
+        arrive: q('.trip-arrive'),
+        leaves: q('.soonest-foot-val'),
+        runs: e.querySelectorAll('.trip-run').length,
+      };
+    }));
+    const cards = await readCards();
     if (got && cards.length) {
       const transit = cards.filter((c) => !/Walk only/.test(c.text));
       check('leaving now: the big number is labelled as the trip', cards.every((c) => /\d+ min trip/.test(c.text)), cards[0].text.slice(0, 80));
       check('leaving now: each transit card says when you are there from now', transit.every((c) => /there in \d+ min/.test(c.text) && /minutes from now/.test(c.aria)), (transit[0] || {}).text);
+      // Dec 11: three identical 255 cards at 9:23, 9:53 and 10:23 PM, each saying "in 4 min · 8:58 PM"
+      const rides = transit.map((c) => c.ride);
+      check('one card per ride: later times of the same ride are on its card, not cards of their own', new Set(rides).size === rides.length, rides.join(' || '));
+      const mins = (t) => { const m = /(\d{1,2}):(\d{2})\s*([AP]M)/i.exec(t || ''); return m ? ((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : null; };
+      const early = transit.filter((c) => { const leave = mins(c.arrive), bus = mins((/\(([^)]+)\)/.exec(c.leaves) || [])[1]); return leave != null && bus != null && (bus - leave + 1440) % 1440 > 720; });
+      check("each card's departure is its own trip's, never before you leave", early.length === 0, early.map((c) => c.arrive + ' / ' + c.leaves).join(' | '));
+      const idx = cards.findIndex((c) => c.runs > 1);
+      if (idx >= 0) {
+        const card = (await page.$$('.trip-card'))[idx];
+        const before = cards[idx].arrive;
+        await (await card.$$('.trip-run'))[1].click();
+        await page.waitForTimeout(400);
+        const after = (await readCards())[idx];
+        const pressed = await page.$$eval('.trip-card', (els, i) => [...els[i].querySelectorAll('.trip-run')].map((b) => b.getAttribute('aria-pressed')), idx);
+        check('choosing another time on a card shows that run (times change, its button is pressed)', after.arrive !== before && pressed[1] === 'true' && pressed[0] === 'false' && /active/.test(await card.getAttribute('class')), `${before} -> ${after.arrive} ${pressed}`);
+      } else console.log('note: no ride with later times among the cards; the time buttons were not tried');
     } else console.log('note: no trips leaving now at this hour; planner checks skipped');
     check('no page errors', errors.length === 0, errors.join(' | '));
   } finally {
