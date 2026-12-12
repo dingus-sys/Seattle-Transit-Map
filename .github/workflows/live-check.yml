@@ -1,0 +1,42 @@
+name: Check the published site with live data
+
+# Runs only on working branches (never on main): asks the live-data proxy for current vehicles,
+# opens the published site in Chromium with software WebGL at a laptop and a phone size, and
+# commits the screenshots and readings to live-check/ on the same branch. No keys are used:
+# the proxy holds them, and the page sends "proxy" in their place.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tools/live_check_proxy.py", "tools/live_check_browser.js", ".github/workflows/live-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_VERSION: "1.66.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Ask the proxy for live vehicles
+        run: python3 tools/live_check_proxy.py --json live-check/proxy.json
+      - name: Install the browser
+        run: |
+          npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps chromium
+      - name: Watch the published site draw
+        run: node tools/live_check_browser.js https://dingus-sys.github.io/Seattle-Transit-Map/ live-check
+      - name: Commit the results to this branch
+        if: ${{ !cancelled() }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live-check
+          git commit -m "Live check of the published site ($(date -u +%Y-%m-%dT%H:%MZ))" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
