@@ -129,8 +129,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           tools/ci_suite.sh performance <<'EOF'
+          node tools/test_perf_eval.js   # the budget rules fail a regression (no browser)
           node tools/bench.js
+          node tools/perf_budget.js      # load, layout, vertices, frames, memory, fallbacks: tools/perf_budgets.json
           EOF
+      - name: Release screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          # the places the geometry rules of this release change, for review in the logs artifact
+          node tools/close.js '[["pioneer-square",[-122.3296,47.5995],17],["king-street",[-122.3297,47.6008],16.5],["link-bnsf-crossing",[-122.28379,47.5073],16],["bellingham-wta",[-122.4786,48.7516],16],["ballard",[-122.37639,47.66367],16.5],["kent",[-122.22792,47.38233],16.5],["federal-way",[-122.30304,47.31735],16.5],["kingston",[-122.65198,47.75896],16],["mill-creek",[-122.22098,47.88051],16.5],["downtown",[-122.3365,47.6085],15]]' || true
+          mkdir -p ci-logs/shots && cp shots/c-*.png ci-logs/shots/ 2>/dev/null || true
       - name: Keep the logs and screenshots
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
