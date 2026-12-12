@@ -24,7 +24,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
       - name: Ask the proxy for live vehicles
-        run: python3 tools/live_check_proxy.py --json live-check/proxy.json
+        run: mkdir -p live-check && python3 tools/live_check_proxy.py --json live-check/proxy.json
       - name: Install the browser
         run: |
           npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
