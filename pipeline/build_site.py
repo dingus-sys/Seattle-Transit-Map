@@ -53,6 +53,21 @@ def version(data):
     return hashlib.sha1(data if isinstance(data, bytes) else data.encode()).hexdigest()[:10]
 
 
+# The files a visitor's offline copy is made of. They are saved and replaced as one set, named
+# by this hash, so an offline visit never pairs one release's network with another's timetable.
+OFFLINE_DATA = ["routes.json", "network.json", "stops.json", "areas.json", "bikes.json", "water.json", "schedule.json"]
+
+
+def data_version():
+    h = hashlib.sha1()
+    for name in OFFLINE_DATA + ["../tiles/manifest.json"]:
+        path = os.path.join(SITE, "data", name)
+        if os.path.exists(path):
+            with open(path, "rb") as fp:
+                h.update(name.encode() + b"\0" + fp.read())
+    return h.hexdigest()[:10]
+
+
 def sub(text, old, new):
     """Replace a placeholder in the page template, and fail loudly if the template lost it."""
     if old not in text:
@@ -138,7 +153,7 @@ def build_website(page, css, js, geom, ribbons, logos, with_key):
     body = sub(body, '<script id="geom-src">/*GEOM_JS*/</script>', f'<script id="geom-src" src="geom.js?v={version(geom)}"></script>')
     body = sub(body, '<script id="ribbons-src">/*RIBBONS_JS*/</script>', f'<script id="ribbons-src" src="ribbons.js?v={version(ribbons)}"></script>')
     body = sub(body, "<script>/*APP_JS*/</script>", f'<script src="app.js?v={version(js)}"></script>')
-    body = sub(sub(body, "/*MODE*/", "auto"), "/*LIVE*/", live_js(with_key))
+    body = sub(sub(body, "/*MODE*/", "auto"), "/*LIVE*/", f" window.ATLAS_DATA = {json.dumps(data_version())};" + live_js(with_key))
     body = sub(body, '\n<div id="map"', '\n</head>\n<body>\n<div id="map"')
     return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n"

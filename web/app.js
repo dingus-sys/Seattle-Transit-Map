@@ -349,16 +349,28 @@
     return out;
   }
   const ARCHIVE_KEEP = 14; // decoded archives kept at once: the newest few, not every one visited
+  const TILE_CACHE = "seattle-transit-tiles-v1";
+  // An archive's address carries the tile build it belongs to, so a visitor's saved copy of an
+  // older build is never read against a newer manifest (and the service worker, which keeps
+  // tiles cache-first, picks up a rebuilt base map instead of serving the old one for good).
+  const archiveURL = (name) => `tiles/${name}.txt` + (MANIFEST && MANIFEST.version ? `?v=${encodeURIComponent(MANIFEST.version)}` : "");
+  class TileGap extends Error { constructor(name) { super(`tile-gap: ${name} unavailable`); this.name = "TileGap"; } }
   function loadArchive(name) {
     let hit = archives.get(name);
     if (hit) { archives.delete(name); archives.set(name, hit); return hit; } // most recent last
-    hit = fetch(`tiles/${name}.txt`).then((r) => {
-      if (!r.ok) throw new Error(`tiles/${name}.txt: ${r.status}`);
-      if ("caches" in window) {
-        const copy = r.clone();
-        caches.open("seattle-transit-tiles-v1").then((c) => c.put(`tiles/${name}.txt`, copy)).catch(() => {});
+    const url = archiveURL(name), want = MANIFEST && MANIFEST.archives[name] ? MANIFEST.archives[name].bytes : 0;
+    hit = fetch(url).then(async (r) => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      // before a service worker controls the page (the first visit), keep the copy ourselves
+      const keep = "caches" in window && !(navigator.serviceWorker && navigator.serviceWorker.controller) ? r.clone() : null;
+      const txt = await r.text();
+      // a cut-off download or a damaged saved copy: drop it rather than read garbage
+      if (want && txt.length !== want) {
+        if ("caches" in window) caches.open(TILE_CACHE).then((c) => c.delete(url)).catch(() => {});
+        throw new Error(`${url}: ${txt.length} of ${want} bytes`);
       }
-      return r.text();
+      if (keep) caches.open(TILE_CACHE).then((c) => c.put(url, keep)).catch(() => {});
+      return txt;
     }).then((txt) => {
       const buf = b64ToBytes(txt).buffer;
       const n = new DataView(buf).getUint32(0, true);
@@ -382,8 +394,12 @@
       const [z, x, y] = m.slice(1).map(Number);
       const B = MANIFEST.blocks;
       const name = !B || z < B.fromZoom ? "base" : `d-${(x << (14 - z)) >> B.shift}-${(y << (14 - z)) >> B.shift}`;
-      if (!MANIFEST.archives[name]) return { data: new ArrayBuffer(0) };
-      const a = await loadArchive(name);
+      // Where a detail block can't be had (offline and never saved, or outside the detail area),
+      // the tile fails on purpose: MapLibre then asks for its parent, down to the base map's
+      // zoom 12, and draws that enlarged, instead of a blank square.
+      if (!MANIFEST.archives[name]) { if (name === "base") return { data: new ArrayBuffer(0) }; throw new TileGap(name); }
+      let a;
+      try { a = await loadArchive(name); } catch (e) { if (name === "base") throw e; throw new TileGap(name); }
       const ent = a.index[`${z}/${x}/${y}`];
       if (!ent) return { data: new ArrayBuffer(0) };
       return { data: await gunzip(new Uint8Array(a.buf, a.base + ent[0], ent[1])) };
@@ -11049,6 +11065,7 @@
     });
     map.on("zoom", onZoom);
     map.on("moveend", onMoveEnd);
+    map.on("moveend", () => { if (window.__offlineRemember) window.__offlineRemember(); }); // keep this place's street detail for offline
     // tags are placed afresh after a move: re-take the hovered route's tags once they settle
     map.on("moveend", () => { if (hovDim.ids) map.once("idle", () => { if (hovDim.ids) { hovDim.key = hovDim.key || " "; hoverTags(); } }); });
     // anything drawn as a button but not built as one (role="button") opens with Enter and Space, as it does with a click
@@ -11711,6 +11728,18 @@
       idle: () => new Promise((res) => { if (!inFlight && !queued && !needsRebuild) res(); else idleWaiters.push(res); }),
     };
     map.touchZoomRotate.disableRotation();
+    // A detail block that isn't there is expected (see TileGap): the base map stands in for it.
+    // Every other map error still reaches the console, as it would with no listener.
+    map.on("error", (e) => {
+      const err = e && e.error;
+      if (err && (err.name === "TileGap" || /^tile-gap:/.test(err.message || ""))) return;
+      console.error(err || e);
+    });
+    // Back online after drawing from the saved base map: ask again for the detail that was missing.
+    if (!live) window.addEventListener("online", () => {
+      const src = map.getSource("base");
+      if (src && src.setTiles) src.setTiles(["atlas://{z}/{x}/{y}"]);
+    });
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.on("styleimagemissing", (e) => {
       if (e.id.startsWith("veh:") || e.id.startsWith("vdir:") || e.id.startsWith("vglyph:")) drawVehicle(e.id);
@@ -11765,10 +11794,9 @@
       setupInteraction();
       showHome();
       applyHash();
-      if (typeof warmOfflineCache === "function") warmOfflineCache(false);
-      loadSchedule().then(() => {
+            loadSchedule().then(() => {
         if (selected?.type === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
-        if (typeof warmOfflineCache === "function") warmOfflineCache(true);
+        if (typeof warmOfflineCache === "function") warmOfflineCache();
       });
       pollAlerts();
       setupOfflineNotice();
@@ -12157,47 +12185,101 @@
     window.addEventListener("hashchange", applyHash);
     window.addEventListener("popstate", () => { if (appPushes > 0) appPushes--; applyHash(true); });
     let warmPromise = null;
-    window.warmOfflineCache = async function warmOfflineCache(includeSchedule = true) {
-      if (!("caches" in window)) return;
-      if (warmPromise) await warmPromise;
-      warmPromise = (async () => {
-        const coreUrls = [
-          "data/routes.json", "data/network.json", "data/stops.json",
-          "data/areas.json?v=20261106_sdot", "data/bikes.json", "tiles/manifest.json"
-        ];
-        const schedUrls = includeSchedule ? ["data/water.json", "data/schedule.json"] : [];
-        const dataUrls = [...coreUrls, ...schedUrls];
-        // tile archives are stored by loadArchive as each one downloads (and by the service worker,
-        // cache-first); fetching them again here with only-if-cached raced that store and logged
-        // net::ERR_CACHE_MISS errors. Only the glyph pack is left to keep.
-        const tileUrls = ["fonts/glyphs.json"];
-        try {
-          const sw = navigator.serviceWorker?.controller;
-          if (sw) {
-            sw.postMessage({ type: "CACHE_URLS", cache: "data", urls: dataUrls });
-            sw.postMessage({ type: "CACHE_URLS", cache: "tiles", urls: tileUrls });
+    // What a visit leaves behind for the next one without a network (the service worker serves it):
+    // - the data, as one complete set named by window.ATLAS_DATA (build_site.py). The set is
+    //   written whole and only then replaces the previous one, so an offline visit never mixes
+    //   one release's network with another's timetable or stops.
+    // - the base map (tiles/base.txt, about 13 MB over the wire, zooms 0-12 for the whole region)
+    //   and the label glyphs. A normal visit draws OpenFreeMap's live tiles and never opened the
+    //   bundled base map, so without this an offline reload had transit lines on a blank page.
+    //   Skipped when the browser asks to save data.
+    // - the street-level detail blocks of the places looked at closely, newest first, up to
+    //   OFFLINE_DETAIL_MB (rememberDetail below). Elsewhere the base map stands in, enlarged.
+    const DATA_PREFIX = "seattle-transit-data-";
+    const OFFLINE_DATA_URLS = ["data/routes.json", "data/network.json", "data/stops.json", "data/areas.json?v=20261106_sdot",
+      "data/bikes.json", "data/water.json", "data/schedule.json", "tiles/manifest.json"];
+    const OFFLINE_DETAIL_MB = 24;
+    const saveData = () => Boolean(navigator.connection && navigator.connection.saveData);
+    async function saveDataSet() {
+      const ver = window.ATLAS_DATA || (META && META.built) || "dev";
+      const name = DATA_PREFIX + ver;
+      const c = await caches.open(name);
+      if (!(await c.match("offline-set-complete"))) {
+        for (const u of OFFLINE_DATA_URLS) {
+          if (await c.match(u)) continue;
+          const r = await fetch(u, { cache: "force-cache" }); // mostly from the HTTP cache this visit filled
+          if (!r.ok) throw new Error(`${u}: ${r.status}`);
+          await c.put(u, r);
+        }
+        await c.put("offline-set-complete", new Response(ver));
+      }
+      // only once the new set is whole: the older sets (and the pre-Dec 2026 "-v1" cache) go
+      for (const k of await caches.keys()) if (k.startsWith(DATA_PREFIX) && k !== name) await caches.delete(k);
+    }
+    async function saveTiles(names) {
+      if (!MANIFEST) return;
+      const tc = await caches.open(TILE_CACHE);
+      const want = new Set(names.filter((n) => MANIFEST.archives[n]).map(archiveURL));
+      for (const u of [...want, "fonts/glyphs.json"]) {
+        if (await tc.match(u)) continue;
+        // through the service worker when it controls the page (it keeps what it fetches);
+        // the page keeps it itself otherwise
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) await tc.put(u, r);
+        else await r.arrayBuffer();
+      }
+      // drop archives of another tile build, and detail blocks no longer remembered
+      const keepDetail = new Set(detailList().map(archiveURL));
+      for (const req of await tc.keys()) {
+        const u = new URL(req.url), path = u.pathname.replace(/^.*\/tiles\//, "");
+        if (!/\.txt$/.test(path)) continue;
+        const name = path.replace(/\.txt$/, ""), rel = archiveURL(name);
+        const stale = u.searchParams.get("v") !== (MANIFEST.version || null);
+        if (stale || (name !== "base" && !keepDetail.has(rel) && !want.has(rel))) await tc.delete(req);
+      }
+    }
+    // the detail blocks of the places looked at closely, newest first, as many as fit OFFLINE_DETAIL_MB
+    const detailList = () => { try { return JSON.parse(localStorage.getItem("offlineDetail") || "[]"); } catch { return []; } };
+    let detailTimer = 0;
+    function rememberDetail() {
+      clearTimeout(detailTimer);
+      detailTimer = setTimeout(() => {
+        const B = MANIFEST && MANIFEST.blocks;
+        if (!B || !map || map.getZoom() < B.fromZoom - 0.5 || saveData() || !navigator.onLine) return;
+        const b = map.getBounds(), n = 1 << 14;
+        const tx = (lon) => Math.floor((lon + 180) / 360 * n);
+        const ty = (lat) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+        const seen = [];
+        for (let bx = tx(b.getWest()) >> B.shift; bx <= tx(b.getEast()) >> B.shift; bx++)
+          for (let by = ty(b.getNorth()) >> B.shift; by <= ty(b.getSouth()) >> B.shift; by++) {
+            const name = `d-${bx}-${by}`;
+            if (MANIFEST.archives[name]) seen.push(name);
           }
-          const dc = await caches.open("seattle-transit-data-v1");
-          await Promise.allSettled(dataUrls.map(async (u) => {
-            if (await dc.match(u)) return;
-            const r = await fetch(u, { cache: "force-cache" });
-            if (r && r.ok) await dc.put(u, r);
-          }));
-          const tc = await caches.open("seattle-transit-tiles-v1");
-          await Promise.allSettled(tileUrls.map(async (u) => {
-            if (await tc.match(u)) return;
-            const r = await fetch(u, { cache: "force-cache" });
-            if (r && r.ok) await tc.put(u, r);
-          }));
-        } catch (e) { /* offline storage quota or sandbox unavailable */ }
+        if (!seen.length || seen.length > 6) return; // a close look, not a sweep across the region
+        let list = [...seen, ...detailList().filter((x) => !seen.includes(x))], mb = 0;
+        list = list.filter((x) => (mb += (MANIFEST.archives[x] ? MANIFEST.archives[x].bytes : 0) / 1e6) <= OFFLINE_DETAIL_MB || x === list[0]);
+        try { localStorage.setItem("offlineDetail", JSON.stringify(list)); } catch { /* private mode */ }
+        if ("caches" in window) saveTiles(seen).catch(() => {});
+      }, 4000);
+    }
+    window.__offlineRemember = rememberDetail;
+    window.warmOfflineCache = async function warmOfflineCache() {
+      if (!("caches" in window) || !navigator.onLine) return;
+      if (warmPromise) return warmPromise;
+      warmPromise = (async () => {
+        const done = { data: false, tiles: false };
+        try { await saveDataSet(); done.data = true; } catch (e) { /* storage full or a file missing: the previous set stays */ }
+        try { await saveTiles(saveData() ? [] : ["base"]); done.tiles = true; } catch (e) { /* storage full */ }
+        return done;
       })().finally(() => { warmPromise = null; });
       return warmPromise;
     };
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-      navigator.serviceWorker.addEventListener("controllerchange", () => { if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED); });
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (typeof warmOfflineCache === "function") warmOfflineCache(); });
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
-          if (typeof warmOfflineCache === "function") warmOfflineCache(!!SCHED);
+          if (typeof warmOfflineCache === "function") warmOfflineCache();
         }).catch(() => {});
       });
     }
