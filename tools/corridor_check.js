@@ -5,7 +5,7 @@
   const m = window.__map, a = window.__atlas, results = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok, detail = '') => results.push({ name, ok: !!ok, detail });
   const idle = async () => { await a.idle(); await wait(250); };
-  const home = async () => { for (let i = 0; i < 3 && document.querySelector('#back'); i++) { document.querySelector('#back').click(); await idle(); } };
+  const home = async () => { for (let i = 0; i < 3 && document.querySelector('#back:not([hidden])'); i++) { document.querySelector('#back').click(); await idle(); } };
   await home();
   if (innerWidth <= 720) for (let i = 0; i < 3 && !document.querySelector('#panel').classList.contains('at-peek'); i++) {
     document.querySelector('#grabber').click(); await wait(550);
@@ -75,6 +75,9 @@
     }, geometry: { type: 'Point', coordinates: m.unproject(target.point).toArray() } }] });
     await new Promise((r) => m.once('render', () => setTimeout(r, 200)));
     await idle();
+    for (let k = 0; k < 20 && !m.queryRenderedFeatures([[target.point.x - 6, target.point.y - 6], [target.point.x + 6, target.point.y + 6]], { layers: ['veh-icon'].filter((id) => m.getLayer(id)) }).length; k++) {
+      await wait(50);
+    }
     const distance = narrow ? 18 : 16;
     m.fire('click', { point: target.point, lngLat: m.unproject(target.point), originalEvent: { clientX: target.point.x, clientY: target.point.y } }); await wait(100);
     const card = document.querySelector('.maplibregl-popup')?.textContent || '';

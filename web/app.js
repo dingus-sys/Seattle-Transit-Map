@@ -7063,6 +7063,11 @@
     if (routes) corridorRoutes = [...new Set(routes.map((r) => r.id))];
     if (quiet && body().querySelector(".corridor-picker")) return;
     selected = null;
+    if (!quiet) {
+      setHash("", false);
+      applySelectionStyle();
+      showRouteStops(null);
+    }
     panelView = "corridor";
     renderLive();
     setNetDim(1);
@@ -7074,7 +7079,7 @@
       <p class="hint">${rs.length} routes here. Choose a route to follow its full path.</p>
       <label class="corridor-filter"><span class="sr-only">Filter routes here</span><input id="corridorQuery" type="search" placeholder="Route number or destination" autocomplete="off"></label>
       <p class="corridor-count" id="corridorCount" aria-live="polite"></p><div id="corridorList"></div></div>`);
-    setPanelShell("corridor", "Choose a route", () => { panelView = "home"; corridorRoutes = []; focusOff(); setNetDim(1); showHome(); openSheet("peek"); });
+    setPanelShell("corridor", "Choose a route", () => { focusOff(); clearSelection({ push: false }); });
     const input = $("#corridorQuery"); input.value = query;
     const vo = viewOpts();
     const render = () => {
@@ -12701,12 +12706,10 @@
       setupInteraction();
       showHome();
       applyHash();
-      const startSched = () => loadSchedule().then(() => {
+      loadSchedule().then(() => {
         if (selected?.type === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
         if (typeof warmOfflineCache === "function") warmOfflineCache();
       });
-      if (/^#(route|stop|station)-/.test(location.hash)) startSched();
-      else setTimeout(startSched, 650);
       pollAlerts();
       setupOfflineNotice();
     });
