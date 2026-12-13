@@ -923,6 +923,7 @@ td.sched-cell-now {
 .badge > .bt { text-box: trim-both cap alphabetic; } /* centre the capitals and figures, not the font's line box */
 .badge.code { min-width: 2.6em; } /* Swift OR, BL and GN: one width, like the agency's own tags */
 .badge.round { border-radius: 50%; width: 26px; min-width: 26px; height: 26px; padding: 0; }
+.badge .bt-ico { width: 74%; height: 74%; display: block; flex: none; } /* Seattle Streetcar: the car drawn in the circle, no text */
 .badge.xl { min-width: 46px; height: 40px; font-size: 21px; border-radius: 9px; padding: 0 10px; }
 .badge.xl.round { width: 44px; min-width: 44px; height: 44px; border-radius: 50%; }
 

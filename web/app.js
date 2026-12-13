@@ -79,13 +79,13 @@
   };
   const LINE = {
     light: {
-      link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#e8772e", monorail: "#8a8f98", rapidride: "#c8102e",
+      link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
       swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
       dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a",
       soundtransit: "#173d7a",
     },
     dark: {
-      link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff9450", monorail: "#b5bac2", rapidride: "#ff5468",
+      link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
       swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
       dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8",
       soundtransit: "#86a8f2",
@@ -311,7 +311,13 @@
   const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const tagText = (r, th = theme) => (lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
-  const isRound = (r) => r.cat === "link";
+  // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
+  // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
+  const isRound = (r) => r.cat === "link" || r.cat === "streetcar";
+  const isIconTag = (r) => !!r && r.cat === "streetcar";
+  // the streetcar seen from the front (body with its window and two lamps cut out, and the rail under it)
+  const CAR_PATH = "M9 3.5h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3ZM9.2 5.6a1 1 0 0 0-1 1V11a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1V6.6a1 1 0 0 0-1-1ZM9.6 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM14.4 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM7.6 19.9h8.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Z";
+  const carSVG = () => `<svg class="bt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CAR_PATH}"/></svg>`;
   const shortLabel = (r) => {
     if (r.cat === "watertaxi") return /Vashon/.test(r.short) ? "Vashon Water Taxi" : "Water Taxi";
     if (r.cat === "ferry") {
@@ -343,7 +349,7 @@
     const style = everyday
       ? `background:${color};color:${textColor}`
       : `--badge-c:${color};border-color:${color};color:${color}`;
-    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}${codeCls}" style="${style}" aria-hidden="true"><span class="bt">${esc(tagLabel(r))}</span></span>`;
+    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}${codeCls}" style="${style}" aria-hidden="true">${isIconTag(r) ? carSVG() : `<span class="bt">${esc(tagLabel(r))}</span>`}</span>`;
   };
   const freqText = (r) => {
     const w = r.sched.weekday;
@@ -1751,9 +1757,11 @@
     for (const r of rs) {
       const c = tagColor(r, dark ? "dark" : "light");
       const everyday = true; // solid like every other tag (see badgeHTML)
-      let g = groups.find((x) => x.c === c && x.everyday === everyday);
-      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, items: [], refs: [] }));
-      g.items.push(tagLabel(r));
+      const icon = isIconTag(r);
+      let g = groups.find((x) => x.c === c && x.everyday === everyday && !!x.icon === icon);
+      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, icon, items: [], refs: [] }));
+      if (icon && g.items.length) continue; // one streetcar circle stands for the lines that share it
+      g.items.push(icon ? "" : tagLabel(r));
       g.refs.push({ r: LINEIDX[r.id] });
     }
     if (extra) {
@@ -1776,16 +1784,22 @@
       return Number.isFinite(l) && Number.isFinite(r) && r > -l ? (w - (l + r)) / 2 + l : 0;
     };
     for (const g of groups) {
-      g.ws = g.items.map((t) => ctx.measureText(t).width);
-      g.w = Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
+      g.ws = g.items.map((t) => (g.icon ? h - pad * 2 : ctx.measureText(t).width));
+      g.w = g.icon ? h : Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
     }
+    // the streetcar drawn white inside its circle, d across, centred at (cx, cy)
+    const car = new Path2D(CAR_PATH);
+    const drawCar = (cx, cy, d, fg) => {
+      ctx.save(); ctx.translate(cx - d / 2, cy - d / 2); ctx.scale(d / 24, d / 24);
+      ctx.fillStyle = fg; ctx.fill(car, "evenodd"); ctx.restore();
+    };
     // Route tags remain upright for legibility.  On a north/south road their
     // pills stack in the direction of the road instead of becoming one long
     // horizontal obstruction; four or more use a compact 2-column grid.
     if (orientation === "v") {
       const cells = [];
       for (const g of groups) {
-        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, width: g.ws[index] }));
+        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, icon: g.icon, width: g.ws[index] }));
       }
       const cols = cells.length <= 3 ? 1 : 2;
       const cellGap = 2 * dpr;
@@ -1800,8 +1814,14 @@
       cells.forEach((cell, index) => {
         const col = index % cols, row = Math.floor(index / cols);
         const x = halo + col * (cellW + cellGap), y = halo + row * (h + cellGap);
-        ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
-        roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill();
+        if (!cell.icon) { ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill(); }
+        if (cell.icon) {
+          ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
+          ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = cell.color; ctx.fill();
+          drawCar(x + cellW / 2, y + h / 2, h * 0.78, cell.fg);
+          layout.items.push({ ...cell.ref, x0: x / dpr, x1: (x + cellW) / dpr, y0: y / dpr, y1: (y + h) / dpr });
+          return;
+        }
         if (cell.everyday) {
           ctx.fillStyle = cell.color;
           roundRect(ctx, x, y, cellW, h, rad); ctx.fill();
@@ -1847,6 +1867,13 @@
         from = to;
         bx += g.ws[k] + sep;
       });
+      if (g.icon) {
+        ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
+        ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = g.c; ctx.fill();
+        drawCar(x + g.w / 2, halo + h / 2, h * 0.78, g.fg);
+        x += g.w + gap;
+        continue;
+      }
       ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
       roundRect(ctx, x - halo, 0, g.w + halo * 2, H, rad + halo); ctx.fill();
       if (g.everyday) {
@@ -5594,7 +5621,7 @@
               <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch" style="background:#e8772e;height:4px"></span>
+              <span class="legend-swatch" style="background:${LINE[theme].streetcar};height:4px"></span>
               <div><strong>Seattle Streetcar</strong><br><span class="muted">First Hill (FH) & South Lake Union (SL) lines</span></div>
             </div>
             <div class="legend-row">

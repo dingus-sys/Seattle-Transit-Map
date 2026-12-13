@@ -217,6 +217,10 @@ inlines it all into one file for the artifact):
   colors (`swiftOR/BL/GN` in `CAT` and `LINE`, `base: "swift"`) and read OR, BL and GN on their tags
   (`tagLabel`; cards keep "Swift Blue"); where two share a street they are split the same way (Dec 12,
   colors from Community Transit's own line list). Boats are one line per crossing.
+  The Seattle Streetcar is #EC532B (dark #FF6A42; Dec 13, from the user's picture) and its tag is a round
+  badge the size of Link's with a drawn streetcar front inside (`isIconTag`, `CAR_PATH`, `carSVG` in
+  `app.js`, `drawCar` in `drawBadge`), no letters: the line's name goes beside it. One circle stands
+  for every streetcar line in a tag group.
 - `app.js` has the MapLibre layers (street stack, then the rail stack on top, each with shadow,
   casing and line; strand dividers; places; stops; vehicles), hover and click, tags, the panel, live
   vehicles, alerts and the settings.
