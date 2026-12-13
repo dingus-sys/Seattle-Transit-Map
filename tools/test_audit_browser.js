@@ -123,6 +123,26 @@ async function run() {
       out.future = T.isRouteSuspended(r77);
       T.load(mk([{ route: raw77 }], [{ s: Math.floor(now - 600), e: Math.floor(now + 7200) }]));
       out.active = T.isRouteSuspended(r77);
+      // what each kind of notice takes away (Dec 12: one cancelled 67 trip struck out the whole route)
+      const one = (ents, effect, header, desc = '') => T.readAlerts('1', [{ id: 's' + Math.random(), periods: [], ents, effect, url: '', header, desc }], now);
+      const sc = (ents, effect, header, desc) => { const l = one(ents, effect, header, desc); T.load(l); return { kind: l[0].scope.kind, label: l[0].scope.label,
+        route: T.isRouteSuspended(r77), stop: T.stopState(stopId) }; };
+      out.scope = {
+        trip: sc([{ route: raw77 }], 1, 'Route 77 trip to Downtown scheduled at 3:43 PM from Sand Point Way NE & 40th Ave NE (SB) is not operating today.'),
+        tripIds: sc([{ route: raw77, trip: true, tripId: 'a' }, { route: raw77, trip: true, tripId: 'b' }], 1, 'Route 77: trips cancelled'),
+        tripFrom: sc([{ route: raw77, stop: rawStop }], 1, 'Route 77 trip scheduled at 3:43 PM from Sand Point Way NE & 40th Ave NE is not operating today.'),
+        moved: sc([{ route: raw77, stop: rawStop }], 0, 'Stop #25202 NE 45th St & University Village (WB) relocated through Fri Mar 27, 2027 due to construction.'),
+        skipped: sc([{ route: raw77, stop: rawStop }, { route: raw77, stop: '1' }, { route: raw77, stop: '2' }], 0, 'Route 77 will not serve three stops on Denny Way'),
+        detour: sc([{ route: raw77 }], 4, 'Route 77 rerouted', 'Buses use Aurora Ave N.'),
+        segment: sc([{ route: raw77 }], 1, 'Shuttle buses replace Route 77 between Green Lake and Northgate'),
+        whole: sc([{ route: raw77 }], 1, 'Route 77 suspended', 'Route 77 is suspended until further notice.'),
+      };
+      const wl = one([{ route: raw77 }], 1, 'Route 77 suspended');
+      T.load(wl);
+      out.scope.wholeButRunning = T.isRouteSuspended(r77, 3);
+      T.load(one([{ route: raw77 }], 1, 'Route 77 trip to Downtown scheduled at 3:43 PM from Sand Point Way NE & 40th Ave NE (SB) is not operating today.'));
+      out.scope.cancelRow = [!!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 43 * 60), !!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 58 * 60),
+        !!T.cancelledAt(r77, 'NE 45th St & 7th Ave NE', 15 * 3600 + 43 * 60)];
       T.load([]);
       const b = (id, t) => ({ BulletinID: id, AlertFullTitle: t, BulletinText: 'x', PublishDate: '/Date(' + Date.now() + '-0800)/' });
       const w = T.wsfAlerts([b(1, 'Anacortes / San Juan Islands - Sailing canceled'), b(2, 'Port Townsend / Coupeville - Sailing canceled'),
@@ -133,6 +153,17 @@ async function run() {
     check('a notice for one route at one stop closes that stop, not the whole route', al.stopOnly.route === false && al.stopOnly.stop === true, JSON.stringify(al.stopOnly));
     check('a suspension that begins in 30 minutes is not styled as suspended yet', al.future === false);
     check('a suspension in force is styled as suspended', al.active === true);
+    const S = al.scope;
+    check('one cancelled trip reads "1 trip cancelled" and leaves the route and its stop alone',
+      S.trip.kind === 'trip' && S.trip.label === '1 trip cancelled' && !S.trip.route && S.tripFrom.kind === 'trip' && !S.tripFrom.route && S.tripFrom.stop === '', JSON.stringify([S.trip, S.tripFrom]));
+    check('two trip ids read "2 trips cancelled"', S.tripIds.kind === 'trip' && S.tripIds.label === '2 trips cancelled' && !S.tripIds.route, JSON.stringify(S.tripIds));
+    check('a relocated stop reads "Stop moved": the stop is moved, not closed, and the route runs', S.moved.kind === 'moved' && S.moved.label === 'Stop moved' && S.moved.stop === 'moved' && !S.moved.route, JSON.stringify(S.moved));
+    check('several stops skipped read "3 stops skipped" and close those stops only', S.skipped.kind === 'stops' && S.skipped.label === '3 stops skipped' && S.skipped.stop === 'closed' && !S.skipped.route, JSON.stringify(S.skipped));
+    check('a detour reads "Detour" and keeps the route', S.detour.kind === 'detour' && !S.detour.route, JSON.stringify(S.detour));
+    check('a shuttle for part of the line is part of the line, not the route', S.segment.kind === 'segment' && !S.segment.route, JSON.stringify(S.segment));
+    check('a whole-route suspension strikes the route out while no bus runs', S.whole.kind === 'route' && S.whole.route === true, JSON.stringify(S.whole));
+    check('a whole-route suspension with buses reporting positions is not shown as suspended', S.wholeButRunning === false);
+    check('the cancelled trip is marked on its own departure at its own stop only', S.cancelRow[0] && !S.cancelRow[1] && !S.cancelRow[2], JSON.stringify(S.cancelRow));
     check('a bulletin for the San Juans and one for Port Townsend each reach their routes',
       al.wsf[0].n > 0 && al.wsf[1].n === 1 && al.wsf[1].ids[0] === 'wsf-coupeville-port-townsend' && al.wsf[2].n === 1);
     check('a bulletin naming no mapped route is kept at the agency level', al.wsf[3].n === 0 && al.wsf[3].wide === true);

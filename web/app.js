@@ -50,6 +50,11 @@
     monorail:  { group: "rapid", w: 2.2,  tier: 0, prio: 3,  inner: "solid" },
     rapidride: { group: "rapid", w: 2.7,  tier: 0, prio: 4,  inner: "dots" },
     swift:     { group: "rapid", w: 2.5,  tier: 0, prio: 5,  inner: "dots" },
+    // each Swift line has its own color, like the Link lines; on a street they share, they are
+    // one line split lengthwise, as Link's are
+    swiftOR:   { group: "rapid", w: 2.5,  tier: 0, prio: 5,  inner: "dots", base: "swift" },
+    swiftBL:   { group: "rapid", w: 2.5,  tier: 0, prio: 5.1, inner: "dots", base: "swift" },
+    swiftGN:   { group: "rapid", w: 2.5,  tier: 0, prio: 5.2, inner: "dots", base: "swift" },
     frequent:  { group: "bus",   w: 2.35, tier: 1, prio: 6,  inner: "glass" },
     local:     { group: "bus",   w: 1.9,  tier: 2, prio: 7,  inner: "glass" },
     peak:      { group: "bus",   w: 1.85, tier: 2, prio: 8,  dash: true },
@@ -59,8 +64,12 @@
     ferry:     { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true },
   };
   const VKEY = (cat) => (cat === "amtrak" ? "sounder" : cat); // Amtrak shares Sounder's tracks and line
-  // a route's line on the map: its service type, except that each Link line has its own color
-  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2") : VKEY(r.cat));
+  // a route's line on the map: its service type, except that each Link line and each Swift line
+  // has its own color
+  const SWIFT_CODE = { Orange: "OR", Blue: "BL", Green: "GN" };
+  const swiftCode = (r) => SWIFT_CODE[String(r.label || r.short || "").replace(/^Swift\s+/i, "")] || "";
+  const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
+    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : VKEY(r.cat));
   const isRailRoute = (r) => !!(r && (CAT[dkey(r)]?.group === "rail" || r.cat === "link" || r.cat === "sounder" || r.cat === "amtrak" || r.cat === "streetcar" || r.cat === "monorail"));
   const CAT_NAME = {
     link: "Link light rail", sounder: "Sounder train", amtrak: "Amtrak Cascades", streetcar: "Streetcar",
@@ -70,14 +79,14 @@
   };
   const LINE = {
     light: {
-      link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#e8772e", monorail: "#8a8f98", rapidride: "#c8102e",
-      swift: "#c8102e", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
+      link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
+      swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
       dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a",
       soundtransit: "#173d7a",
     },
     dark: {
-      link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff9450", monorail: "#b5bac2", rapidride: "#ff5468",
-      swift: "#ff5468", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
+      link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
+      swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
       dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8",
       soundtransit: "#86a8f2",
     },
@@ -258,28 +267,39 @@
     if (ps) return ps.some(([s, e]) => (!s || s <= nowSec) && (!e || e >= nowSec));
     return !a || ((!a.start || a.start <= nowSec) && (!a.end || a.end >= nowSec));
   };
-  const isRouteSuspended = (r) => {
+  // the whole route is out: a notice about the route as a whole that takes all of it away, in force now,
+  // and no bus of it reporting a position (a cancelled trip, a moved stop or a detour never strikes it out)
+  const liveOnRoute = (r) => { try { return live.current ? live.current.filter((v) => v.r && v.r.id === r.id && !v.est).length : 0; } catch (e) { return 0; } };
+  const isRouteSuspended = (r, running) => {
     if (!r || !alerts || !alerts.byRoute) return false;
     const list = routeAlerts(r.id);
     if (!list.length) return false;
-    return list.some((a) => a.level === 2 && alertActive(a) && (!a.wholeRoutes || a.wholeRoutes.has(r.id)) && /\b(suspended|cancelled|canceled|not operating|no service)\b/i.test(a.title));
+    const out = list.some((a) => alertActive(a) && (a.scope ? a.scope.kind === "route" : a.level === 2) && (!a.wholeRoutes || a.wholeRoutes.has(r.id)));
+    return out && (running == null ? liveOnRoute(r) : running) === 0;
   };
   const stopIdsOf = (s) => (s ? [s.id, s.key, ...(s.stops || [])].filter(Boolean) : []);
-  const stopIsSuspended = (stopId) => {
-    if (!stopId || !alerts || !alerts.byStop) return false;
+  // "closed" (no bus stops there), "moved" (buses stop somewhere nearby) or "" for a stop, from the
+  // notices in force that name it. A notice about one trip that only names the stop it leaves from
+  // leaves the stop as it is.
+  const stopState = (stopId) => {
+    if (!stopId || !alerts || !alerts.byStop) return "";
     const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
     const ids = s ? stopIdsOf(s) : [stopId];
-    const list = [];
+    let state = "";
     for (const id of ids) {
-      for (const a of alerts.byStop.get(id) || []) list.push(a);
+      for (const a of alerts.byStop.get(id) || []) {
+        if (!alertActive(a)) continue;
+        const k = a.scope ? a.scope.kind : null;
+        if (k === "trip" || k === "delay") continue;
+        const t = ((a.title || "") + " " + (a.desc || "")).toLowerCase();
+        if (k === "moved") { state = state || "moved"; continue; }
+        if (k === "stops" || /\b(closed|closure|suspend|suspended|not served|bypassed|no service|out of service)\b/.test(t)) return "closed";
+      }
     }
-    if (!list.length) return false;
-    return list.some((a) => {
-      if (!alertActive(a)) return false;
-      const t = ((a.title || "") + " " + (a.desc || "")).toLowerCase();
-      return /\b(closed|closure|suspend|suspended|not served|bypassed|missed|no service|out of service|out of order|relocated)\b/.test(t);
-    });
+    return state;
   };
+  const stopIsSuspended = (stopId) => stopState(stopId) === "closed";
+  const stopIsMoved = (stopId) => stopState(stopId) === "moved";
   const keyColor = (key, th = theme) => LINE[th][key] || LINE[th].local;
   const tagColor = (r, th = theme) => {
     if (!r) return LINE[th].local;
@@ -291,7 +311,13 @@
   const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const tagText = (r, th = theme) => (lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
-  const isRound = (r) => r.cat === "link";
+  // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
+  // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
+  const isRound = (r) => r.cat === "link" || r.cat === "streetcar";
+  const isIconTag = (r) => !!r && r.cat === "streetcar";
+  // the streetcar seen from the front (body with its window and two lamps cut out, and the rail under it)
+  const CAR_PATH = "M9 3.5h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3ZM9.2 5.6a1 1 0 0 0-1 1V11a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1V6.6a1 1 0 0 0-1-1ZM9.6 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM14.4 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM7.6 19.9h8.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Z";
+  const carSVG = () => `<svg class="bt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CAR_PATH}"/></svg>`;
   const shortLabel = (r) => {
     if (r.cat === "watertaxi") return /Vashon/.test(r.short) ? "Vashon Water Taxi" : "Water Taxi";
     if (r.cat === "ferry") {
@@ -306,6 +332,9 @@
     if (r.label === "Easy Loop") return "Loop";
     return r.label;
   };
+  // what a route's tag says: its short name, except that each Swift line reads OR, BL or GN
+  // (its full name, "Swift Blue", sits beside the tag in cards and lists)
+  const tagLabel = (r) => (r.cat === "swift" && swiftCode(r)) || shortLabel(r);
   // Every route tag is a solid badge: outlined "part-time" tags read as faded next to solid ones
   // (Nicholas, Nov 27). Whether a route runs every day is in its card and tooltip instead.
   const badgeHTML = (r, size = "") => {
@@ -316,10 +345,11 @@
     const roundCls = isRound(r) ? " round" : "";
     const sizeCls = size ? " " + size : "";
     const suspCls = isRouteSuspended(r) ? " suspended" : "";
+    const codeCls = r.cat === "swift" && swiftCode(r) ? " code" : "";
     const style = everyday
       ? `background:${color};color:${textColor}`
       : `--badge-c:${color};border-color:${color};color:${color}`;
-    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}" style="${style}" aria-hidden="true">${esc(shortLabel(r))}</span>`;
+    return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}${codeCls}" style="${style}" aria-hidden="true">${isIconTag(r) ? carSVG() : `<span class="bt">${esc(tagLabel(r))}</span>`}</span>`;
   };
   const freqText = (r) => {
     const w = r.sched.weekday;
@@ -1727,9 +1757,11 @@
     for (const r of rs) {
       const c = tagColor(r, dark ? "dark" : "light");
       const everyday = true; // solid like every other tag (see badgeHTML)
-      let g = groups.find((x) => x.c === c && x.everyday === everyday);
-      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, items: [], refs: [] }));
-      g.items.push(shortLabel(r));
+      const icon = isIconTag(r);
+      let g = groups.find((x) => x.c === c && x.everyday === everyday && !!x.icon === icon);
+      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, icon, items: [], refs: [] }));
+      if (icon && g.items.length) continue; // one streetcar circle stands for the lines that share it
+      g.items.push(icon ? "" : tagLabel(r));
       g.refs.push({ r: LINEIDX[r.id] });
     }
     if (extra) {
@@ -1742,17 +1774,32 @@
     const ctx = cv.getContext("2d", { willReadFrequently: true });
     const font = `650 ${10.5 * dpr}px ${FONT}`;
     ctx.font = font;
+    // Centre the letters by their ink, not the font's line box: with textBaseline "middle" capitals
+    // and figures sat 1-2 px high (BL and GN, Nicholas, Dec 12). The cap height of "H" puts every
+    // tag's baseline in the same place; each label is also centred across its own ink.
+    const capH = ctx.measureText("H").actualBoundingBoxAscent || 7.5 * dpr;
+    const inkX = (t, w) => {
+      const m = ctx.measureText(t);
+      const l = m.actualBoundingBoxLeft, r = m.actualBoundingBoxRight;
+      return Number.isFinite(l) && Number.isFinite(r) && r > -l ? (w - (l + r)) / 2 + l : 0;
+    };
     for (const g of groups) {
-      g.ws = g.items.map((t) => ctx.measureText(t).width);
-      g.w = Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
+      g.ws = g.items.map((t) => (g.icon ? h - pad * 2 : ctx.measureText(t).width));
+      g.w = g.icon ? h : Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
     }
+    // the streetcar drawn white inside its circle, d across, centred at (cx, cy)
+    const car = new Path2D(CAR_PATH);
+    const drawCar = (cx, cy, d, fg) => {
+      ctx.save(); ctx.translate(cx - d / 2, cy - d / 2); ctx.scale(d / 24, d / 24);
+      ctx.fillStyle = fg; ctx.fill(car, "evenodd"); ctx.restore();
+    };
     // Route tags remain upright for legibility.  On a north/south road their
     // pills stack in the direction of the road instead of becoming one long
     // horizontal obstruction; four or more use a compact 2-column grid.
     if (orientation === "v") {
       const cells = [];
       for (const g of groups) {
-        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, width: g.ws[index] }));
+        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, icon: g.icon, width: g.ws[index] }));
       }
       const cols = cells.length <= 3 ? 1 : 2;
       const cellGap = 2 * dpr;
@@ -1762,13 +1809,19 @@
       const H = rows * h + (rows - 1) * cellGap + halo * 2;
       cv.width = Math.ceil(W); cv.height = Math.ceil(H);
       ctx.font = font;
-      ctx.textBaseline = "middle";
+      ctx.textBaseline = "alphabetic";
       const layout = { w: cv.width / dpr, h: cv.height / dpr, axis: "y", items: [] };
       cells.forEach((cell, index) => {
         const col = index % cols, row = Math.floor(index / cols);
         const x = halo + col * (cellW + cellGap), y = halo + row * (h + cellGap);
-        ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
-        roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill();
+        if (!cell.icon) { ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill(); }
+        if (cell.icon) {
+          ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
+          ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = cell.color; ctx.fill();
+          drawCar(x + cellW / 2, y + h / 2, h * 0.78, cell.fg);
+          layout.items.push({ ...cell.ref, x0: x / dpr, x1: (x + cellW) / dpr, y0: y / dpr, y1: (y + h) / dpr });
+          return;
+        }
         if (cell.everyday) {
           ctx.fillStyle = cell.color;
           roundRect(ctx, x, y, cellW, h, rad); ctx.fill();
@@ -1781,7 +1834,7 @@
         }
         const tx = x + (cellW - cell.width) / 2;
         ctx.fillStyle = cell.fg;
-        ctx.fillText(cell.label, tx, y + h / 2 + 0.5 * dpr);
+        ctx.fillText(cell.label, tx + inkX(cell.label, cell.width), y + (h + capH) / 2);
         const rRef = cell.ref && cell.ref.r != null ? LINES[cell.ref.r] : null;
         if (rRef && isRouteSuspended(rRef)) {
           ctx.strokeStyle = "#d0213b";
@@ -1802,7 +1855,7 @@
     const H = h + halo * 2;
     cv.width = Math.ceil(W); cv.height = Math.ceil(H);
     ctx.font = font;
-    ctx.textBaseline = "middle";
+    ctx.textBaseline = "alphabetic";
     let x = halo;
     const layout = { w: cv.width / dpr, h: cv.height / dpr, items: [] };
     for (const g of groups) {
@@ -1814,6 +1867,13 @@
         from = to;
         bx += g.ws[k] + sep;
       });
+      if (g.icon) {
+        ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
+        ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = g.c; ctx.fill();
+        drawCar(x + g.w / 2, halo + h / 2, h * 0.78, g.fg);
+        x += g.w + gap;
+        continue;
+      }
       ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
       roundRect(ctx, x - halo, 0, g.w + halo * 2, H, rad + halo); ctx.fill();
       if (g.everyday) {
@@ -1829,7 +1889,7 @@
       let tx = x + (g.w - (g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1))) / 2;
       g.items.forEach((t, k) => {
         ctx.fillStyle = g.fg;
-        ctx.fillText(t, tx, halo + h / 2 + 0.5 * dpr);
+        ctx.fillText(t, tx + inkX(t, g.ws[k]), halo + (h + capH) / 2);
         const ref = g.refs[k];
         const rRef = ref && ref.r != null ? LINES[ref.r] : null;
         if (rRef && isRouteSuspended(rRef)) {
@@ -2256,7 +2316,7 @@
             sub((g, w) => {
               if (g === 1 && w === 2) { e.agency = str(); return true; }
               if (g === 2 && w === 2) { e.route = str(); return true; }
-              if (g === 4 && w === 2) { e.trip = true; return sub((h, x) => { if (h === 5 && x === 2) { e.route = e.route || str(); return true; } return false; }); }
+              if (g === 4 && w === 2) { e.trip = true; return sub((h, x) => { if (h === 1 && x === 2) { e.tripId = str(); return true; } if (h === 5 && x === 2) { e.route = e.route || str(); return true; } return false; }); }
               if (g === 5 && w === 2) { e.stop = str(); return true; }
               if (g === 6 && w === 0) { e.dir = vi() + 1; return true; } // one direction only
               return false;
@@ -2282,7 +2342,54 @@
     if ([4, 6, 9].includes(effect) || /\b(detour|re-?rout|relocat|closed|closure|moved|temporar|skip|bypass|delay|reduced|shuttle|unavailable)/i.test(text)) return 1;
     return 0;
   }
-  // Agency feed alerts -> { id, agency, title, desc, url, level, start, end, routes, stops }
+  // What a notice actually takes away, from what it names (GTFS-realtime informed_entity: a trip, a
+  // stop, a route), its effect and its words. Dec 12: one cancelled 3:43 PM trip of the 67, named by
+  // route only, struck the 67 out everywhere as "Route Temporarily Suspended" while four buses ran.
+  //   kind: trip (trips cancelled) | detour | segment (part of the line) | moved (a stop moved) |
+  //         stops (stops closed or skipped) | route (the whole route) | delay | null (a notice)
+  //   label: what the card says ("1 trip cancelled", "Stop moved", "3 stops skipped", ...)
+  //   trips: [{ t: seconds after midnight, from: stop name }] when the words give the trip's time
+  const EFFECT = { NO_SERVICE: 1, REDUCED: 2, DELAYS: 3, DETOUR: 4, MODIFIED: 6, STOP_MOVED: 9 };
+  function alertScope(ents, effect, title, desc) {
+    ents = ents || [];
+    const text = `${title || ""}\n${desc || ""}`;
+    const cancel = effect === EFFECT.NO_SERVICE || /\b(cancel+ed|cancel+ations?|not (be )?(operating|running|run|operate|in service)|will not (run|operate)|won't (run|operate)|suspended|no service|missed|dropped)\b/i.test(text);
+    const tripIds = new Set(ents.filter((e) => e.trip).map((e) => e.tripId || "?"));
+    const times = [];
+    const timeRe = /\b(\d{1,2}):(\d{2})\s*([ap])\.?\s?m\b\.?(?:\s+(?:from|departing|leaving)\s+([^()\n.;,]+?(?:\s*&\s*[^()\n.;,]+?)?)(?=\s*\(|\s+(?:is|are|will|has|to|toward)\b|[.;,\n]|$))?/gi;
+    let m;
+    while ((m = timeRe.exec(text))) {
+      const h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0);
+      times.push({ t: h * 3600 + +m[2] * 60, from: (m[4] || "").trim() });
+    }
+    const tripWords = (/\btrips?\b|\b(run|departure|sailing)s?\b/i.test(text) && (times.length > 0 || /\b(scheduled|departing|leaving|the following)\b/i.test(text)))
+      || /\b(trip|sailing|run|departure)\b[^.\n]{0,60}\b(cancel+ed|not (be )?(operating|running))\b|\bcancel+ed (trip|sailing|run|departure)\b/i.test(text);
+    const stopIds = new Set(ents.filter((e) => e.stop).map((e) => e.stop));
+    const nStopsText = (text.match(/\bstop\s*#?\s*\d{3,}/gi) || []).length;
+    const nStops = Math.max(stopIds.size, nStopsText);
+    const routeOnly = ents.some((e) => e.route && !e.trip && !e.stop);
+    const plural = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+    // one trip or a few, by its trip id or by its scheduled time
+    if (tripIds.size || (tripWords && cancel && !/\b(all|every)\s+trips\b/i.test(text))) {
+      const n = tripIds.size || Math.max(1, new Set(times.map((x) => x.t)).size);
+      return { kind: "trip", label: cancel ? plural(n, "trip cancelled", "trips cancelled") : plural(n, "trip changed", "trips changed"), trips: times, n };
+    }
+    if (effect === EFFECT.DETOUR || /\b(detour(ed|s)?|re-?rout(ed|ing|e))\b/i.test(text)) return { kind: "detour", label: "Detour", trips: [], n: nStops };
+    if (/\b(shuttle|bus bridge|single[- ]track(ing)?)\b/i.test(text) || (cancel && /\b(no|not running|suspended|closed)\b[^.]*\bbetween\b[^.]+\band\b/i.test(text))) {
+      return { kind: "segment", label: /\bshuttle|bus bridge\b/i.test(text) ? "Shuttle for part of the line" : "Part of the line", trips: [], n: nStops };
+    }
+    if (effect === EFFECT.STOP_MOVED || (nStops || /\bstops?\b/i.test(text)) && /\b(relocat(ed|ing|ion)|moved|temporary stop|temporarily (moved|located)|use (the )?(temporary )?stop)\b/i.test(text)) {
+      return { kind: "moved", label: nStops > 1 ? `${nStops} stops moved` : "Stop moved", trips: [], n: Math.max(1, nStops) };
+    }
+    if (nStops && /\b(closed|closure|skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|will not serve|no service at|out of service)\b/i.test(text)) {
+      const skip = /\b(skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|will not serve)\b/i.test(text);
+      return { kind: "stops", label: nStops === 1 ? (skip ? "Stop skipped" : "Stop closed") : `${nStops} stops ${skip ? "skipped" : "closed"}`, trips: [], n: nStops };
+    }
+    if (cancel && (routeOnly || !ents.length)) return { kind: "route", label: "Route suspended", trips: [], n: 0 };
+    if (effect === EFFECT.DELAYS || /\bdelay(s|ed)?\b/i.test(text)) return { kind: "delay", label: "Delays", trips: [], n: 0 };
+    return { kind: null, label: "", trips: [], n: 0 };
+  }
+  // Agency feed alerts -> { id, agency, title, desc, url, level, scope, start, end, routes, stops }
   function readAlerts(feedAgency, raw, now) {
     const out = [];
     for (const a of raw) {
@@ -2304,7 +2411,7 @@
       if (!title) continue;
       const start = Math.min(...a.periods.map((q) => q.s || Infinity), Infinity), end = Math.max(...a.periods.map((q) => q.e || 0), 0);
       out.push({ id: `${feedAgency}:${a.id || title}`, agency: feedAgency, title, desc, url: /^https?:/i.test(a.url) ? a.url : "",
-        level: alertLevel(title + " " + desc, a.effect), start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes,
+        level: alertLevel(title + " " + desc, a.effect), scope: alertScope(a.ents, a.effect, title, desc), start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes,
         periods: a.periods.map((q) => [q.s || 0, q.e || 0]), agencyWide: agencyWide && !routes.size && !stops.size });
     }
     return out;
@@ -2350,7 +2457,7 @@
       // a bulletin that names no route this map has is still the ferry system's news: keep it with the agency
       const desc = stripHTML(b.BulletinText || b.HomepageAlertText || "");
       out.push({ id: `95:${b.BulletinID}`, agency: "95", title, desc, url: "https://wsdot.wa.gov/travel/washington-state-ferries",
-        level: alertLevel(title + " " + desc, 0), start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
+        level: alertLevel(title + " " + desc, 0), scope: alertScope([{ route: "wsf" }], 0, title, desc), start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
         agencyWide: !ids.length });
     }
     return out;
@@ -2469,6 +2576,21 @@
     }
   }
   const routeAlerts = (id) => alerts.byRoute.get(id) || [];
+  // the notice that cancels route r's trip leaving at clock time sec (seconds after midnight, Seattle)
+  // from a stop named stopName: the time must match, and the stop too when the notice names one
+  const normStop = (n) => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/\b(ave|av|avenue)\b/g, "av").replace(/\b(st|street)\b/g, "st").replace(/[^a-z0-9&]+/g, " ").trim();
+  function cancelledAt(r, stopName, sec) {
+    if (!r || sec == null || !alerts.byRoute) return null;
+    for (const a of routeAlerts(r.id)) {
+      if (!a.scope || a.scope.kind !== "trip" || !alertActive(a) || !/cancel/i.test(a.scope.label)) continue;
+      for (const x of a.scope.trips || []) {
+        if (Math.abs(((x.t - sec) % 86400 + 86400 + 43200) % 86400 - 43200) > 59) continue;
+        if (x.from && stopName) { const f = normStop(x.from), n = normStop(stopName); if (!n.startsWith(f) && !f.startsWith(n)) continue; }
+        return a;
+      }
+    }
+    return null;
+  }
   function stopAlerts(ids) {
     const seen = new Set(), out = [];
     for (const id of ids) for (const a of alerts.byStop.get(id) || []) if (!seen.has(a.id)) { seen.add(a.id); out.push(a); }
@@ -2491,7 +2613,7 @@
   function alertHTML(a, { routes = true } = {}) {
     const rs = routes ? [...a.routes].map((id) => RBY[id]).filter(Boolean).sort(tagOrder) : [];
     const meta = [agencyName(a.agency), alertWhen(a)].filter(Boolean).join(" · ");
-    return `<li class="alert al-${LEVEL[a.level][0]}"><details><summary>${alertIcon(a.level)}<span class="al-body"><span class="al-kind">${LEVEL[a.level][1]}</span>
+    return `<li class="alert al-${LEVEL[a.level][0]}"><details><summary>${alertIcon(a.level)}<span class="al-body"><span class="al-kind">${esc((a.scope && a.scope.label) || LEVEL[a.level][1])}</span>
       <span class="al-title">${esc(a.title)}</span>${rs.length ? `<span class="al-routes">${rs.slice(0, 8).map((r) => `<button type="button" class="al-r" data-route="${esc(r.id)}">${badgeHTML(r)}</button>`).join("")}${rs.length > 8 ? `<span class="sc-more">+${rs.length - 8}</span>` : ""}</span>` : ""}</span>
       <svg class="al-chev" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="m1.5 1.5 4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
       <div class="al-more">${a.desc ? `<p>${esc(a.desc).replace(/\n/g, "<br>")}</p>` : ""}${meta ? `<p class="al-meta">${esc(meta)}</p>` : ""}${a.url ? `<a class="al-link" href="${esc(a.url)}" target="_blank" rel="noopener">More from ${esc(agencyName(a.agency) || "the agency")}${poiIconSVG("external", 12)}</a>` : ""}</div></details></li>`;
@@ -3159,7 +3281,7 @@
         if (!markerGrid.has(key)) markerGrid.set(key, []);
         markerGrid.get(key).push(p);
       }
-      feats.push({ type: "Feature", properties: { id: v.id, r: r.id, c, tc: c, lab: v.name || shortLabel(r), b: Math.round(b), m: vehKind(r),
+      feats.push({ type: "Feature", properties: { id: v.id, r: r.id, c, tc: c, lab: v.name || tagLabel(r), b: Math.round(b), m: vehKind(r),
         s: 20 - CAT[dkey(r)].prio, est: v.est ? 1 : 0, o: +(fadeOf(r.id) * (v.fade != null ? v.fade : 1)).toFixed(3) }, geometry: { type: "Point", coordinates: pos } });
     }
     let liveCount = 0, estCount = 0;
@@ -4033,8 +4155,8 @@
     const stopIds = [...new Set(all.flatMap(stopIdsOf))];
     const codes = [...new Set(all.map((x) => x.code).filter(Boolean))];
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
-    const susp = stopIsSuspended(s.id);
-    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:#d0213b;font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
+    const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
+    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:#d0213b;font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
     if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:11.5px"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop Closed</strong> · Regular transit service is currently suspended</span></div>`;
     if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
@@ -4214,11 +4336,15 @@
 
     let rowsHTML = "";
     if (list.length > 0) {
-      rowsHTML = list.map((d) => {
+      rowsHTML = list.map((d0) => {
+        let d = d0;
         const clock = CLOCK.format(new Date(Date.now() + Math.max(0, d.t) * 1000));
-        const sub = d.isLive ? `${clock} · live from the bus` : `${clock} · from the timetable`;
+        // a timetable trip the agency has cancelled says so on its own row (a bus reporting its position runs)
+        const gone = !d.isLive && cancelledAt(r, name, Math.round(pacificAt(new Date(Date.now() + Math.max(0, d.t) * 1000)).secs / 60) * 60);
+        const sub = gone ? `${clock} · cancelled today` : d.isLive ? `${clock} · live from the bus` : `${clock} · from the timetable`;
+        if (gone) d = { ...d, timeText: "Cancelled" };
         return `
-        <button type="button" class="rd-dep-row press" data-route="${esc(r.id)}" data-vid="${esc(d.vid || "")}" data-t="${Math.round(d.t)}"
+        <button type="button" class="rd-dep-row press${gone ? " is-cancelled" : ""}" data-route="${esc(r.id)}" data-vid="${esc(d.vid || "")}" data-t="${Math.round(d.t)}"
           title="${d.vid ? "Show this bus on the map" : "Show where this trip is"}">
           <div class="rd-dep-dest-col">
             <span class="rd-dep-dest-name">${esc(d.toName || headsignText)}</span>
@@ -5495,7 +5621,7 @@
               <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch" style="background:#e8772e;height:4px"></span>
+              <span class="legend-swatch" style="background:${LINE[theme].streetcar};height:4px"></span>
               <div><strong>Seattle Streetcar</strong><br><span class="muted">First Hill (FH) & South Lake Union (SL) lines</span></div>
             </div>
             <div class="legend-row">
@@ -5508,15 +5634,15 @@
             <h3 class="legend-sec-title">Bus Runs & Badge Types</h3>
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge" style="background:${busBlue};color:#fff">128</span>
-                <span class="badge" style="background:${freqColor};color:#fff">44</span>
+                <span class="badge" style="background:${busBlue};color:#fff"><span class="bt">128</span></span>
+                <span class="badge" style="background:${freqColor};color:#fff"><span class="bt">44</span></span>
               </div>
               <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
             </div>
 
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge suspended" style="background:${busBlue};color:#fff">111</span>
+                <span class="badge suspended" style="background:${busBlue};color:#fff"><span class="bt">111</span></span>
               </div>
               <div><strong>Suspended service</strong><br><span class="muted">Line through badge or red stop circle indicates closed/suspended service</span></div>
             </div>
@@ -6496,8 +6622,15 @@
     const bayBadge = bayMatch ? `<span class="bay-pill">Bay ${esc(bayMatch[1])}</span>` : "";
     const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
     const elevatorHTML = isRail ? `<a class="elevator-link press" href="https://www.soundtransit.org/ride-with-us/service-alerts" target="_blank" rel="noopener">Live Station Elevators & Escalators Status ${poiIconSVG("external", 12)}</a>` : "";
-    const isSusp = stopIsSuspended(s.id);
-    const suspBanner = isSusp ? `
+    const isSusp = stopIsSuspended(s.id), isMoved = !isSusp && stopIsMoved(s.id);
+    const suspBanner = isMoved ? `
+      <div class="stop-susp-banner is-moved">
+        <span class="susp-icon">${poiIconSVG("alert", 16)}</span>
+        <div>
+          <strong>Stop Moved</strong>
+          <p>Buses still serve this stop, from a temporary spot nearby. The notice below says where.</p>
+        </div>
+      </div>` : isSusp ? `
       <div class="stop-susp-banner">
         <span class="susp-icon">${poiIconSVG("alert", 16)}</span>
         <div>
@@ -11802,7 +11935,7 @@
       // the hover highlight right now: which target, and each cross-fading slot's strength
       hoverState: () => ({ key: hoverKey, slot: hSlot, v: hAnim.map((a) => +a.v.toFixed(3)), to: hAnim.map((a) => a.to) }),
       // test fixtures: run notices through the real alert code and read back what the page would style
-      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, alertActive, load: (list) => { alerts.list = list; indexAlerts(); } },
+      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); } },
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
       routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id],
       planner: { timetableTripTimes, planTransitTrip, planArriveBy, currentVehWord, modeIcon, getSoonestBus },

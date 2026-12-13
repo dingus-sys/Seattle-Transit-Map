@@ -920,7 +920,10 @@ td.sched-cell-now {
   display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 7px; box-sizing: border-box; flex: none;
   border-radius: 6px; font: 700 13.5px/1 var(--font-display); color: #fff; letter-spacing: -.01em; white-space: nowrap;
 }
+.badge > .bt { text-box: trim-both cap alphabetic; } /* centre the capitals and figures, not the font's line box */
+.badge.code { min-width: 2.6em; } /* Swift OR, BL and GN: one width, like the agency's own tags */
 .badge.round { border-radius: 50%; width: 26px; min-width: 26px; height: 26px; padding: 0; }
+.badge .bt-ico { width: 74%; height: 74%; display: block; flex: none; } /* Seattle Streetcar: the car drawn in the circle, no text */
 .badge.xl { min-width: 46px; height: 40px; font-size: 21px; border-radius: 9px; padding: 0 10px; }
 .badge.xl.round { width: 44px; min-width: 44px; height: 44px; border-radius: 50%; }
 
@@ -1812,6 +1815,16 @@ td.sched-cell-now {
 :root[data-dark="1"] .stop-susp-pill {
   color: #ff6b7f;
 }
+/* a stop moved for a while: amber, not the red of a closed stop */
+.stop-susp-pill.is-moved { background: color-mix(in srgb, #c27c0e 18%, transparent); color: #a86500; }
+:root[data-dark="1"] .stop-susp-pill.is-moved { color: #f5b041; }
+.stop-susp-banner.is-moved { background: color-mix(in srgb, #c27c0e 12%, var(--fill)); border-color: color-mix(in srgb, #c27c0e 35%, transparent); }
+.stop-susp-banner.is-moved strong { color: #a86500; }
+:root[data-dark="1"] .stop-susp-banner.is-moved strong { color: #f5b041; }
+/* a timetable trip the agency cancelled */
+.rd-dep-row.is-cancelled .rd-dep-time-text { color: #d0213b; font-weight: 650; }
+.rd-dep-row.is-cancelled .rd-dep-dest-name { text-decoration: line-through; color: var(--muted); }
+:root[data-dark="1"] .rd-dep-row.is-cancelled .rd-dep-time-text { color: #ff6b7f; }
 
 /* ---------- Through-Route Continuations (Image 7) ---------- */
 .through-route-card {

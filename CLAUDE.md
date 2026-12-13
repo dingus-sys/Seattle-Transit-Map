@@ -100,7 +100,8 @@ node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps i
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
 node tools/test_audit_planner.js              # 9 checks: dwell, minimum transfers, stay-aboard, headsign, Arrive-by midnight/now
-node tools/test_audit_browser.js              # 20 checks: no walk over water, ferry cards, Night Owl, alerts, WSF bulletins, Cascades clock
+node tools/test_audit_browser.js              # 29 checks: no walk over water, ferry cards, Night Owl, alerts (scope of each
+                                              #   kind), WSF bulletins, Cascades clock
 python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity,
                                               #   no agency missing from a date of the next two weeks; with --feeds
                                               #   Pierce's and Metro's calendars read date by date)
@@ -212,7 +213,14 @@ inlines it all into one file for the artifact):
   continuous route path; the overview draws one solid band per service type, growing gently
   with route count (at most 2.6 single-route widths). Individual lanes are kept for route selection and preview through
   junctions by sliding whole bundles sideways; `optimizeBundleGraph()` orders strands via barycenter sweeps, exact small-component search, and component-preserving local refinements to eliminate swaps (`0` on the current network). The 1 and 2 Lines
-  on shared track are one line, green and blue halves. Boats are one line per crossing.
+  on shared track are one line, green and blue halves. Swift Orange, Blue and Green have their own
+  colors (`swiftOR/BL/GN` in `CAT` and `LINE`, `base: "swift"`) and read OR, BL and GN on their tags
+  (`tagLabel`; cards keep "Swift Blue"); where two share a street they are split the same way (Dec 12,
+  colors from Community Transit's own line list). Boats are one line per crossing.
+  The Seattle Streetcar is #EC532B (dark #FF6A42; Dec 13, from the user's picture) and its tag is a round
+  badge the size of Link's with a drawn streetcar front inside (`isIconTag`, `CAR_PATH`, `carSVG` in
+  `app.js`, `drawCar` in `drawBadge`), no letters: the line's name goes beside it. One circle stands
+  for every streetcar line in a tag group.
 - `app.js` has the MapLibre layers (street stack, then the rail stack on top, each with shadow,
   casing and line; strand dividers; places; stops; vehicles), hover and click, tags, the panel, live
   vehicles, alerts and the settings.
@@ -329,6 +337,14 @@ stays on the main thread.
   previous build's sample days (see `schedule.json` `dates`), so a timetable-only change doesn't
   also change which routes are on the map. `process_gtfs` writes raw station positions; restore
   `routes.json`/`stops.json` (or rerun `align_ferry_terminals.py`) if only `schedule.json` should change.
+
+- Service alerts are scoped (`alertScope` in `app.js`, Dec 12): from each notice's informed entities
+  (trip with its trip id, stop, route), its effect and its words, a notice is one or more cancelled trips
+  (`trip`, with the times and stop the words give: `cancelledAt` marks that departure "Cancelled"), a
+  `detour`, a shuttle or part of the line (`segment`), a stop or stops moved (`moved`, amber "Moved") or
+  closed/skipped (`stops`), the whole route (`route`), or delays. The card's heading is that label ("1 trip
+  cancelled"). Only `route`, in force, with no bus of the route reporting a position, strikes a badge out
+  or shows the suspended banner (one cancelled 67 trip used to suspend the whole 67 while four ran).
 
 **Live data:** vehicle positions and service alerts from OneBusAway Puget Sound (GTFS-realtime,
 decoded by hand in `app.js`; agencies in `OBA_AGENCIES`), Intercity Transit's own feeds, and

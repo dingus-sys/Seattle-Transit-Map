@@ -1,0 +1,53 @@
+name: Check the published site with live data
+
+# Runs only on working branches (never on main): asks the live-data proxy for current vehicles,
+# opens the published site in Chromium with software WebGL at a laptop and a phone size, and
+# commits the screenshots and readings to live-check/ on the same branch. No keys are used:
+# the proxy holds them, and the page sends "proxy" in their place.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tools/live_check_proxy.py", "tools/live_check_browser.js", "tools/preview_shots.js", "web/**", ".github/workflows/live-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_VERSION: "1.66.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Ask the proxy for live vehicles
+        run: mkdir -p live-check && python3 tools/live_check_proxy.py --json live-check/proxy.json
+      - name: Install the browser
+        run: |
+          npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps chromium
+      - name: Watch the published site draw
+        run: node tools/live_check_browser.js https://dingus-sys.github.io/Seattle-Transit-Map/ live-check
+      - name: Screenshots of this branch beside main
+        if: ${{ !cancelled() && hashFiles('live-check/views.json') != '' }}
+        run: |
+          python3 pipeline/build_site.py
+          git fetch -q origin main && git worktree add -q /tmp/main origin/main
+          (cd /tmp/main && python3 pipeline/build_site.py)
+          nohup python3 -m http.server -d site 8765 > /tmp/http-branch.log 2>&1 &
+          nohup python3 -m http.server -d /tmp/main/site 8767 > /tmp/http-main.log 2>&1 &
+          sleep 2
+          SITE=http://127.0.0.1:8765 OUT=live-check/after node tools/preview_shots.js "$(cat live-check/views.json)"
+          SITE=http://127.0.0.1:8767 OUT=live-check/before node tools/preview_shots.js "$(cat live-check/views.json)"
+      - name: Commit the results to this branch
+        if: ${{ !cancelled() }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live-check/*.png live-check/*.json live-check/before live-check/after 2>/dev/null || git add live-check
+          git commit -m "Live check of the published site ($(date -u +%Y-%m-%dT%H:%MZ))" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
