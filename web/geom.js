@@ -26,7 +26,7 @@ const KCTMGeom = (() => {
   const SWIFT_CODE = { Orange: "OR", Blue: "BL", Green: "GN" };
   const swiftCode = (r) => SWIFT_CODE[String(r.label || r.short || "").replace(/^Swift\s+/i, "")] || "";
   const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
-    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : VKEY(r.cat));
+    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : r.cat === "ferry" && r.agencyShort === "WSF" ? "wsf" : VKEY(r.cat));
 
   function simplify(pts, tol) {
     if (pts.length < 3) return pts.slice();
@@ -1093,7 +1093,7 @@ const KCTMGeom = (() => {
         const wk = new Map(keys.map((v) => {
           const c = CAT[v];
           // (the shared line is a little bolder than one Link line, so both halves read)
-          if (c.base) { const nb = nBase.get(c.base); return [v, nb > 1 ? W(v) * 1.3 / nb : W(v)]; }
+          if (c.base && E.layer !== "w") { const nb = nBase.get(c.base); return [v, nb > 1 ? W(v) * 1.3 / nb : W(v)]; }
           return [v, c.group === "bus" || c.group === "rapid" ? W(v) * GROW(rl.get(v).length) : W(v)];
         }));
         let T = -GAP;
@@ -1107,7 +1107,7 @@ const KCTMGeom = (() => {
           const w = wk.get(v), list = rl.get(v), n = list.length;
           pos.set(v, E.layer === "w" ? 0 : (x + w / 2) * s);
           // each route's strand inside its corridor (Link lines: the whole half that is theirs)
-          const own = CAT[v].base ? 1 : n;
+          const own = CAT[v].base && E.layer !== "w" ? 1 : n; // (boats: WSF and the other ferries are drawn as before)
           list.forEach((i, j) => { sp.set(i, E.layer === "w" ? 0 : (x + (own === 1 ? w / 2 : (j + 0.5) * w / n)) * s); sw.set(i, (own === 1 ? w : w / n) * s); });
           x += w + GAP;
         }
