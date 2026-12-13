@@ -62,6 +62,8 @@
     dart:      { group: "bus",   w: 1.7,  tier: 2, prio: 10, dash: true },
     watertaxi: { group: "water", w: 1.9,  tier: 0, prio: 11, dash: true },
     ferry:     { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true },
+    // Washington State Ferries in WSF green; Kitsap's fast ferries keep the ferry color
+    wsf:       { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true, base: "ferry" },
   };
   const VKEY = (cat) => (cat === "amtrak" ? "sounder" : cat); // Amtrak shares Sounder's tracks and line
   // a route's line on the map: its service type, except that each Link line and each Swift line
@@ -69,7 +71,7 @@
   const SWIFT_CODE = { Orange: "OR", Blue: "BL", Green: "GN" };
   const swiftCode = (r) => SWIFT_CODE[String(r.label || r.short || "").replace(/^Swift\s+/i, "")] || "";
   const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
-    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : VKEY(r.cat));
+    : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : r.cat === "ferry" && r.agencyShort === "WSF" ? "wsf" : VKEY(r.cat));
   const isRailRoute = (r) => !!(r && (CAT[dkey(r)]?.group === "rail" || r.cat === "link" || r.cat === "sounder" || r.cat === "amtrak" || r.cat === "streetcar" || r.cat === "monorail"));
   const CAT_NAME = {
     link: "Link light rail", sounder: "Sounder train", amtrak: "Amtrak Cascades", streetcar: "Streetcar",
@@ -79,15 +81,15 @@
   };
   const LINE = {
     light: {
-      link: "#173d7a", link1: "#5ead56", link2: "#479ed8", linkT: "#e57a00", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
+      link: "#173d7a", link1: "#28813f", link2: "#007cad", linkT: "#f18b21", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
       swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
-      dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a",
+      dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a", wsf: "#007b5f",
       soundtransit: "#173d7a",
     },
     dark: {
-      link: "#86a8f2", link1: "#6ec565", link2: "#56b4f2", linkT: "#ffa94d", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
+      link: "#86a8f2", link1: "#3fa35a", link2: "#1f9bd1", linkT: "#f18b21", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
       swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
-      dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8",
+      dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8", wsf: "#2fb38c",
       soundtransit: "#86a8f2",
     },
   };
@@ -310,7 +312,7 @@
   };
   const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-  const tagText = (r, th = theme) => (lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
+  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
   const isRound = (r) => r.cat === "link" || r.cat === "streetcar";
@@ -1757,9 +1759,10 @@
     for (const r of rs) {
       const c = tagColor(r, dark ? "dark" : "light");
       const everyday = true; // solid like every other tag (see badgeHTML)
-      const icon = isIconTag(r);
-      let g = groups.find((x) => x.c === c && x.everyday === everyday && !!x.icon === icon);
-      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, icon, items: [], refs: [] }));
+      const icon = isIconTag(r), circ = isRound(r);
+      // Link's 1, 2 and T Lines are each their own circle; one streetcar circle stands for its lines
+      let g = groups.find((x) => x.c === c && x.everyday === everyday && !!x.icon === icon && !!x.circ === circ && (!circ || icon));
+      if (!g) groups.push((g = { c, fg: everyday ? tagText(r, dark ? "dark" : "light") : c, everyday, icon, circ, items: [], refs: [] }));
       if (icon && g.items.length) continue; // one streetcar circle stands for the lines that share it
       g.items.push(icon ? "" : tagLabel(r));
       g.refs.push({ r: LINEIDX[r.id] });
@@ -1785,7 +1788,7 @@
     };
     for (const g of groups) {
       g.ws = g.items.map((t) => (g.icon ? h - pad * 2 : ctx.measureText(t).width));
-      g.w = g.icon ? h : Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
+      g.w = g.circ ? h : Math.max(h, g.ws.reduce((a, b) => a + b, 0) + sep * (g.items.length - 1) + pad * 2);
     }
     // the streetcar drawn white inside its circle, d across, centred at (cx, cy)
     const car = new Path2D(CAR_PATH);
@@ -1799,7 +1802,7 @@
     if (orientation === "v") {
       const cells = [];
       for (const g of groups) {
-        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, icon: g.icon, width: g.ws[index] }));
+        g.items.forEach((label, index) => cells.push({ label, ref: g.refs[index], color: g.c, fg: g.fg, everyday: g.everyday, icon: g.icon, circ: g.circ, width: g.ws[index] }));
       }
       const cols = cells.length <= 3 ? 1 : 2;
       const cellGap = 2 * dpr;
@@ -1814,15 +1817,16 @@
       cells.forEach((cell, index) => {
         const col = index % cols, row = Math.floor(index / cols);
         const x = halo + col * (cellW + cellGap), y = halo + row * (h + cellGap);
-        if (!cell.icon) { ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill(); }
-        if (cell.icon) {
+        if (!cell.circ) { ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; roundRect(ctx, x - halo, y - halo, cellW + halo * 2, h + halo * 2, rad + halo); ctx.fill(); }
+        if (cell.circ) {
           ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
           ctx.beginPath(); ctx.arc(x + cellW / 2, y + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = cell.color; ctx.fill();
-          drawCar(x + cellW / 2, y + h / 2, h * 0.78, cell.fg);
-          layout.items.push({ ...cell.ref, x0: x / dpr, x1: (x + cellW) / dpr, y0: y / dpr, y1: (y + h) / dpr });
-          return;
-        }
-        if (cell.everyday) {
+          if (cell.icon) {
+            drawCar(x + cellW / 2, y + h / 2, h * 0.78, cell.fg);
+            layout.items.push({ ...cell.ref, x0: x / dpr, x1: (x + cellW) / dpr, y0: y / dpr, y1: (y + h) / dpr });
+            return;
+          }
+        } else if (cell.everyday) {
           ctx.fillStyle = cell.color;
           roundRect(ctx, x, y, cellW, h, rad); ctx.fill();
         } else {
@@ -1867,19 +1871,22 @@
         from = to;
         bx += g.ws[k] + sep;
       });
-      if (g.icon) {
+      if (g.circ) {
         ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2 + halo, 0, Math.PI * 2); ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff"; ctx.fill();
         ctx.beginPath(); ctx.arc(x + g.w / 2, halo + h / 2, h / 2, 0, Math.PI * 2); ctx.fillStyle = g.c; ctx.fill();
-        drawCar(x + g.w / 2, halo + h / 2, h * 0.78, g.fg);
-        x += g.w + gap;
-        continue;
-      }
-      ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
-      roundRect(ctx, x - halo, 0, g.w + halo * 2, H, rad + halo); ctx.fill();
-      if (g.everyday) {
+        if (g.icon) {
+          drawCar(x + g.w / 2, halo + h / 2, h * 0.78, g.fg);
+          x += g.w + gap;
+          continue;
+        }
+      } else if (g.everyday) {
+        ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
+        roundRect(ctx, x - halo, 0, g.w + halo * 2, H, rad + halo); ctx.fill();
         ctx.fillStyle = g.c;
         roundRect(ctx, x, halo, g.w, h, rad); ctx.fill();
       } else {
+        ctx.fillStyle = dark ? "#1c1c1e" : "#ffffff";
+        roundRect(ctx, x - halo, 0, g.w + halo * 2, H, rad + halo); ctx.fill();
         ctx.fillStyle = dark ? "rgba(255,255,255,0.08)" : "#ffffff";
         roundRect(ctx, x, halo, g.w, h, rad); ctx.fill();
         ctx.strokeStyle = g.c;
@@ -1945,7 +1952,7 @@
       const major = !tOnly && ([...cats].some((c) => majorCats.has(c)) || cats.has("ferry") || cats.has("watertaxi"));
       let stroke = BASE[theme].stationStroke;
       if (!major && cats.has("streetcar")) stroke = LINE[theme].streetcar;
-      if (!cats.has("link") && (cats.has("ferry") || cats.has("watertaxi"))) stroke = LINE[theme].ferry;
+      if (!cats.has("link") && (cats.has("ferry") || cats.has("watertaxi"))) stroke = cats.has("ferry") ? LINE[theme].wsf : LINE[theme].watertaxi;
       if (!cats.has("link") && (cats.has("sounder") || cats.has("amtrak"))) stroke = LINE[theme].sounder;
       // Link stations take their line's color; stations of more than one Link line stay neutral
       const linkLines = new Set(rs.filter((r) => r.cat === "link").map(dkey));
@@ -3564,7 +3571,7 @@
   function keySymbol(key) {
     const P = LINE[theme];
     const m = { link: ["rail", P.link1], rail: ["rail", P.sounder], streetcar: ["tram", P.streetcar], monorail: ["tram", P.monorail],
-      rapid: ["bus", P.rapidride], frequent: ["bus", P.frequent], local: ["bus", P.local], peak: ["bus", P.peak], water: ["boat", P.ferry] }[key];
+      rapid: ["bus", P.rapidride], frequent: ["bus", P.frequent], local: ["bus", P.local], peak: ["bus", P.peak], water: ["boat", P.wsf] }[key];
     if (!m) return "";
     const url = vehSymbolURL(m[1], m[0]);
     return url ? `<img class="sw-sym" src="${url}" alt="" width="16" height="16" decoding="async">` : "";
@@ -4993,7 +5000,7 @@
   const FILTERS = [
     { key: "Trains", label: "Trains", color: () => LINE[theme].link },
     { key: "Buses", label: "Buses", color: () => LINE[theme].frequent },
-    { key: "On the water", label: "Ferries", color: () => LINE[theme].ferry },
+    { key: "On the water", label: "Ferries", color: () => LINE[theme].wsf },
     { key: "Trails", label: "Bike network", color: () => theme === "dark" ? "#2dd4bf" : "#059669" },
     { key: "On demand", label: "On demand", color: () => FLEX[theme] },
   ];
@@ -5825,7 +5832,7 @@
   function svcInfoHTML() {
     const P = LINE[theme];
     const color = { link: P.link1, rail: P.sounder, streetcar: P.streetcar, monorail: P.monorail, rapid: P.rapidride, frequent: P.frequent,
-      local: P.local, peak: P.peak, water: P.ferry, dart: P.dart, flex: FLEX[theme] };
+      local: P.local, peak: P.peak, water: P.wsf, dart: P.dart, flex: FLEX[theme] };
     const desc = Object.fromEntries(SERVICE_TYPES);
     const st = Object.fromEntries(SVC_GROUPS.flatMap(([, ks]) => ks).map((k) => [k, svcStats(k)]));
     const n = (ks) => ks.reduce((a, k) => a + ((st[k] && k !== "flex" && st[k].n) || 0), 0);
@@ -5914,7 +5921,7 @@
     const one = {
       link: [P.link1, 6, "solid"], rail: [P.sounder, 5, "ties"], streetcar: [P.streetcar, 4.6, "solid"], monorail: [P.monorail, 4.6, "solid"],
       rapid: [P.rapidride, 5.4, "dots"], frequent: [P.frequent, 5, "glass"], local: [P.local, 3.8, "glass"], peak: [P.peak, 3.2, "dash"],
-      water: [P.ferry, 3.2, "dash"], dart: [P.dart, 3, "dash"],
+      water: [P.wsf, 3.2, "dash"], dart: [P.dart, 3, "dash"],
     }[l.key];
     if (one) return `<svg viewBox="0 0 30 30" aria-hidden="true">${tube(one[0], one[1], 15, one[2])}</svg>`;
     if (l.key === "flex") return `<svg viewBox="0 0 30 30" aria-hidden="true"><rect x="5" y="7" width="20" height="16" rx="4" fill="${FLEX[theme]}" fill-opacity="0.18" stroke="${FLEX[theme]}" stroke-width="2"/></svg>`;
