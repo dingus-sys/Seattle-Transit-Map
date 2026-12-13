@@ -221,6 +221,10 @@ inlines it all into one file for the artifact):
   badge the size of Link's with a drawn streetcar front inside (`isIconTag`, `CAR_PATH`, `carSVG` in
   `app.js`, `drawCar` in `drawBadge`), no letters: the line's name goes beside it. One circle stands
   for every streetcar line in a tag group.
+  Link's 1, 2 and T Lines are Sound Transit's own colors (#28813F, #007CAD, #F18B21 with a black #231F20 T;
+  Dec 13) and their map tags are circles too (`isRound` groups in `drawBadge`, one circle a line). Washington
+  State Ferries routes are `wsf` (WSF green #007B5F, `dkey`, `base: "ferry"` so the water switch covers
+  them; the width split is off on the water layer); the Water Taxi and Kitsap's fast ferries keep theirs.
 - `app.js` has the MapLibre layers (street stack, then the rail stack on top, each with shadow,
   casing and line; strand dividers; places; stops; vehicles), hover and click, tags, the panel, live
   vehicles, alerts and the settings.

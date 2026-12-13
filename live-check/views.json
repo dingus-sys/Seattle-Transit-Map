@@ -1,8 +1,0 @@
-[["link-udistrict", [-122.3135, 47.655], 13.6, null, null, null],
- ["link-downtown", [-122.330, 47.604], 14.2, null, null, null],
- ["link-bellevue", [-122.19, 47.615], 13.8, null, null, null],
- ["tline-tacoma", [-122.441, 47.252], 14.2, null, null, null],
- ["link-search", [-122.33, 47.612], 13.2, null, "line", null],
- ["link1-card", [-122.31, 47.62], 12, "#route-sound-transit-1-line", null, null],
- ["ferries-sound", [-122.47, 47.62], 10.6, null, null, null],
- ["ferry-bainbridge-card", [-122.45, 47.61], 11.2, "#route-wsf-seattle-bainbridge-island", null, null]]
