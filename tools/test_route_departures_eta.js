@@ -7,7 +7,7 @@ console.log('=== TEST SUITE: Route Departures & Live ETA ===');
 const appJs = fs.readFileSync('web/app.js', 'utf8');
 const appCss = fs.readFileSync('web/app.css', 'utf8');
 const sched = JSON.parse(fs.readFileSync('site/data/schedule.json'));
-for (const p of sched.patterns) if (p.b != null) { const b = sched.patterns[p.b]; p.c = b.c; p.d = b.d; p.s = b.s; } // shared-path patterns
+for (const p of sched.patterns) if (p.b != null) { const b = sched.patterns[p.b]; p.c = b.c; p.d = b.d; p.s = b.s; if (p.tp === undefined && b.tp !== undefined) p.tp = b.tp; } // shared-path patterns
 
 const routesData = JSON.parse(fs.readFileSync('site/data/routes.json'));
 const stopsData = JSON.parse(fs.readFileSync('site/data/stops.json'));
@@ -26,7 +26,8 @@ assert(appJs.includes('function getRouteDeparturesForStop('), 'app.js must defin
 assert(appJs.includes('function routeDeparturesCardHTML('), 'app.js must define routeDeparturesCardHTML');
 assert(appJs.includes('function handleRouteStopClick('), 'app.js must define handleRouteStopClick');
 assert(appJs.includes('function refreshRouteDeparturesCard('), 'app.js must define refreshRouteDeparturesCard');
-assert(appJs.includes('id="routeViewDepsBtn"'), 'app.js must include Departures button in card-actions');
+assert(appJs.includes('id="rdChangeStopBtn"') && appJs.includes('id="rdAllDepsBtn"'), 'app.js must include Change stop and All departures actions inside the route departures card');
+assert(appJs.includes('class="route-schedule-details"'), 'app.js must include collapsible Service pattern and timetable details');
 assert(appJs.includes('id="routeDepsCardSlot"'), 'app.js must include routeDepsCardSlot in showRoute');
 console.log('PASS 2: JavaScript departure functions and UI slots present in app.js');
 
@@ -39,8 +40,14 @@ console.log('PASS 3: Map stop/station click delegation to active route stop veri
 
 // 4. Test Departure Calculation Engine for Route 255 at kcm-9575
 const stopIndex = {};
-for (const s of stopsData.stops) stopIndex[s.id] = { ...s, key: s.id };
-for (const s of stopsData.stations) stopIndex[s.id] = { ...s, key: s.id };
+for (const s of stopsData.stops) {
+  stopIndex[s.id] = { ...s, key: s.id };
+  for (const a of s.alias || []) stopIndex[a] = stopIndex[s.id];
+}
+for (const s of stopsData.stations) {
+  stopIndex[s.id] = { ...s, key: s.id };
+  for (const sid of s.stops || []) if (!stopIndex[sid]) stopIndex[sid] = { ...s, key: s.id };
+}
 
 const DEP = new Map();
 sched.patterns.forEach((p, pi) => {
@@ -109,5 +116,57 @@ for (const [pi, i] of DEP.get(westlakeSt.key) || []) {
 line1Matches.sort((a, b) => a.t - b.t);
 assert(line1Matches.length > 0, 'Must produce departures for 1 Line');
 console.log('PASS 5: 1 Line produced', line1Matches.length, 'departures. Next in', line1Matches[0].waitMin, 'min');
+
+// 6. Verify exact GTFS timepoints vs estimated intermediate stops on Saturday Route 545, E Line, and 101
+const tpCode = appJs.slice(appJs.indexOf('  const isPatTimepoint = '), appJs.indexOf('  function stopDirectionLastClock('));
+const CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+const { isPatTimepoint, exactSchedSec, schedInstant } = new Function('CLOCK', `${tpCode}; return { isPatTimepoint, exactSchedSec, schedInstant };`)(CLOCK);
+
+function satDepsAt(routeId, stopId, nowSecs = 67620) {
+  const baseDate = new Date('2026-12-12T18:47:00-08:00');
+  const at = { secs: nowSecs, day: 'saturday', prev: 'weekday', date: baseDate };
+  const rObj = routesData.routes.find((x) => x.id === routeId);
+  assert(rObj, `${routeId} exists`);
+  const st = stopIndex[stopId];
+  assert(st, `${stopId} exists`);
+  const out = [];
+  for (const [pi, i] of DEP.get(st.key) || []) {
+    const p = sched.patterns[pi];
+    if (!p || !p.f || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue;
+    if (routesData.routes[p.r]?.id !== rObj.id) continue;
+    const isTp = isPatTimepoint(p, i);
+    for (const [s0, du] of (byPat['saturday'] && byPat['saturday'].get(pi)) || []) {
+      const absSec = exactSchedSec(p, i, s0, du, 0);
+      const t = absSec - nowSecs;
+      if (t >= -20 && t <= 7200) {
+        out.push({ t, absSec, isTp, clock: CLOCK.format(schedInstant(at, absSec)).replace(/\u202f|\u00a0/g, ' ') });
+      }
+    }
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out;
+}
+
+const pike545 = satDepsAt('sound-transit-545', 'kcm-700', 18 * 3600 + 47 * 60);
+assert(pike545.length >= 3 && pike545.every((d) => d.isTp), '545 at 4th & Pike is a strict timepoint');
+const pikeClocks = pike545.slice(0, 3).map((d) => d.clock);
+assert.deepStrictEqual(pikeClocks, ['6:55 PM', '7:25 PM', '7:56 PM'], `Expected 545 Sat @ 4th & Pike exact timepoints, got ${pikeClocks}`);
+console.log('PASS 6a: Route 545 Saturday @ 4th & Pike exact timepoints:', pikeClocks.join(', '));
+
+const rb545 = satDepsAt('sound-transit-545', 'kcm-21765', 18 * 3600 + 47 * 60);
+const rbClocks = rb545.slice(0, 3).map((d) => d.clock);
+assert.deepStrictEqual(rbClocks, ['6:47 PM', '7:17 PM', '7:48 PM'], `Expected 545 Sat @ Royal Brougham exact timepoints, got ${rbClocks}`);
+const mid545 = satDepsAt('sound-transit-545', 'kcm-640', 18 * 3600 + 47 * 60);
+assert(mid545.length > 0 && mid545.every((d) => !d.isTp), '545 intermediate stop kcm-640 is flagged as estimated (not timepoint)');
+console.log('PASS 6b: Route 545 Saturday @ Royal Brougham:', rbClocks.join(', '), '& intermediate stop kcm-640 estimated=', !mid545[0].isTp);
+
+const eLineSat = satDepsAt('metro-e-line', 'kcm-575', 18 * 3600 + 47 * 60);
+assert(eLineSat.length >= 3 && eLineSat.every((d) => d.isTp), `E Line at kcm-575 must resolve exact Saturday timepoints`);
+const r101Sat = satDepsAt('metro-101', 'kcm-390', 18 * 3600 + 47 * 60);
+assert(r101Sat.length >= 1 && r101Sat.every((d) => d.isTp), `Route 101 at transfer hub kcm-390 must resolve exact Saturday timepoints`);
+const r101Mid = satDepsAt('metro-101', 'kcm-99271', 18 * 3600 + 47 * 60);
+assert(r101Mid.length >= 1 && r101Mid.every((d) => !d.isTp), `Route 101 intermediate stop kcm-99271 must be marked estimated`);
+console.log('PASS 7: E Line @ kcm-575 and Route 101 @ kcm-390 (tp) / kcm-99271 (est) Saturday departures verified');
+
 
 console.log('\nALL ROUTE DEPARTURES & LIVE ETA CHECKS PASSED!');

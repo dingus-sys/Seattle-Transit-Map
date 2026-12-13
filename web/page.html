@@ -20,52 +20,86 @@
 
 <div id="map" role="region" aria-label="Transit map"></div>
 
-<aside class="sheet glass" id="panel" aria-label="Map panel">
+<aside class="sheet panel-surface" id="panel" data-view="home" aria-label="Transit explorer panel">
   <header class="sheet-head" id="sheetHead">
-    <button class="grabber" id="grabber" type="button" aria-expanded="true" aria-label="Collapse panel"><span></span></button>
-    <div class="title-row">
-      <span class="app-icon" aria-hidden="true">
-        <svg viewBox="0 0 44 44" width="44" height="44">
-          <defs>
-            <linearGradient id="ai-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3e"/><stop offset="1" stop-color="#0f0f11"/></linearGradient>
-            <linearGradient id="ai-shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".45" stop-color="#fff" stop-opacity=".04"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
-          </defs>
-          <rect width="44" height="44" rx="11" fill="url(#ai-bg)"/>
-          <g transform="translate(5.5 5.5) scale(.33)"><path fill="#fff" fill-rule="evenodd" d="M13.6 52.1 L13.2 52.2 L11.4 51.5 L9.6 51.3 L8.2 51.3 L6.5 51.7 L4.8 52.3 L3.3 53.3 L2.0 54.6 L1.0 56.1 L0.4 57.8 L0.0 59.5 L0.0 61.3 L0.4 63.1 L1.0 64.8 L2.0 66.3 L3.3 67.5 L4.8 68.5 L6.0 69.1 L7.8 69.5 L9.1 69.6 L10.5 69.5 L12.2 69.1 L13.5 68.5 L14.6 67.8 L15.6 66.9 L16.8 65.5 L17.4 64.4 L18.0 62.7 L18.3 61.3 L18.3 59.5 L18.0 58.2 L17.4 56.5 L16.5 55.0 L16.6 54.7 L42.8 29.6 L43.3 29.6 L51.3 35.7 L52.3 36.1 L52.7 36.1 L53.5 36.0 L54.5 35.3 L70.0 20.5 L70.4 20.5 L90.7 41.5 L91.5 42.7 L91.2 43.7 L90.5 44.6 L89.5 45.5 L88.5 46.0 L87.1 46.4 L84.9 46.8 L79.0 47.1 L65.5 47.2 L57.8 47.1 L54.4 47.2 L49.8 47.8 L44.9 48.5 L41.1 49.4 L38.6 50.3 L36.2 51.4 L34.0 52.9 L32.2 54.7 L31.4 55.6 L30.1 57.6 L29.0 59.7 L28.5 60.8 L27.8 63.2 L27.6 65.6 L27.8 67.6 L28.1 68.8 L28.9 70.8 L29.6 71.8 L31.0 73.6 L32.6 75.1 L34.4 76.4 L36.5 77.7 L38.5 78.6 L40.7 79.3 L43.0 79.8 L46.5 80.3 L50.1 80.5 L58.3 80.8 L72.8 80.6 L73.0 80.8 L74.0 82.6 L74.9 83.7 L76.0 84.8 L77.2 85.6 L78.5 86.3 L80.4 86.9 L81.9 87.1 L83.4 87.0 L84.9 86.8 L86.8 86.1 L88.1 85.4 L89.3 84.4 L90.3 83.3 L91.4 81.7 L92.0 80.3 L92.4 78.9 L92.6 77.4 L92.5 75.4 L92.2 73.9 L91.6 72.5 L90.6 70.8 L89.6 69.7 L88.5 68.7 L87.2 67.9 L84.9 67.0 L82.9 66.7 L80.9 66.8 L79.0 67.3 L77.2 68.1 L75.6 69.3 L74.2 70.8 L73.0 73.1 L72.7 73.2 L60.1 73.3 L53.2 73.0 L48.7 72.6 L45.8 72.1 L43.4 71.6 L42.2 71.1 L41.2 70.6 L39.4 69.1 L38.6 68.2 L37.9 67.0 L37.6 65.7 L38.0 63.7 L38.7 62.0 L39.7 60.4 L40.6 59.5 L42.0 58.5 L43.5 57.8 L46.3 56.7 L49.5 55.9 L52.7 55.2 L55.4 54.7 L58.1 54.6 L79.2 54.5 L84.4 54.4 L89.0 53.8 L91.7 53.0 L94.0 51.9 L95.4 51.0 L96.8 49.7 L98.1 48.0 L99.1 46.2 L99.8 44.4 L100.0 42.9 L100.0 41.6 L99.6 40.1 L99.0 38.8 L97.7 37.0 L96.2 35.6 L93.0 32.9 L72.5 13.8 L71.5 13.1 L70.9 12.9 L69.7 12.9 L69.1 13.1 L68.1 13.8 L52.6 30.0 L52.2 29.9 L44.0 23.5 L43.3 23.3 L42.5 23.2 L41.3 23.7 L13.6 52.1ZM88.2 77.2 L88.0 78.3 L87.6 79.3 L87.0 80.3 L86.3 81.1 L85.4 81.8 L84.4 82.3 L83.3 82.6 L82.2 82.6 L81.0 82.4 L80.0 82.1 L79.0 81.5 L78.2 80.7 L77.5 79.8 L77.0 78.8 L76.8 77.7 L76.7 76.6 L76.9 75.5 L77.2 74.4 L77.8 73.5 L78.6 72.6 L79.5 72.0 L80.5 71.5 L81.6 71.2 L82.7 71.2 L83.8 71.3 L84.9 71.7 L85.8 72.3 L86.7 73.0 L87.3 73.9 L87.8 74.9 L88.1 76.0 L88.2 77.2ZM14.3 60.9 L14.1 61.9 L13.7 62.9 L13.2 63.7 L12.5 64.5 L11.6 65.0 L10.7 65.4 L9.7 65.6 L8.6 65.6 L7.6 65.4 L6.7 65.1 L5.8 64.5 L5.1 63.8 L4.5 62.9 L4.1 62.0 L3.9 61.0 L3.9 59.9 L4.1 58.9 L4.5 58.0 L5.1 57.1 L5.8 56.4 L6.7 55.8 L7.6 55.4 L8.6 55.2 L9.6 55.2 L10.6 55.4 L11.6 55.8 L12.4 56.4 L13.2 57.1 L13.7 58.0 L14.1 58.9 L14.3 59.9 L14.3 60.9Z"/></g>
-          <rect width="44" height="44" rx="11" fill="url(#ai-shine)"/>
-          <rect x=".5" y=".5" width="43" height="43" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".22"/>
-        </svg>
-      </span>
-      <div class="titles">
-        <h1>Puget Sound Transit Map</h1>
-        <p id="mapSubtitle">Every route and stop · Puget Sound transit</p>
+    <button class="grabber" id="grabber" type="button" aria-expanded="true" aria-label="Expand panel"><span></span></button>
+    <div class="home-head" id="homeHead">
+      <div class="title-row">
+        <span class="app-icon" aria-hidden="true">
+          <svg viewBox="0 0 44 44" width="44" height="44">
+            <defs>
+              <linearGradient id="ai-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3e"/><stop offset="1" stop-color="#0f0f11"/></linearGradient>
+              <linearGradient id="ai-shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".45" stop-color="#fff" stop-opacity=".04"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+            </defs>
+            <rect width="44" height="44" rx="11" fill="url(#ai-bg)"/>
+            <g transform="translate(5.5 5.5) scale(.33)"><path fill="#fff" fill-rule="evenodd" d="M13.6 52.1 L13.2 52.2 L11.4 51.5 L9.6 51.3 L8.2 51.3 L6.5 51.7 L4.8 52.3 L3.3 53.3 L2.0 54.6 L1.0 56.1 L0.4 57.8 L0.0 59.5 L0.0 61.3 L0.4 63.1 L1.0 64.8 L2.0 66.3 L3.3 67.5 L4.8 68.5 L6.0 69.1 L7.8 69.5 L9.1 69.6 L10.5 69.5 L12.2 69.1 L13.5 68.5 L14.6 67.8 L15.6 66.9 L16.8 65.5 L17.4 64.4 L18.0 62.7 L18.3 61.3 L18.3 59.5 L18.0 58.2 L17.4 56.5 L16.5 55.0 L16.6 54.7 L42.8 29.6 L43.3 29.6 L51.3 35.7 L52.3 36.1 L52.7 36.1 L53.5 36.0 L54.5 35.3 L70.0 20.5 L70.4 20.5 L90.7 41.5 L91.5 42.7 L91.2 43.7 L90.5 44.6 L89.5 45.5 L88.5 46.0 L87.1 46.4 L84.9 46.8 L79.0 47.1 L65.5 47.2 L57.8 47.1 L54.4 47.2 L49.8 47.8 L44.9 48.5 L41.1 49.4 L38.6 50.3 L36.2 51.4 L34.0 52.9 L32.2 54.7 L31.4 55.6 L30.1 57.6 L29.0 59.7 L28.5 60.8 L27.8 63.2 L27.6 65.6 L27.8 67.6 L28.1 68.8 L28.9 70.8 L29.6 71.8 L31.0 73.6 L32.6 75.1 L34.4 76.4 L36.5 77.7 L38.5 78.6 L40.7 79.3 L43.0 79.8 L46.5 80.3 L50.1 80.5 L58.3 80.8 L72.8 80.6 L73.0 80.8 L74.0 82.6 L74.9 83.7 L76.0 84.8 L77.2 85.6 L78.5 86.3 L80.4 86.9 L81.9 87.1 L83.4 87.0 L84.9 86.8 L86.8 86.1 L88.1 85.4 L89.3 84.4 L90.3 83.3 L91.4 81.7 L92.0 80.3 L92.4 78.9 L92.6 77.4 L92.5 75.4 L92.2 73.9 L91.6 72.5 L90.6 70.8 L89.6 69.7 L88.5 68.7 L87.2 67.9 L84.9 67.0 L82.9 66.7 L80.9 66.8 L79.0 67.3 L77.2 68.1 L75.6 69.3 L74.2 70.8 L73.0 73.1 L72.7 73.2 L60.1 73.3 L53.2 73.0 L48.7 72.6 L45.8 72.1 L43.4 71.6 L42.2 71.1 L41.2 70.6 L39.4 69.1 L38.6 68.2 L37.9 67.0 L37.6 65.7 L38.0 63.7 L38.7 62.0 L39.7 60.4 L40.6 59.5 L42.0 58.5 L43.5 57.8 L46.3 56.7 L49.5 55.9 L52.7 55.2 L55.4 54.7 L58.1 54.6 L79.2 54.5 L84.4 54.4 L89.0 53.8 L91.7 53.0 L94.0 51.9 L95.4 51.0 L96.8 49.7 L98.1 48.0 L99.1 46.2 L99.8 44.4 L100.0 42.9 L100.0 41.6 L99.6 40.1 L99.0 38.8 L97.7 37.0 L96.2 35.6 L93.0 32.9 L72.5 13.8 L71.5 13.1 L70.9 12.9 L69.7 12.9 L69.1 13.1 L68.1 13.8 L52.6 30.0 L52.2 29.9 L44.0 23.5 L43.3 23.3 L42.5 23.2 L41.3 23.7 L13.6 52.1ZM88.2 77.2 L88.0 78.3 L87.6 79.3 L87.0 80.3 L86.3 81.1 L85.4 81.8 L84.4 82.3 L83.3 82.6 L82.2 82.6 L81.0 82.4 L80.0 82.1 L79.0 81.5 L78.2 80.7 L77.5 79.8 L77.0 78.8 L76.8 77.7 L76.7 76.6 L76.9 75.5 L77.2 74.4 L77.8 73.5 L78.6 72.6 L79.5 72.0 L80.5 71.5 L81.6 71.2 L82.7 71.2 L83.8 71.3 L84.9 71.7 L85.8 72.3 L86.7 73.0 L87.3 73.9 L87.8 74.9 L88.1 76.0 L88.2 77.2ZM14.3 60.9 L14.1 61.9 L13.7 62.9 L13.2 63.7 L12.5 64.5 L11.6 65.0 L10.7 65.4 L9.7 65.6 L8.6 65.6 L7.6 65.4 L6.7 65.1 L5.8 64.5 L5.1 63.8 L4.5 62.9 L4.1 62.0 L3.9 61.0 L3.9 59.9 L4.1 58.9 L4.5 58.0 L5.1 57.1 L5.8 56.4 L6.7 55.8 L7.6 55.4 L8.6 55.2 L9.6 55.2 L10.6 55.4 L11.6 55.8 L12.4 56.4 L13.2 57.1 L13.7 58.0 L14.1 58.9 L14.3 59.9 L14.3 60.9Z"/></g>
+            <rect width="44" height="44" rx="11" fill="url(#ai-shine)"/>
+            <rect x=".5" y=".5" width="43" height="43" rx="10.5" fill="none" stroke="#fff" stroke-opacity=".22"/>
+          </svg>
+        </span>
+        <div class="titles">
+          <h1>Puget Sound Transit Map</h1>
+          <p id="mapSubtitle">Routes, stops &amp; timetables across Puget Sound</p>
+        </div>
+      </div>
+      <div class="search-row" id="searchRow">
+        <div class="search" id="searchBar">
+          <svg width="16" height="16" viewBox="0 0 17 17" aria-hidden="true"><circle cx="7.2" cy="7.2" r="5.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11.4 11.4 15.5 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Route, stop #, station, or address" aria-label="Search routes, stops, stations, or addresses">
+        </div>
+        <button class="plan-trip-btn press" id="planTripBtn" type="button" aria-label="Plan a trip" title="Plan a transit trip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
+          <span>Plan trip</span>
+        </button>
+        <div class="results panel-surface" id="results" hidden></div>
+      </div>
+      <div class="filter-bar" id="filterBar" role="group" aria-label="Show on the map"></div>
+    </div>
+
+    <div class="task-head" id="taskHead" hidden>
+      <div class="task-head-nav">
+        <button class="back task-back press" id="back" type="button" aria-label="Back to map">
+          <svg width="10" height="16" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="taskBackLabel">Map</span>
+        </button>
+        <button class="back task-back press" id="dirClose" type="button" aria-label="Close trip planner" hidden>
+          <svg width="10" height="16" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Map</span>
+        </button>
+        <span class="task-head-label" id="taskHeadTitle"></span>
+        <button class="task-home-btn press" id="taskHomeBtn" type="button" hidden>Map home</button>
       </div>
     </div>
-    <div class="search" id="searchBar">
-      <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true"><circle cx="7.2" cy="7.2" r="5.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11.4 11.4 15.5 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search routes, stops, or addresses" aria-label="Search routes, stops, or addresses">
-      <button class="plan-trip-btn press" id="planTripBtn" type="button" aria-label="Directions" title="Directions">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
-      </button>
-      <div class="results glass" id="results" hidden></div>
-    </div>
+
     <div class="dir-panel" id="dirPanel" hidden>
-      <button class="dir-back-icon-btn press" id="dirBackIcon" title="Back to all routes" type="button" aria-label="Back to all routes">
-        <svg width="12" height="18" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
       <div class="dir-inputs">
-        <div class="dir-field">
-          <span class="dir-dot orig" aria-hidden="true"></span>
-          <input id="dirOrig" type="text" placeholder="Start or 'Your location'" autocomplete="off" spellcheck="false" aria-label="Starting point">
-          <button class="dir-loc-btn press" id="dirOrigLoc" title="Use your location" type="button" aria-label="Use current location">
-            <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 1.5v2.2M9 14.3v2.2M1.5 9h2.2M14.3 9h2.2"/><circle cx="9" cy="9" r="4.8"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/></svg>
-          </button>
-          <button class="dir-clear-btn" id="dirOrigClear" type="button" aria-label="Clear starting point" hidden>✕</button>
+        <div class="dir-fields-stack">
+          <div class="dir-field-row">
+            <label class="dir-lbl" for="dirOrig"><span class="dir-dot orig" aria-hidden="true"></span>From</label>
+            <div class="dir-field">
+              <input id="dirOrig" type="text" placeholder="Address, stop, or station" autocomplete="off" spellcheck="false">
+              <button class="dir-clear-btn" id="dirOrigClear" type="button" aria-label="Clear starting point" hidden>✕</button>
+            </div>
+          </div>
+          <div class="dir-field-actions">
+            <button class="dir-mini-btn press" id="dirOrigLoc" type="button" title="Use your GPS location for starting point">Use my location</button>
+            <button class="dir-mini-btn press" id="dirOrigPick" type="button" data-pick-field="orig">Choose on map</button>
+          </div>
+          <div class="dir-field-row">
+            <label class="dir-lbl" for="dirDest"><span class="dir-dot dest" aria-hidden="true"></span>To</label>
+            <div class="dir-field">
+              <input id="dirDest" type="text" placeholder="Destination address, stop, or POI" autocomplete="off" spellcheck="false">
+              <button class="dir-clear-btn" id="dirDestClear" type="button" aria-label="Clear destination" hidden>✕</button>
+            </div>
+          </div>
+          <div class="dir-field-actions">
+            <button class="dir-mini-btn press" id="dirDestPick" type="button" data-pick-field="dest">Choose on map</button>
+            <button class="dir-mini-btn dir-swap-inline press" id="dirSwap" type="button" aria-label="Swap From and To">Swap ⇅</button>
+          </div>
         </div>
-        <div class="dir-field">
-          <span class="dir-dot dest" aria-hidden="true"></span>
-          <input id="dirDest" type="text" placeholder="Destination address, stop, or POI" autocomplete="off" spellcheck="false" aria-label="Destination">
-          <button class="dir-clear-btn" id="dirDestClear" type="button" aria-label="Clear destination" hidden>✕</button>
+        <div class="dir-pick-banner" id="dirPickBanner" hidden role="status" aria-live="polite">
+          <span id="dirPickText">Tap anywhere on the map to set point</span>
+          <button class="dir-pick-cancel press" id="dirPickCancel" type="button">Cancel</button>
         </div>
         <div class="dir-time" id="dirTime">
           <div class="dir-time-modes" role="group" aria-label="Trip time">
@@ -74,30 +108,30 @@
             <button class="dir-time-mode" type="button" data-plan-time="arrive-by">Arrive by</button>
           </div>
           <div class="dir-time-picker-wrap" id="dirTimeInputWrap" hidden>
-            <button class="dir-time-trigger-btn press" id="dirTimeTriggerBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose date and time">
+            <button class="dir-time-trigger-btn press" id="dirTimeTriggerBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose date and time in Seattle time">
               <span class="dir-time-trigger-left">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 <span id="dirTimeLabel">Depart at</span>
-                <span class="dir-time-val" id="dirTimeDisplay">Today · 3:15 PM</span>
+                <span class="dir-time-val num" id="dirTimeDisplay">Today · 3:15 PM</span>
+                <span class="dir-time-tz" id="dirTimeTz">Seattle time</span>
               </span>
               <svg class="dir-time-chevron" width="9" height="5" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>
             </button>
-            <input id="dirTimeInput" type="datetime-local" step="300" aria-label="Choose date and time" class="dir-time-native-hidden" tabindex="-1">
+            <input id="dirTimeInput" type="datetime-local" step="300" aria-label="Choose date and time in Seattle time" class="dir-time-native-hidden" tabindex="-1">
           </div>
         </div>
-      </div>
-      <div class="dir-side-btns">
-        <button class="dir-swap-btn press" id="dirSwap" title="Reverse directions" type="button" aria-label="Reverse directions">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
-        </button>
-        <button class="dir-close-btn press" id="dirClose" title="Exit directions" type="button" aria-label="Close directions">✕</button>
       </div>
       <div class="dir-suggestions" id="dirSuggestions" hidden></div>
     </div>
     <div class="dir-custom-picker" id="dirCustomPicker" hidden role="dialog" aria-label="Trip date and time picker"></div>
-    <div class="filter-bar" id="filterBar" role="group" aria-label="Show on the map"></div>
   </header>
   <div class="sheet-body" id="panelBody"></div>
+  <nav class="panel-tools" id="panelToolsBar" aria-label="Map tools">
+    <button class="tool-tab press" id="toolLayersBtn" type="button" data-tool="layers">Layers</button>
+    <button class="tool-tab press" id="toolAlertsBtn" type="button" data-tool="alerts">Alerts <span class="tool-badge num" id="toolAlertsBadge" hidden></span></button>
+    <button class="tool-tab press" id="toolLegendBtn" type="button" data-tool="legend">Legend</button>
+    <button class="tool-tab press" id="toolAboutBtn" type="button" data-tool="about">About</button>
+  </nav>
 </aside>
 
 <div class="live-hud-wrap" id="liveHudWrap">

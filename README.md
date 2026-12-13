@@ -1,4 +1,6 @@
-# King County Transit Map
+# Puget Sound Transit Map
+
+Every bus, train, streetcar, and ferry across Puget Sound — from Olympia to Bellingham and Bainbridge to North Bend — on one interactive zoomable map, with corridor-grouped service lines, official schedules, stop departures, and live vehicles.
 
 An interactive, zoomable map of Puget Sound public transit from Everett and Marysville to
 Tacoma, Lakewood, Puyallup and on to Olympia, Lacey and Tumwater, across to Bremerton,

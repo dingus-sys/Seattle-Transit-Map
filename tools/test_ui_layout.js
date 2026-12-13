@@ -6,7 +6,7 @@
 // Usage (site served on :8765): node tools/test_ui_layout.js
 const { loadPlaywright, routeMapLibre } = require('./pw.js');
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
-const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [844, 390], [768, 1024], [1440, 900], [320, 568, 'wide'], [1440, 900, 'wide']];
+const VIEWPORTS = [[320, 568], [375, 667], [390, 844], [667, 375], [768, 360], [844, 390], [768, 1024], [1440, 900], [320, 568, 'wide'], [1440, 900, 'wide']];
 const WIDE_FONT = '*{font-family:Verdana,"DejaVu Sans",sans-serif !important}';
 
 (async () => {
@@ -73,7 +73,9 @@ const WIDE_FONT = '*{font-family:Verdana,"DejaVu Sans",sans-serif !important}';
       await routeMapLibre(page);
       await page.goto(SITE + '/index.html#route-metro-7', { waitUntil: 'load', timeout: 60000 });
       await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
-      await page.waitForFunction(() => document.querySelector('table.sched'), null, { timeout: 30000 }).catch(() => {});
+      await page.waitForFunction(() => document.querySelector('.route-schedule-details, table.sched'), null, { timeout: 30000 }).catch(() => {});
+      await page.evaluate(() => { const d = document.querySelector('details.route-schedule-details'); if (d && !d.open) d.open = true; });
+      await page.waitForTimeout(100);
       const t = await page.evaluate(() => [...document.querySelectorAll('table.sched')].map((x) => x.scrollWidth - x.parentElement.clientWidth));
       check(`${w}x${h}${font ? " wide font" : ""} a route's timetable fits its card`, t.length > 0 && t.every((d) => d <= 1), `${t.length} tables, overflow ${JSON.stringify(t)}`);
       await ctx.close();

@@ -50,6 +50,7 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   check('setting saved', await page.evaluate(() => JSON.parse(localStorage.getItem('kctm:settings') || localStorage.getItem('settings') || '{}').tags === 'more' || Object.keys(localStorage).some((k) => (localStorage.getItem(k) || '').includes('"tags":"more"'))));
   await page.click('#resetLayers'); await page.waitForTimeout(400);
   check('reset restores defaults', (await page.locator('#resetLayers').count()) === 0);
+  await page.click('#back'); await page.waitForTimeout(300);
 
   // search
   await page.fill('#q', '49');

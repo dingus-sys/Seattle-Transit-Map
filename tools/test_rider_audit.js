@@ -26,27 +26,63 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     page.on('pageerror', (e) => errors.push(e.message));
     await routeMapLibre(page);
     let geocodes = [];
-    // every address lookup the page asks for, answered here with nothing (counted from the request itself,
-    // whichever route handler takes it)
+    let photonMode = 'empty';
     page.on('request', (r) => { if (/photon\.komoot\.io/.test(r.url())) geocodes.push(r.url()); });
-    await page.route(/photon\.komoot\.io/, (r) => r.fulfill({ contentType: 'application/json', body: '{"features":[]}' }));
+    await page.route(/photon\.komoot\.io/, (r) => {
+      if (photonMode === 'error') return r.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      if (photonMode === 'dup') {
+        return r.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            features: [
+              { geometry: { coordinates: [-122.333, 47.606] }, properties: { name: '1000 4th Ave', city: 'Seattle', state: 'WA', postcode: '98104' } },
+              { geometry: { coordinates: [-122.299, 47.619] }, properties: { name: '1000 4th Ave', city: 'Bellevue', state: 'WA', postcode: '98004' } },
+            ],
+          }),
+        });
+      }
+      return r.fulfill({ contentType: 'application/json', body: '{"features":[]}' });
+    });
     await page.goto(SITE + '/index.html', { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('loading')?.hidden === true, null, { timeout: 120000 });
+    await page.waitForFunction(() => window.__atlas && window.__atlas.sched && window.__atlas.sched(), null, { timeout: 60000 });
 
-    // ---- search for a route number
+    // ---- search for a route number, numeric stop ID, station, disambiguated address, and error state
     const input = await page.$('#q');
     await input.click();
     geocodes = [];
     await input.fill('545');
     await page.waitForTimeout(900);
-    const rows = await page.$$eval('#results .result', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-    check('"545": route 545 is the first result', rows.length && /(^|\D)545(\D|$)/.test(rows[0]) && await page.$eval('#results .result', (e) => !!e.querySelector('.badge, [class*=badge]')), rows[0]);
-    check('"545": no result matches only inside a longer number', rows.every((t) => /(^|\D)545(\D|$)/.test(t) || !/\d*545\d*/.test(t)), rows.join(' | '));
+    const primaryRows = await page.$$eval('#results > .result', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    const relatedOpen = await page.$eval('#results .search-related-details', (d) => d.open).catch(() => null);
+    const rows = primaryRows;
+    check('"545": route 545 is the first result', rows.length && /(^|\D)545(\D|$)/.test(rows[0]) && await page.$eval('#results > .result', (e) => !!e.querySelector('.badge, [class*=badge]')), rows[0]);
+    check('"545": primary results show route + #545 stops while related places stay folded', primaryRows.length === 3 && relatedOpen === false, `${primaryRows.length} primary, relatedOpen=${relatedOpen}`);
     check('"545": no address lookup for a route number', geocodes.length === 0, geocodes.join(' '));
     geocodes = [];
+    await input.fill('7002');
+    await page.waitForTimeout(500);
+    check('"7002": numeric stop search stays local with zero geocoder calls', geocodes.length === 0, String(geocodes.length));
+    await input.fill('Westlake');
+    await page.waitForTimeout(300);
+    const wlFirst = await page.$eval('#results > .result', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+    check('"Westlake": ranks Westlake Station #1', /Westlake.*Station/i.test(wlFirst), wlFirst);
+    photonMode = 'dup';
+    await input.fill('1000 4th Ave Seattle');
+    await page.waitForTimeout(600);
+    const dupDescs = await page.$$eval('#results > .result .desc', (els) => els.map((e) => e.textContent.trim()));
+    check('disambiguates distant same-title Photon addresses', dupDescs.some((d) => /98104/.test(d)) && dupDescs.some((d) => /98004/.test(d)), dupDescs.join(' | '));
+    photonMode = 'error';
     await input.fill('545 Pine');
     await page.waitForRequest(/photon\.komoot\.io/, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
     check('"545 Pine": an address with a number is still looked up', geocodes.length > 0);
+    check('Photon failure shows honest unavailable status in search results', /unavailable/i.test(await page.$eval('#results', (el) => el.textContent || '')));
+    photonMode = 'empty';
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    const escKeepFocus = await page.evaluate(() => ({ resHidden: document.getElementById('results').hidden, focused: document.activeElement?.id }));
+    check('Escape closes #results while keeping focus on #q', escKeepFocus.resHidden && escKeepFocus.focused === 'q', JSON.stringify(escKeepFocus));
     await input.fill('');
     await page.keyboard.press('Escape');
 
@@ -110,7 +146,149 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
         check('choosing another time on a card shows that run (times change, its button is pressed)', after.arrive !== before && pressed[1] === 'true' && pressed[0] === 'false' && /active/.test(await card.getAttribute('class')), `${before} -> ${after.arrive} ${pressed}`);
       } else console.log('note: no ride with later times among the cards; the time buttons were not tried');
     } else console.log('note: no trips leaving now at this hour; planner checks skipped');
+    // ---- map-pick mode + cancel
+    await page.click('#dirOrigPick');
+    await page.waitForTimeout(150);
+    const pickVisible = await page.$eval('#dirPickBanner', (el) => !el.hidden);
+    await page.click('#dirPickCancel');
+    await page.waitForTimeout(150);
+    const pickCanceled = await page.$eval('#dirPickBanner', (el) => el.hidden);
+    check('Trip planner Choose on map opens banner and Cancel dismisses cleanly', pickVisible && pickCanceled);
+    await page.click('#dirClose');
+    await page.waitForTimeout(250);
+
+    // ---- station line grouping & WSF ferry terminal
+    await page.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
+    await page.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 1, null, { timeout: 10000 }).catch(() => {});
+    const stGroups = await page.$$eval('#stopPanelDeps .dep-group-head', (els) => els.map((e) => e.textContent.trim()));
+    check('Westlake Station groups departures cleanly by line/direction', stGroups.length >= 2, stGroups.slice(0, 4).join(' | '));
+
+    await page.evaluate(() => { location.hash = 'station-seattle-wsf-7'; });
+    await page.waitForFunction(() => /Colman Dock/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
+    const ferryText = await page.$eval('#panelBody', (el) => el.textContent || '');
+    check('Colman Dock WSF view keeps terminal details clean', /Colman Dock/i.test(ferryText) && /route/i.test(ferryText));
+    await page.click('#back');
+    await page.waitForTimeout(250);
+
     check('no page errors', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+
+    // ---- Fixed clock Dec 12 2026 6:47 PM PST + OBA mocks + stale + 429 + race guard + dark opaque surface
+    {
+      const fixedCtx = await browser.newContext({ viewport: { width: 1280, height: 820 }, colorScheme: 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
+      const fp = await fixedCtx.newPage();
+      const fErr = [];
+      fp.on('pageerror', (e) => fErr.push(e.message));
+      await routeMapLibre(fp);
+      let obaMode = 'mixed';
+      let resolveSlowStopA = null;
+      await fp.route(/transit-proxy|pugetsound\.onebusaway/, async (route) => {
+        const url = route.request().url();
+        if (url.includes('arrivals-and-departures-for-stop')) {
+          if (obaMode === '429') return route.fulfill({ status: 429, contentType: 'application/json', body: '{}' });
+          if (obaMode === 'slow-a' && url.includes('1_21765')) {
+            await new Promise((res) => { resolveSlowStopA = res; });
+            return route.fulfill({
+              contentType: 'application/json',
+              body: JSON.stringify({
+                code: 200,
+                currentTime: Date.parse('2026-12-12T18:47:00-08:00'),
+                data: {
+                  references: { routes: [], trips: [], stops: [], situations: [] },
+                  entry: {
+                    stopId: '1_21765',
+                    arrivalsAndDepartures: [{
+                      routeId: '40_100236', tripId: 'late-stale-a', scheduledDepartureTime: Date.parse('2026-12-12T19:00:00-08:00'),
+                      predicted: true, predictedDepartureTime: Date.parse('2026-12-12T19:00:00-08:00'),
+                      tripHeadsign: 'STALE STOP A OVERWRITE TEST', vehicleId: 'STALE_A', lastUpdateTime: Date.parse('2026-12-12T18:46:55-08:00')
+                    }],
+                  },
+                },
+              }),
+            });
+          }
+          const isStale = obaMode === 'stale';
+          const base = Date.parse('2026-12-12T18:47:00-08:00');
+          const reqStop = decodeURIComponent((url.match(/for-stop\/([^.?]+)/) || [])[1] || '1_21765');
+          const arrivals = (reqStop === '1_21765' || isStale) ? [{
+            routeId: '40_100236', tripId: 'live-545-1948',
+            scheduledDepartureTime: Date.parse('2026-12-12T19:48:00-08:00'),
+            predicted: true,
+            predictedDepartureTime: Date.parse('2026-12-12T19:48:00-08:00'),
+            tripHeadsign: 'Redmond',
+            vehicleId: '9521',
+            lastUpdateTime: isStale ? base - 180000 : base - 10000,
+          }] : [];
+          return route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+              code: 200,
+              currentTime: base,
+              data: {
+                references: { routes: [], trips: [], stops: [], situations: [] },
+                entry: { stopId: reqStop, arrivalsAndDepartures: arrivals },
+              },
+            }),
+          });
+        }
+        return route.abort();
+      });
+      await fp.goto(SITE + '/index.html#route-sound-transit-545', { waitUntil: 'load' });
+      await fp.waitForFunction(() => document.getElementById('loading')?.hidden === true && window.__atlas?.sched?.(), null, { timeout: 120000 });
+      await fp.evaluate(() => {
+        const fixed = Date.parse('2026-12-12T18:47:00-08:00');
+        const RealDate = window.Date;
+        function FakeDate(...a) { return a.length ? new RealDate(...a) : new RealDate(fixed); }
+        FakeDate.now = () => fixed;
+        FakeDate.UTC = RealDate.UTC;
+        FakeDate.parse = RealDate.parse;
+        FakeDate.prototype = RealDate.prototype;
+        window.Date = FakeDate;
+        location.hash = 'route-sound-transit-545';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      await fp.waitForFunction(() => /Last trip 11:17/i.test(document.getElementById('panelBody')?.textContent || ''), null, { timeout: 15000 });
+      const sat545 = await fp.$eval('#panelBody', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('Route 545 Saturday Dec 12 6:47 PM shows Every 30 min & Last trip 11:17 PM', /Every 30 min/.test(sat545) && /Last trip 11:17/.test(sat545), sat545.slice(0, 160));
+      check('Route 545 Royal Brougham shows mixed Scheduled 7:17 PM + Live prediction 7:48 PM', /7:17/.test(sat545) && /Live prediction.*7:48/.test(sat545));
+
+      const pikeBtn = await fp.locator('#stoplist button', { hasText: '4th Ave & Pike St' }).first();
+      await pikeBtn.click();
+      await fp.waitForTimeout(350);
+      const pikeText = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('Route 545 Saturday @ 4th & Pike shows exact timepoints 6:55, 7:25, 7:56 PM (no 6:54)', /6:55/.test(pikeText) && /7:25/.test(pikeText) && /7:56/.test(pikeText) && !/6:54|7:24|7:55/.test(pikeText), pikeText.slice(0, 220));
+
+      obaMode = 'slow-a';
+      await fp.locator('#stoplist button').first().click();
+      await fp.waitForTimeout(100);
+      obaMode = 'mixed';
+      await pikeBtn.click();
+      await pikeBtn.focus();
+      if (resolveSlowStopA) resolveSlowStopA();
+      await fp.waitForTimeout(400);
+      const afterRace = await fp.evaluate(() => ({
+        card: document.getElementById('routeDepsCardSlot')?.textContent || '',
+        focused: document.activeElement?.textContent || '',
+        alpha: parseFloat(getComputedStyle(document.getElementById('panel')).backgroundColor.split(',')[3] || '1'),
+      }));
+      check('Slow Stop-A response never overwrites Stop-B & focus stays on selected stop', !/STALE STOP A OVERWRITE/.test(afterRace.card) && /4th Ave & Pike St/.test(afterRace.card) && /Pike St/.test(afterRace.focused));
+      check('Dark theme reduced-motion keeps panel background opaque', Number.isNaN(afterRace.alpha) || afterRace.alpha >= 0.99, String(afterRace.alpha));
+
+      obaMode = 'stale';
+      await fp.locator('#stoplist button').nth(2).click();
+      await fp.waitForTimeout(400);
+      const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('Stale OBA prediction (>120s) shows Live (3m old) & Stale live (3m old)', /Stale live \(3m old\)/.test(staleTxt) && /Live \(3m old\)/.test(staleTxt), staleTxt.slice(0, 200));
+
+      obaMode = '429';
+      await fp.locator('#stoplist button').nth(1).click();
+      await fp.waitForTimeout(400);
+      const err429 = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('HTTP 429 falls back cleanly to scheduled timetable with rate-limited notice', /Rate-limited/i.test(err429), err429.slice(0, 180));
+      check('Fixed-clock dark suite has zero page errors', fErr.length === 0, fErr.join(' | '));
+      await fixedCtx.close();
+    }
   } finally {
     await browser.close();
   }

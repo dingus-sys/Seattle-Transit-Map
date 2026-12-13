@@ -9,6 +9,8 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const appCode = fs.readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
 const glyphBlock = appCode.slice(appCode.indexOf('  function poiIconSVG('), appCode.indexOf('  function poiKindFromBadge('));
+const freqBlock = appCode.slice(appCode.indexOf('  const depTimeSummary = '), appCode.indexOf('  const routeTitle = '));
+const tpBlock = appCode.slice(appCode.indexOf('  const isPatTimepoint = '), appCode.indexOf('  function stopDirectionLastClock('));
 const block = appCode.slice(appCode.indexOf('let plannerStopsCache = null;'), appCode.indexOf('  function renderTripOnMap('));
 
 const H = 3600;
@@ -45,6 +47,8 @@ function planner(world, nowSecs = 8 * H) {
     function focusOff() {}
     function highlightDartArea() {}
     ${glyphBlock}
+    ${freqBlock}
+    ${tpBlock}
     ${block}
     return { planTransitTrip, planArriveBy, raptorNetwork, raptorTrips, raptorEnds, raptorSearch };
   `)(SCHED, DEP, routes, RBY, LINEIDX, { stops, stations: [] }, { lines: [], edges: [] }, stopIndex, pacificNow, CLOCK, () => null, (s) => [s.id], () => true, patternDest, placeName);

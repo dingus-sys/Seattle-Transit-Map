@@ -301,13 +301,13 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             stops[col] = ""
     stops["stop_id"] = stops.stop_id.map(lambda v: safe_id(key, v))
     stops["parent_station"] = stops.parent_station.map(lambda v: safe_id(key, v) if v else "")
-    st_cols = ["trip_id", "stop_id", "arrival_time", "departure_time", "stop_sequence", "pickup_type", "drop_off_type"]
+    st_cols = ["trip_id", "stop_id", "arrival_time", "departure_time", "stop_sequence", "pickup_type", "drop_off_type", "timepoint"]
     have = set(pd.read_csv(z.open("stop_times.txt"), nrows=0, encoding="utf-8-sig").columns)
     st = pd.read_csv(z.open("stop_times.txt"), usecols=[c for c in st_cols if c in have],
                      dtype={"trip_id": str, "stop_id": str, "arrival_time": str, "departure_time": str,
-                            "stop_sequence": int, "pickup_type": str, "drop_off_type": str},
+                            "stop_sequence": int, "pickup_type": str, "drop_off_type": str, "timepoint": str},
                      keep_default_na=False, encoding="utf-8-sig")
-    for col in ("pickup_type", "drop_off_type"):
+    for col in ("pickup_type", "drop_off_type", "timepoint"):
         if col not in st:
             st[col] = ""
     st["trip_id"] = st.trip_id.map(p(1))
@@ -874,9 +874,11 @@ def main():
                    | {sid for st_ in out_stations for sid in st_["stops"]})
     out_routes.sort(key=lambda r: rank_of[r["id"]])
     slug_index = {r["id"]: i for i, r in enumerate(out_routes)}
+    exact_tp_slugs = {r["id"] for r in out_routes if r["cat"] in rail_cats or r["cat"] in {"ferry", "watertaxi"}}
     used_sched_stops = export_schedule(
         trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
-        os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"), known_stops=known_stops,
+        os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"),
+        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs,
     )
     # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
     # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
@@ -985,7 +987,8 @@ def special_days(recs, pat_route, day_services, horizon_services):
     return dates, variants
 
 
-PROFILE_TOL_SEC = 45  # trips whose stop times stay within this of a pattern's profile share it
+PROFILE_TOL_SEC = 45  # trips whose non-timepoint stops stay within this of a pattern's profile share it
+TIMEPOINT_TOL_SEC = 18  # keep official GTFS timepoints exact to their published minute without splitting patterns on sub-20s drift
 MAX_TRIP_SEC = 16 * 3600  # longest trip we believe (Cascades to Vancouver BC is under ten hours)
 THROUGH_MAX_GAP_SEC = 15 * 60  # a bus waiting this long at the end of a trip still "stays on"
 THROUGH_MAX_WALK_M = 150  # ...if the next trip starts at (or right beside) the stop the last ended at
@@ -1030,7 +1033,7 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
-def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None):
+def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None):
     """Timetable for estimated vehicle positions.
 
     patterns: one per (shape, stop list): a simplified path, its stops, each stop's distance along it
@@ -1045,8 +1048,18 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     sub = st[st.trip_id.isin(set(act.trip_id))].copy()
     sub = sub.sort_values(["trip_id", "stop_sequence"], kind="stable")
     sub["t"], sub["ta"] = sub.dep, sub.arr
+    if "timepoint" not in sub:
+        sub["timepoint"] = ""
+    sub["_tp"] = sub.timepoint.astype(str).str.strip() == "1"
     g = sub.groupby("trip_id", sort=False)
     stop_lists, time_lists, arr_lists = g.stop_id.agg(tuple).to_dict(), g.t.agg(list).to_dict(), g.ta.agg(list).to_dict()
+    tp_lists = g._tp.agg(tuple).to_dict()
+    trip_tp_flag = g._tp.any().to_dict()
+    route_has_tp = {rix: False for rix in slug_index.values()}
+    for tr in act.itertuples(index=False):
+        if trip_tp_flag.get(tr.trip_id):
+            route_has_tp[slug_index[gtfs_to_slug[tr.route_id]]] = True
+    exact_tp_rix = {slug_index[s] for s in (exact_tp_slugs or ()) if s in slug_index}
     # pickup_type / drop_off_type 1 = none, so the planner never boards or leaves there
     nb_lists = g.pickup_type.agg(lambda v: tuple(i for i, x in enumerate(v) if str(x).strip() == "1")).to_dict()
     na_lists = g.drop_off_type.agg(lambda v: tuple(i for i, x in enumerate(v) if str(x).strip() == "1")).to_dict()
@@ -1054,6 +1067,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
 
     pat_index, pat_out, pat_d, pat_fracs, recs = {}, [], [], defaultdict(list), []
     pat_dwell = defaultdict(list)
+    pat_tp = {}
     pat_head, pat_last = defaultdict(Counter), {}
     trip_meta = []  # (block, service, route, pattern, start, end, first stop, last stop) for stay-aboard links
     n_long = 0
@@ -1066,10 +1080,21 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
         nb_t, na_t = nb_lists.get(tr.trip_id, ()), na_lists.get(tr.trip_id, ())
         rix = slug_index[gtfs_to_slug[tr.route_id]]
         # trips that share stops but run on materially different timings (an express run, a
-        # pad at a terminal) get their own pattern: one median profile would put a timed stop
-        # many minutes off its real departure
+        # pad at a terminal, or even a 1-min shift at an official timepoint) get their own
+        # pattern: one median profile would put a timed stop off its real departure
         tarr = np.array(times, dtype=float)
         tok = ~np.isnan(tarr)
+        raw_tp = np.array(tp_lists.get(tr.trip_id, ()), dtype=bool)
+        if len(raw_tp) != len(stops_t):
+            raw_tp = np.zeros(len(stops_t), dtype=bool)
+        if raw_tp.any():
+            tp_mask = raw_tp
+        elif rix in exact_tp_rix and np.all((np.nan_to_num(tarr) % 60) == 0):
+            tp_mask = np.ones(len(stops_t), dtype=bool)
+        elif not route_has_tp.get(rix):
+            tp_mask = np.array([(not np.isnan(v)) and (v % 60 == 0) for v in times], dtype=bool)
+        else:
+            tp_mask = np.zeros(len(stops_t), dtype=bool)
         offs = None
         if tok.sum() >= 2:
             tarr = np.interp(np.arange(len(tarr)), np.where(tok)[0], tarr[tok])
@@ -1077,13 +1102,16 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
         prof = 0
         if offs is not None and offs[-1] > 0:
             reps = prof_reps[(rix, tr.shape_id, stops_t, nb_t, na_t)]
-            for ci, rep in enumerate(reps):
-                if np.abs(rep * offs[-1] - offs).max() <= PROFILE_TOL_SEC:
+            for ci, (rep, rep_tp) in enumerate(reps):
+                diff = np.abs(rep * offs[-1] - offs)
+                mask = rep_tp | tp_mask
+                if diff.max() <= PROFILE_TOL_SEC and (not mask.any() or diff[mask].max() <= TIMEPOINT_TOL_SEC):
+                    rep_tp |= tp_mask
                     prof = ci
                     break
             else:
                 prof = len(reps)
-                reps.append(offs / offs[-1])
+                reps.append([offs / offs[-1], tp_mask.copy()])
         # a route's trips keep that route's identity even when another route shares their path
         # and stops (Jefferson's shuttle 11 and route 7 do): only the geometry is shared
         key = (rix, tr.shape_id, stops_t, nb_t, na_t, prof)
@@ -1162,6 +1190,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
         raw = np.array(times, dtype=float)
         dw = np.where(np.isnan(ta) | np.isnan(raw), 0.0, np.maximum(raw - ta, 0.0))
         pat_dwell[pi].append(dw)
+        pat_tp[pi] = tp_mask.copy() if pi not in pat_tp else (pat_tp[pi] | tp_mask)
         pat_head[pi][str(getattr(tr, "trip_headsign", "") or "").strip()] += 1
         pat_last[pi] = stops_t[-1]
         recs.append((pi, int(start), int(dur), tr.service_id))
@@ -1171,7 +1200,15 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     for pi, fr in pat_fracs.items():
         f = np.maximum.accumulate(np.clip(np.median(np.vstack(fr), axis=0), 0, 1))
         f[0], f[-1] = 0, 1
-        pat_out[pi]["f"] = [round(float(v), 4) for v in f]
+        pat_out[pi]["f"] = [round(float(v), 5) for v in f]
+    for pi, tm in pat_tp.items():
+        tp_val = 1 if tm.all() else [i for i, v in enumerate(tm) if v]
+        b = pat_out[pi].get("b")
+        if b is None:
+            if tp_val:
+                pat_out[pi]["tp"] = tp_val
+        elif pat_out[b].get("tp") != tp_val and (tp_val or "tp" in pat_out[b]):
+            pat_out[pi]["tp"] = tp_val
     for pi, ws in pat_dwell.items():
         w = np.median(np.vstack(ws), axis=0)
         w = np.where(w >= 30, np.round(w / 15) * 15, 0).astype(int)

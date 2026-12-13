@@ -73,6 +73,8 @@ const walkable = () => true; // the water map is a PNG the page decodes; the bro
 // Extract EXACT routing functions from web/app.js
 const appCode = fs.readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
 const glyphBlock = appCode.slice(appCode.indexOf('  function poiIconSVG('), appCode.indexOf('  function poiKindFromBadge('));
+const freqBlock = appCode.slice(appCode.indexOf('  const depTimeSummary = '), appCode.indexOf('  const routeTitle = '));
+const tpBlock = appCode.slice(appCode.indexOf('  const isPatTimepoint = '), appCode.indexOf('  function stopDirectionLastClock('));
 const block = appCode.slice(appCode.indexOf('let plannerStopsCache = null;'), appCode.indexOf('  function renderTripOnMap('));
 
 const routingModule = new Function(
@@ -83,6 +85,8 @@ const routingModule = new Function(
   function focusOff() {}
   function highlightDartArea() {}
   ${glyphBlock}
+  ${freqBlock}
+  ${tpBlock}
   ${block}
   return { distMeters, getPlannerStops, getStopToStation, findNearbyStops, timetableTripTimes, planTransitTrip, currentVehWord, modeIcon, getSoonestBus };
 `)(SCHED, DEP, ROUTES, RBY, LINEIDX, STOPS, NET, stopIndex, pacificNow, CLOCK, liveDepartures, stopIdsOf, walkable, patternDest, placeName);

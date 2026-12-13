@@ -40,12 +40,14 @@ const mockEnv = {
   isEveryday: () => false,
   poiIconSVG: () => "<svg></svg>",
   isLateNightSpan,
+  pacificNow: () => ({ secs: 12 * 3600, day: "weekday", prev: "weekday", date: new Date() }),
+  depTimeSummary: (r, at) => ({ ...r.sched[at.day], active: !!r.sched[at.day], dayKey: at.day, dayName: at.day === "saturday" ? "Saturday" : "Weekday" }),
 };
 
-const routeBadgesMatch = appJs.match(/function routeBadgesHTML\(r\) \{([\s\S]*?)\n  \}/);
+const routeBadgesMatch = appJs.match(/function routeBadgesHTML\(r, at = pacificNow\(\)\) \{([\s\S]*?)\n  \}/);
 assert(routeBadgesMatch, "routeBadgesHTML function must exist in web/app.js");
 
-const routeBadgesHTML = new Function("r", "esc", "isEveryday", "poiIconSVG", "isLateNightSpan", routeBadgesMatch[1]);
+const routeBadgesHTML = new Function("r", "at", "esc", "isEveryday", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary", routeBadgesMatch[1]);
 
 const r988 = {
   id: "metro-988",
@@ -66,10 +68,10 @@ const r988 = {
   },
 };
 
-const html988 = routeBadgesHTML(r988, mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan);
+const html988 = routeBadgesHTML(r988, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
 
-// Must contain "Until 3:34 PM" (with narrow space or normal space)
-assert(/Until 3:34[ \s]PM/.test(html988), "Route 988 pill must contain 'Until 3:34 PM'");
+// Must contain "Last trip 3:34 PM" (with narrow space or normal space)
+assert(/Last trip 3:34[ \s]PM/.test(html988), "Route 988 pill must contain 'Last trip 3:34 PM'");
 // Must NOT say "last scheduled" (per user explicit request: "i dont wnat it to say liek last shededueld")
 assert(!/last scheduled/i.test(html988), "Must not say 'last scheduled'");
 // Must contain the Last Call Bell SVG (M8 1.5a2 2 0 0 0-2 2...)
@@ -77,7 +79,7 @@ assert(html988.includes("M8 1.5a2 2 0 0 0-2 2"), "Route 988 must contain the Las
 // Must NOT contain the Crescent Moon SVG (M6 .278a.768...)
 assert(!html988.includes("M6 .278a.768"), "Route 988 must NOT contain the moon icon");
 
-console.log("✓ Route 988 correctly displays Last Call Bell icon and 'Until 3:34 PM'");
+console.log("✓ Route 988 correctly displays Last Call Bell icon and 'Last trip 3:34 PM'");
 
 // Now test 24-hour / Night Owl route
 const rOwl = {
@@ -95,7 +97,7 @@ const rOwl = {
   },
 };
 
-const htmlOwl = routeBadgesHTML(rOwl, mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan);
+const htmlOwl = routeBadgesHTML(rOwl, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
 assert(htmlOwl.includes("24 Hours · Night Owl"), "Night Owl route must contain '24 Hours · Night Owl'");
 assert(htmlOwl.includes("M6 .278a.768"), "Night Owl route must contain the moon icon");
 
