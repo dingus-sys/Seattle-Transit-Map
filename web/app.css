@@ -1814,6 +1814,16 @@ td.sched-cell-now {
 :root[data-dark="1"] .stop-susp-pill {
   color: #ff6b7f;
 }
+/* a stop moved for a while: amber, not the red of a closed stop */
+.stop-susp-pill.is-moved { background: color-mix(in srgb, #c27c0e 18%, transparent); color: #a86500; }
+:root[data-dark="1"] .stop-susp-pill.is-moved { color: #f5b041; }
+.stop-susp-banner.is-moved { background: color-mix(in srgb, #c27c0e 12%, var(--fill)); border-color: color-mix(in srgb, #c27c0e 35%, transparent); }
+.stop-susp-banner.is-moved strong { color: #a86500; }
+:root[data-dark="1"] .stop-susp-banner.is-moved strong { color: #f5b041; }
+/* a timetable trip the agency cancelled */
+.rd-dep-row.is-cancelled .rd-dep-time-text { color: #d0213b; font-weight: 650; }
+.rd-dep-row.is-cancelled .rd-dep-dest-name { text-decoration: line-through; color: var(--muted); }
+:root[data-dark="1"] .rd-dep-row.is-cancelled .rd-dep-time-text { color: #ff6b7f; }
 
 /* ---------- Through-Route Continuations (Image 7) ---------- */
 .through-route-card {

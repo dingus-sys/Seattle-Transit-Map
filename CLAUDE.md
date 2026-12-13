@@ -100,7 +100,8 @@ node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps i
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
 node tools/test_audit_planner.js              # 9 checks: dwell, minimum transfers, stay-aboard, headsign, Arrive-by midnight/now
-node tools/test_audit_browser.js              # 20 checks: no walk over water, ferry cards, Night Owl, alerts, WSF bulletins, Cascades clock
+node tools/test_audit_browser.js              # 29 checks: no walk over water, ferry cards, Night Owl, alerts (scope of each
+                                              #   kind), WSF bulletins, Cascades clock
 python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gate (restrictions, Amtrak times, route identity,
                                               #   no agency missing from a date of the next two weeks; with --feeds
                                               #   Pierce's and Metro's calendars read date by date)
@@ -332,6 +333,14 @@ stays on the main thread.
   previous build's sample days (see `schedule.json` `dates`), so a timetable-only change doesn't
   also change which routes are on the map. `process_gtfs` writes raw station positions; restore
   `routes.json`/`stops.json` (or rerun `align_ferry_terminals.py`) if only `schedule.json` should change.
+
+- Service alerts are scoped (`alertScope` in `app.js`, Dec 12): from each notice's informed entities
+  (trip with its trip id, stop, route), its effect and its words, a notice is one or more cancelled trips
+  (`trip`, with the times and stop the words give: `cancelledAt` marks that departure "Cancelled"), a
+  `detour`, a shuttle or part of the line (`segment`), a stop or stops moved (`moved`, amber "Moved") or
+  closed/skipped (`stops`), the whole route (`route`), or delays. The card's heading is that label ("1 trip
+  cancelled"). Only `route`, in force, with no bus of the route reporting a position, strikes a badge out
+  or shows the suspended banner (one cancelled 67 trip used to suspend the whole 67 while four ran).
 
 **Live data:** vehicle positions and service alerts from OneBusAway Puget Sound (GTFS-realtime,
 decoded by hand in `app.js`; agencies in `OBA_AGENCIES`), Intercity Transit's own feeds, and

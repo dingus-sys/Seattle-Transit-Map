@@ -1,6 +1,7 @@
 // Before/after screenshots of a change, for sessions whose own machine has no browser: the
 // live-check workflow serves this branch's site and main's side by side and runs this on both.
-// Usage: SITE=http://127.0.0.1:8765 OUT=dir node tools/preview_shots.js '[["name",[lon,lat],zoom,"#hash"|null,"search text"|null],...]'
+// Usage: SITE=http://127.0.0.1:8765 OUT=dir node tools/preview_shots.js '[["name",[lon,lat],zoom,"#hash"|null,"search text"|null,"setup js"|null],...]'
+// (setup js runs in the page before the view opens, e.g. to load made-up service alerts)
 const fs = require('fs');
 const path = require('path');
 const { loadPlaywright } = require('./pw');
@@ -19,7 +20,8 @@ const SITE = process.env.SITE || 'http://127.0.0.1:8765', OUT = process.env.OUT 
     if (await page.evaluate(() => document.getElementById('loading').hidden === true).catch(() => false)) break;
     await page.waitForTimeout(500);
   }
-  for (const [n, c, z, hash, search] of JSON.parse(process.argv[2])) {
+  for (const [n, c, z, hash, search, setup] of JSON.parse(process.argv[2])) {
+    if (setup) await page.evaluate((js) => (0, eval)(js), setup).catch((e) => console.log('setup', n, e.message));
     await page.evaluate((h) => { location.hash = h || ''; }, hash);
     await page.waitForTimeout(hash ? 1800 : 400);
     await page.evaluate(([c, z]) => window.__map.jumpTo({ center: c, zoom: z }), [c, z]);
