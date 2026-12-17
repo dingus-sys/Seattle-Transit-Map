@@ -1583,8 +1583,7 @@ td.sched-cell-now {
 .freq-pill.headway svg { color: var(--accent); }
 .freq-pill.span { background: color-mix(in srgb, #5e5ce6 12%, transparent); color: #5e5ce6; }
 .freq-pill.span svg { color: #5e5ce6; }
-.freq-pill.peak { background: color-mix(in srgb, #ff9500 12%, transparent); color: #c46d00; }
-[data-dark="1"] .freq-pill.peak { color: #ffaa33; }
+.freq-pill.peak { background: var(--warn-bg); color: var(--warn-fg); }
 .freq-pill.peak svg { color: inherit; }
 
 /* ---------- Favorites Home Section (Item B) ---------- */
@@ -1917,20 +1916,10 @@ td.sched-cell-now {
 }
 
 /* Frequency pill runs status */
-.freq-pill.everyday {
-  background: color-mix(in srgb, var(--transfer) 12%, transparent);
-  color: var(--transfer);
-}
-[data-dark="1"] .freq-pill.everyday {
-  color: #34d399;
-}
-.freq-pill.parttime {
-  background: color-mix(in srgb, #d97706 14%, transparent);
-  color: #d97706;
-}
-[data-dark="1"] .freq-pill.parttime {
-  color: #fbbf24;
-}
+/* the same words as the timetable's run pills, in the same colours: every day is the status
+   green, part-time and rush-hour-only the status amber */
+.freq-pill.everyday { background: var(--live-bg); color: var(--live-fg); }
+.freq-pill.parttime { background: var(--warn-bg); color: var(--warn-fg); }
 
 /* Suspended Stop Alerts & Badges */
 .stop-susp-banner {
