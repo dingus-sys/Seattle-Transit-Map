@@ -4347,7 +4347,12 @@
     }
     return res;
   }
-  const depMinutes = (t) => (t < 60 ? "Due now" : Math.round(t / 60) + " min");
+  // minutes until a departure t seconds from now, counted as the clocks beside it read: a bus at
+  // 12:22 is "8 min" away at 12:14:40, as the phone's own clock says, not 7 (rounded seconds). Every
+  // "in N min" uses this, so a card's countdown, its "Leave in" buttons and its clock times agree
+  // (Dec 17: one trip card said "in 7 min · 12:22 PM" and "Leave in 8 min · 12:22 PM")
+  const minsUntil = (t) => { const now = Date.now() / 1000; return Math.max(0, Math.floor((now + t) / 60) - Math.floor(now / 60)); };
+  const depMinutes = (t) => (t < 60 ? "Due now" : minsUntil(t) + " min");
   function liveStatusLineHTML(status, fallbackNote = "") {
     if (!status) return "";
     const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt))}` : "";
@@ -4559,7 +4564,7 @@
     const list = deduped;
 
     const formatted = list.slice(0, 5).map((d) => {
-      const waitMin = Math.max(0, Math.round(d.t / 60));
+      const waitMin = minsUntil(d.t);
       let timeText = "";
       if (d.cancelled) {
         timeText = "Cancelled";
@@ -9175,10 +9180,10 @@
 
   // Turn a RAPTOR journey into the itinerary shapes the panel draws (direct, transfer, multi).
   // minutes between two times as the card's clocks show them (each clock drops its seconds)
-  function clockSpanMin(planningTime, aSec, bSec) {
+  function clockSpanMin(planningTime, aSec, bSec, least = 1) {
     const base = planningTime && planningTime.date instanceof Date ? planningTime.date.getTime() : Date.now(), now = planningTime ? planningTime.secs : 0;
     const m = (sec) => Math.floor((base + (sec - now) * 1000) / 60000);
-    return Math.max(1, m(bSec) - m(aSec));
+    return Math.max(least, m(bSec) - m(aSec));
   }
   function raptorItinerary(net, T, j, access, egressMap, t0, planningTime) {
     const nowSecs = planningTime.secs;
@@ -9523,7 +9528,7 @@
         : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
       const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d) && sameTrip(d));
       if (match) {
-        const waitMin = Math.max(0, Math.round(match.t / 60));
+        const waitMin = minsUntil(match.t);
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
         const clockStr = CLOCK.format(clockTime);
         const text = match.t < 60 ? "Due now" : `in ${waitMin} min`;
@@ -9545,7 +9550,7 @@
     const schedTrip = plannedTrip;
     if (schedTrip) {
       // minutes from now until it leaves the stop (not the wait left after walking there)
-      const waitMin = Number.isFinite(schedTrip.depSec) ? Math.max(0, Math.round((schedTrip.depSec - planningTime.secs) / 60)) : schedTrip.waitMin;
+      const waitMin = Number.isFinite(schedTrip.depSec) ? clockSpanMin(planningTime, planningTime.secs, schedTrip.depSec, 0) : schedTrip.waitMin;
       const clockStr = schedTrip.clock;
       const text = isFuturePlan ? "Departs" : (waitMin === 0 ? "Due now" : `in ${waitMin} min`);
       return {
@@ -9994,7 +9999,7 @@
         descHtml = `Direct walk · ${(it.dist / 1609.34).toFixed(1)} miles`;
       } else if (it.type === "direct") {
         badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.route.id)}">${badgeHTML(it.route)}</span>`;
-        descHtml = `Board <b>${esc(it.boardStop.name)}</b> → ${it.numStops} stop${it.numStops > 1 ? "s" : ""} → Alight <b>${esc(it.alightStop.name)}</b>`;
+        descHtml = `Board at <b>${esc(it.boardStop.name)}</b> → ${nWord(it.numStops, "stop")} → Get off at <b>${esc(it.alightStop.name)}</b>`;
       } else if (it.type === "transfer") {
         badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.r1.id)}">${badgeHTML(it.r1)}</span> <span class="trip-arrow">➔</span> <span class="trip-leg-badge" data-plan-route="${esc(it.r2.id)}">${badgeHTML(it.r2)}</span>`;
         const t1 = it.transferStop1 || it.transferStop;
@@ -10039,7 +10044,7 @@
         <span class="trip-runs-label">${nowMode ? "Leave in" : "Leave at"}</span>
         ${runs.map((r, k) => {
           const clock = tripClock(r.planningTime, r.departSec);
-          const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec) : null;
+          const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec, 0) : null;
           const on = r === it;
           return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${nWord(mins, "minute")}`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
         }).join("")}
@@ -10123,7 +10128,7 @@
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
-            <div class="step-main">Alight at ${esc(cur.alightStop.name)}</div>
+            <div class="step-main">Get off at ${esc(cur.alightStop.name)}</div>
             <div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div>
           </div>
         </div>
@@ -10179,7 +10184,7 @@
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
-            <div class="step-main">Alight at ${esc(cur.alightStop.name)}</div>
+            <div class="step-main">Get off at ${esc(cur.alightStop.name)}</div>
             <div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min to destination` : "Your destination is at the stop"}</div>
           </div>
         </div>
@@ -10209,7 +10214,7 @@
           rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("transfer", 16)}</span><div class="step-content"><div class="step-main">${transferName}</div><div class="step-meta">${bufferText}</div></div></div>`);
         }
       });
-      rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Alight at ${esc(cur.alightStop.name)}</div><div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div></div></div>`);
+      rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Get off at ${esc(cur.alightStop.name)}</div><div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div></div></div>`);
       rows.push(`<div class="step-row">${destIconHtml}<div class="step-content"><div class="step-main">Arrive at ${esc(destTitle)}</div></div></div>`);
       stepsHtml = `<div class="trip-steps">${rows.join("")}</div>`;
     }
@@ -12834,7 +12839,7 @@
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
-          const tText = d.t < 60 ? "now" : `${Math.round(d.t / 60)} min`;
+          const tText = d.t < 60 ? "now" : `${minsUntil(d.t)} min`;
           return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
             <span class="nearby-headsign">${esc(to)}</span>
