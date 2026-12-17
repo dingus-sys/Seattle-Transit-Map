@@ -22,6 +22,7 @@
   --glow: rgba(255, 255, 255, .55);
   --shadow: 0 .5px 0 rgba(0, 0, 0, .04), 0 8px 20px rgba(24, 28, 44, .08), 0 24px 56px rgba(24, 28, 44, .14);
   --accent: #007aff;
+  --now-c: var(--accent); /* the timetable's "now" highlight; a lighter blue in dark for its tiny type */
   --on: #34c759;
   --good: #1f8a3b;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -907,14 +908,12 @@ table.sched td.good { color: var(--good); font-weight: 650; }
 }
 .sched-today-pill {
   display: inline-block; padding: 1px 6px; border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent); font-size: 9.5px; font-weight: 750;
+  background: color-mix(in srgb, var(--now-c) 18%, transparent);
+  color: var(--now-c); font-size: 9.5px; font-weight: 750;
   text-transform: uppercase; letter-spacing: .03em; margin-left: 3px;
   vertical-align: middle;
 }
-[data-dark="1"] .sched-today-pill {
-  color: #38bdf8; background: rgba(56, 189, 248, .2);
-}
+:root[data-dark="1"] { --now-c: #38bdf8; }
 /* On a phone the pill sits under the day name, so the column is no wider than its times */
 @media (max-width: 420px) {
   .sched-today-pill { display: block; width: max-content; margin: 2px 0 0 auto; }
@@ -926,7 +925,7 @@ th[scope="row"].sched-row-now {
 }
 .sched-row-live-dot {
   display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--accent); margin-right: 5px; vertical-align: middle;
+  background: var(--now-c); margin-right: 5px; vertical-align: middle;
   animation: live-pulse 2s ease-out infinite;
 }
 
@@ -937,40 +936,32 @@ td.sched-cell-now {
 .sched-now-box {
   display: inline-flex; flex-direction: column; align-items: flex-end; justify-content: center;
   padding: 3px 6px; border-radius: var(--r-sm); margin-left: auto;
-  background: color-mix(in srgb, var(--accent) 14%, var(--glass-solid));
-  border: 1.5px solid var(--accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent), 0 3px 10px rgba(0, 122, 255, .16);
+  background: color-mix(in srgb, var(--now-c) 14%, var(--glass-solid));
+  border: 1.5px solid var(--now-c);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--now-c) 25%, transparent), 0 3px 10px color-mix(in srgb, var(--now-c) 16%, transparent);
   min-width: 44px; box-sizing: border-box;
   animation: sched-box-glow 2.8s ease-in-out infinite alternate;
 }
-[data-dark="1"] .sched-now-box {
-  background: color-mix(in srgb, var(--accent) 22%, #242426);
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, .3), 0 3px 12px rgba(56, 189, 248, .22);
-}
+[data-dark="1"] .sched-now-box { background: color-mix(in srgb, var(--now-c) 22%, #242426); }
+/* one glow for both themes: "[data-dark] @keyframes" isn't CSS, so dark mode used to pulse in the
+   light theme's blue around a sky-blue border */
 @keyframes sched-box-glow {
-  0% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent), 0 2px 6px rgba(0, 122, 255, .12); }
-  100% { box-shadow: 0 0 0 2px var(--accent), 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent); }
-}
-[data-dark="1"] @keyframes sched-box-glow {
-  0% { box-shadow: 0 0 0 1px rgba(56, 189, 248, .25), 0 2px 6px rgba(56, 189, 248, .15); }
-  100% { box-shadow: 0 0 0 2px #38bdf8, 0 4px 14px rgba(56, 189, 248, .45); }
+  0% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--now-c) 25%, transparent), 0 2px 6px color-mix(in srgb, var(--now-c) 12%, transparent); }
+  100% { box-shadow: 0 0 0 2px var(--now-c), 0 4px 14px color-mix(in srgb, var(--now-c) 40%, transparent); }
 }
 
 .sched-now-tag {
   display: inline-flex; align-items: center; gap: 3px;
   font-size: 8.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
-  color: var(--accent); line-height: 1; margin-bottom: 2px;
+  color: var(--now-c); line-height: 1; margin-bottom: 2px;
 }
-[data-dark="1"] .sched-now-tag { color: #38bdf8; }
 .sched-now-pulse-dot {
-  width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+  width: 5px; height: 5px; border-radius: 50%; background: var(--now-c);
   animation: sched-pulse 1.5s ease-out infinite;
 }
-[data-dark="1"] .sched-now-pulse-dot { background: #38bdf8; }
 @keyframes sched-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
-  70% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--now-c) 70%, transparent); }
+  70% { box-shadow: 0 0 0 5px transparent; }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 .sched-now-val {
@@ -2672,9 +2663,9 @@ td.sched-cell-now {
 }
 
 @keyframes deps-highlight {
-  0% { box-shadow: 0 0 0 0 rgba(0, 122, 255, .5); }
-  50% { box-shadow: 0 0 0 6px rgba(0, 122, 255, .25); }
-  100% { box-shadow: 0 0 0 0 rgba(0, 122, 255, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 .route-departures-card.deps-pulse {
   animation: deps-highlight 1.2s ease-out;

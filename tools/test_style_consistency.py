@@ -130,5 +130,14 @@ class Variables(unittest.TestCase):
                       if v not in defined and not fb})
         self.assertEqual(bad, [], "define it in :root or use an existing variable")
 
+class Syntax(unittest.TestCase):
+    # "[data-dark] @keyframes x { ... }" reads as one rule with a selector that can't match, so the
+    # browser drops it whole and says nothing (Dec 17: dark mode's timetable glow never applied).
+    def test_no_selector_in_front_of_an_at_rule(self):
+        css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+        bad = [m.group(0).strip()[:80] for m in re.finditer(r"(?:^|[{};])\s*([^{};@\s][^{};]*?)\s@(keyframes|media|supports|font-face)\b", css)]
+        self.assertEqual(bad, [], "a theme needs its own @keyframes name, or a variable the keyframes read")
+
+
 if __name__ == "__main__":
     unittest.main()
