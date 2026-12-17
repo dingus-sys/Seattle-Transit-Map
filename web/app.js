@@ -1795,6 +1795,7 @@
       seenIdx.add(i);
       sorted.push(r);
     }
+    if (!sorted.length) return; // an id from an older data load: nothing to draw
     sorted.sort(badgeOrder);
     const all = sorted.map((r) => LINEIDX[r.id]);
     const MAX = 6;
@@ -1813,8 +1814,11 @@
       g.refs.push({ r: LINEIDX[r.id] });
     }
     if (extra) {
-      groups[groups.length - 1].items.push(`+${extra}`);
-      groups[groups.length - 1].refs.push({ more: all, overflow: all.slice(MAX - 1), extra });
+      // round tags (Link, streetcar) draw no text, so "+N" then gets a plain grey tag of its own
+      let g = groups[groups.length - 1];
+      if (g.circ || g.icon) groups.push((g = { c: dark ? "#48484a" : "#636366", fg: "#ffffff", everyday: true, icon: false, circ: false, items: [], refs: [] }));
+      g.items.push(`+${extra}`);
+      g.refs.push({ more: all, overflow: all.slice(MAX - 1), extra });
     }
     const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     const h = 15 * dpr, pad = 4.5 * dpr, sep = 7 * dpr, gap = 2 * dpr, halo = 1.5 * dpr, rad = 3.5 * dpr;
@@ -1988,7 +1992,7 @@
       if (specialFilter && !routeMatchesFilter(r)) return false;
       return !anyCatOn || enabledCat(r.cat);
     })).map((s) => {
-      const rs = s.routes.map((id) => RBY[id]).filter((r) => r && (!specialFilter || routeMatchesFilter(r)));
+      const rs = s.routes.map((id) => RBY[id]).filter((r) => r && (!specialFilter || routeMatchesFilter(r)) && (!anyCatOn || enabledCat(r.cat)));
       const cats = new Set(rs.map((r) => r.cat));
       // the T Line in Tacoma is short and its stations close together: zoomed out they'd be a
       // cluster of dots and names on a tiny line, so its stations only show once you're close
@@ -2073,11 +2077,13 @@
     try { if (hovDim.ids) syncHoverDim(); } catch {} // still on a line: fade the rest again
     try { renderFilterBar(); } catch {}
     try {
-      if (!selected && panelView === "home") {
+      // every panel page draws some colours from the theme in script (the legend's line samples,
+      // route badges), so redraw whichever is open; the trip planner keeps what was typed
+      if (!selected && panelView !== "directions") {
         showHome(true);
       } else if (selected?.type === "route") {
         if (RBY[selected.id]) showRoute(RBY[selected.id]);
-      } else if (selected.type === "stop") {
+      } else if (selected?.type === "stop") {
         if (stopIndex[selected.id]) showStop(stopIndex[selected.id]);
       }
     } catch {}
@@ -2758,9 +2764,9 @@
         : "This bus isn't sharing its location right now.", 3200);
       return;
     }
-    const pos = vehPos(v, Date.now());
+    const pos = vehPos(v, performance.now());
     map.flyTo({ center: pos, zoom: Math.max(map.getZoom(), 15), duration: calm() ? 0 : 700 });
-    map.once("moveend", () => openVehiclePopup(v, r, vehPos(v, Date.now())));
+    map.once("moveend", () => openVehiclePopup(v, r, vehPos(v, performance.now())));
   }
   // ---- live vehicles ride their own route. A GPS fix is placed on the route's path (the trip
   // shapes in schedule.json, which follow the real streets), and between two fixes the vehicle
@@ -3419,7 +3425,7 @@
   // Live vehicle status: early (< -60s), on schedule (< 3m), delayed (3–7m), late (> 7m)
   function vehicleStatus(v) {
     const st = v && live.status.get(v.agency + "_" + plainId(v.vid));
-    if (!st || !st.predicted || Date.now() - st.got > 10 * 60000) return null;
+    if (!st || !st.predicted || !Number.isFinite(st.dev) || Date.now() - st.got > 10 * 60000) return null;
     const dev = st.dev;
     if (dev <= -60) {
       const m = Math.round(Math.abs(dev) / 60);
@@ -3560,10 +3566,13 @@
     if (!LIVE) return;
     if (!live.active) {
       live.active = true;
+      // a loop belongs to one start: switched off and on during a poll, the old loop's poll
+      // finishes and stops, so two loops never poll side by side (twice the requests)
+      const gen = (live.gen = (live.gen || 0) + 1);
       const loop = async () => {
-        if (!live.active) return;
+        if (!live.active || live.gen !== gen) return;
         try { await pollLive(); } finally {
-          if (live.active) live.timer = setTimeout(loop, POLL_MS);
+          if (live.active && live.gen === gen) live.timer = setTimeout(loop, POLL_MS);
         }
       };
       pollAlerts();
