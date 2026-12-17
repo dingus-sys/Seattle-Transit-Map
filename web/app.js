@@ -11831,6 +11831,13 @@
       // a tap right on a station's circle opens the station, even with a train, bus or place label beside it
       const onStation = !litElse && map.getLayer("stations") && map.getLayoutProperty("stations", "visibility") !== "none"
         ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: ["stations"] }) : [];
+      // A vehicle under the tap comes before a place label, as it does for hover (pickVehicle first):
+      // a bus drawn over a theatre's name opened the theatre (Dec 17). A nearby badge must not steal
+      // a tap meant for the shared route band, and a station's circle still comes first.
+      const vehicle = nearest(vehAt(e.point, isNarrow() ? 12 : 8), e.point);
+      const vehicleRadius = isNarrow() ? (selected?.type === "route" ? 22 : 14) : 10;
+      const vh = !onStation.length && vehicle && vehicle.d <= vehicleRadius && !(tagAt(e.point) || {}).inside ? [vehicle.f] : [];
+      if (vh.length && openVehicleFeature(vh[0])) return;
       // places too: a finger takes one 10 px off; a mouse only where hovering shows it (8 px, and not
       // while the pointer is on a lit route)
       const pr = byMouse ? 8 : 10;
@@ -11859,11 +11866,6 @@
         selectStop(onStation[0].properties.id, { fly: false });
         return;
       }
-      // A nearby badge must not steal a tap meant for the shared route band.
-      const vehicle = nearest(vehAt(e.point, isNarrow() ? 12 : 8), e.point);
-      const vehicleRadius = isNarrow() ? (selected?.type === "route" ? 22 : 14) : 10;
-      const vh = vehicle && vehicle.d <= vehicleRadius && !(tagAt(e.point) || {}).inside ? [vehicle.f] : [];
-      if (vh.length && openVehicleFeature(vh[0])) return;
       // a number on a route tag opens that route; "+3" lists the rest
       const tg = tagAt(e.point);
       if (tg) {
