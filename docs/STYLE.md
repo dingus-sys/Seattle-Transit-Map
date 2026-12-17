@@ -69,8 +69,22 @@ values (see `CLAUDE.md`: never animate a data-driven expression).
 ## Type
 
 `--font` (text), `--font-display` (titles), `--font-mono` (times in tables).
-The stylesheet still has 20 sizes from 10px to 28px; collapsing them onto Apple's scale
-(11, 12, 13, 15, 17, 20, 22, 28) is proposed, not done: it changes how most text looks.
+
+Text sizes are Apple's type scale, as variables (no literal px for text):
+
+| Variable | Size | Use |
+|---|---|---|
+| `--fs-caption2` | 11px | tags, badges, small labels |
+| `--fs-caption` | 12px | secondary lines, chips, meta |
+| `--fs-footnote` | 13px | list rows, card text |
+| `--fs-subhead` | 15px | row titles, inputs, buttons |
+| `--fs-body` | 17px | panel bar titles, the back button |
+| `--fs-title3` | 20px | trip times, small titles |
+| `--fs-title2` | 22px | hero titles |
+| `--fs-title` | 24px | the panel's page title |
+
+Glyph sizes for icons (arrows, close crosses, symbols drawn in text) stay literal: they size a
+picture, not words. Hierarchy comes from weight and colour first, size second.
 
 ## Words
 

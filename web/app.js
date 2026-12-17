@@ -3486,7 +3486,7 @@
     });
   }
   function vehicleLines(id, est) {
-    if (est) return `<span class="vs-note" style="color:var(--text-sub)">Estimated position from timetable (not GPS)</span>`;
+    if (est) return `<span class="vs-note" style="color:var(--muted)">Estimated position from timetable (not GPS)</span>`;
     const v = live.vehicles.get(id), st = vehicleStatus(v);
     // the newest report for this vehicle: its position, or its agency's status report
     const raw = v && live.status.get(v.agency + "_" + plainId(v.vid));
@@ -4401,8 +4401,8 @@
     const codes = [...new Set(all.map((x) => x.code).filter(Boolean))];
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
     const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
-    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:#d0213b;font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
-    if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:11.5px"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop Closed</strong> · Regular transit service is currently suspended</span></div>`;
+    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
+    if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop Closed</strong> · Regular transit service is currently suspended</span></div>`;
     if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
     h += `<div id="scDeps">${depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4, stopObj: s })}</div>`;
@@ -5375,7 +5375,7 @@
           <span>Trip from Here</span>
         </button>
       </div>
-      <span class="dir-label" style="font-size:11px;opacity:0.85">Open in Navigation App</span>
+      <span class="dir-label" style="font-size:var(--fs-caption2);opacity:0.85">Open in Navigation App</span>
       <div class="dir-btns">
         <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
@@ -7533,7 +7533,7 @@
       : here && here.name && here.one !== false && here.name !== r.n ? `<p class="trail-meta">Here: <strong>${esc(here.name)}</strong></p>` : "";
     return `<div class="pop">
       <div style="display:flex;align-items:center;gap:6px;margin:2px 0 6px">
-        <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;background:${col};color:#fff;padding:2px 8px;border-radius:6px">${esc(kindName)}</span>
+        <span style="font-size:var(--fs-caption2);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;background:${col};color:#fff;padding:2px 8px;border-radius:6px">${esc(kindName)}</span>
         ${statusBadge}
       </div>
       <h3 style="margin:0 0 4px">${icon} ${esc(title)}</h3>
@@ -7541,7 +7541,7 @@
       ${herePart}
       <p>${esc((BIKE_BY[k] && k !== "unpaved" && k !== "trail" ? BIKE_BY[k].desc : "") || (here && here.desc) || p.desc || (BIKE_BY[k] || BIKE_BY.trail).desc)}</p>
       ${at ? `<div style="margin-top:10px">${directionsHTML(at[1], at[0], title)}</div>` : ""}
-      <p class="foot" style="margin-top:8px;font-size:11px;color:var(--muted)">${p.region === "Seattle" ? "From SDOT's bike map" : `From ${esc(p.region || "county")} trail data`}</p>
+      <p class="foot" style="margin-top:8px;font-size:var(--fs-caption2);color:var(--muted)">${p.region === "Seattle" ? "From SDOT's bike map" : `From ${esc(p.region || "county")} trail data`}</p>
     </div>`;
   }
   function selectTrail(f) {
@@ -7819,7 +7819,7 @@
     if (routes.length) {
       html += `<h3 class="section" style="margin-top:16px">${routes.length} transit route${routes.length === 1 ? "" : "s"} within walking distance</h3>${routeRows(routes)}`;
     } else {
-      html += `<div class="empty" style="padding:16px;font-size:13px">No frequent transit stops within 500 meters of this address. Tap “Plan Trip Here” above to find transit connections across Puget Sound.</div>`;
+      html += `<div class="empty" style="padding:16px;font-size:var(--fs-footnote)">No frequent transit stops within 500 meters of this address. Tap “Plan Trip Here” above to find transit connections across Puget Sound.</div>`;
     }
 
     setView(html);
@@ -7922,7 +7922,7 @@
         html += `<details class="search-related-details"><summary>Related places (${relatedItems.length})</summary>${relatedItems.map((it, i) => rowHTML(it, i, "data-rel-i")).join("")}</details>`;
       }
       if (geoFailed) {
-        html += `<div class="empty" style="padding:8px 10px;font-size:12px">Address lookup unavailable right now · showing local matches.</div>`;
+        html += `<div class="empty" style="padding:8px 10px;font-size:var(--fs-caption)">Address lookup unavailable right now · showing local matches.</div>`;
       }
       box.innerHTML = html;
       box.hidden = false;
@@ -10125,7 +10125,7 @@
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("transfer", 16)}</span>
           <div class="step-content">
-            <div class="step-main">${cur.stayOn ? `<span style="color:#059669;font-weight:700">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(cur.r2))}` : cur.transferStop1 && cur.transferStop2 && cur.transferStop1.id !== cur.transferStop2.id && cur.transferStop1.name !== cur.transferStop2.name ? `Transfer: Walk ${cur.transferWalkTime || 1} min from ${esc(cur.transferStop1.name)} to ${esc(cur.transferStop2.name)}` : `Transfer at ${esc((cur.transferStop1 || cur.transferStop).name)}`}</div>
+            <div class="step-main">${cur.stayOn ? `<span class="stay-on-word">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(cur.r2))}` : cur.transferStop1 && cur.transferStop2 && cur.transferStop1.id !== cur.transferStop2.id && cur.transferStop1.name !== cur.transferStop2.name ? `Transfer: Walk ${cur.transferWalkTime || 1} min from ${esc(cur.transferStop1.name)} to ${esc(cur.transferStop2.name)}` : `Transfer at ${esc((cur.transferStop1 || cur.transferStop).name)}`}</div>
             <div class="step-meta">${cur.stayOn ? "Through-route transition · No transfer needed" : `Connection buffer ~${cur.wait2} min`}</div>
           </div>
         </div>
@@ -10163,7 +10163,7 @@
           const next = cur.legs[index + 1];
           const isThrough = !!next.stayOn;
           const transferName = isThrough
-            ? `<span style="color:#059669;font-weight:700">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(next.route))}`
+            ? `<span class="stay-on-word">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(next.route))}`
             : leg.alightStop.id !== next.boardStop.id && leg.alightStop.name !== next.boardStop.name
               ? `Walk ${next.transferWalkTime} min from ${esc(leg.alightStop.name)} to ${esc(next.boardStop.name)}`
               : `Transfer at ${esc(leg.alightStop.name)}`;
@@ -10199,7 +10199,7 @@
         ${stepsHtml}
       </div>
       <div class="dir-actions" style="margin-top:14px">
-        <span class="dir-label" style="font-size:11px">Open in maps app</span>
+        <span class="dir-label" style="font-size:var(--fs-caption2)">Open in maps app</span>
         <div class="dir-btns">
           <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
@@ -10642,7 +10642,7 @@
 
   function paintDirSuggestions(box, items) {
     if (!items.length) {
-      box.innerHTML = `<div class="empty" style="padding:10px;font-size:12.5px;color:var(--muted)">Type an address, landmark, or stop name…</div>`;
+      box.innerHTML = `<div class="empty" style="padding:10px;font-size:var(--fs-footnote);color:var(--muted)">Type an address, landmark, or stop name…</div>`;
       return;
     }
     box.innerHTML = items.map((it, idx) => {
@@ -10677,7 +10677,7 @@
         <span class="trail-glyph${it.kind === "poi" ? " poi-search-glyph" : ""}" aria-hidden="true" style="background:${bg};color:#fff">${glyph}</span>
         <span class="txt"><span class="name">${esc(it.name)}</span><span class="desc">${esc(it.desc)}</span></span>
       </button>`;
-    }).join("") + `<div class="dir-provider-note" style="padding:6px 12px;font-size:11px;color:var(--text-sub);border-top:1px solid var(--border,#e2e8f0);text-align:center">Address suggestions via Photon · OpenStreetMap data</div>`;
+    }).join("") + `<div class="dir-provider-note" style="padding:6px 12px;font-size:var(--fs-caption2);color:var(--muted);border-top:1px solid var(--hairline);text-align:center">Address suggestions via Photon · OpenStreetMap data</div>`;
   }
 
   function renderDirSuggestions(query) {

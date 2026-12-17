@@ -104,6 +104,31 @@ class Scales(unittest.TestCase):
                if re.search(r"(?<![\w.-])(0?\.1[0-9]?|0?\.2[0-9]?)s(?![\w-])", val)]
         self.assertEqual(bad, [], "use --t-press/--t-fast/--t-base/--t-slow (see docs/STYLE.md)")
 
+    # Text sizes come from the type scale (--fs-*). Glyphs drawn with text (arrows, crosses,
+    # icons, the "i" button) size a picture, so they may keep a literal size.
+    GLYPH = re.compile(r"icon|arrow|-x\b|close|info-btn|swap-btn|badge\.xl|sched-now-tag|sched-today-pill")
+
+    def test_text_sizes_use_the_type_scale(self):
+        text = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+        bad = []
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+            sel, body = " ".join(m.group(1).split()), m.group(2)
+            for d in re.finditer(r"(?<![\w-])(font-size|font)\s*:\s*([^;]+)", body):
+                if re.search(r"(?<![\w.-])[0-9.]+px", d.group(2)) and not self.GLYPH.search(sel):
+                    bad.append(f"{sel[:50]} {d.group(1)}: {d.group(2).strip()}")
+        self.assertEqual(bad, [], "use a --fs-* variable from :root (see docs/STYLE.md)")
+
+class Variables(unittest.TestCase):
+    # A var() whose variable no stylesheet or script defines makes the browser drop the whole
+    # declaration without a word (a hover with no background, a corner left square).
+    def test_every_variable_is_defined(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
+        src = {n: open(os.path.join(root, n)).read() for n in ("app.css", "app.js", "page.html")}
+        defined = set(re.findall(r"(--[\w-]+)\s*:", "".join(src.values())))
+        defined |= set(re.findall(r"setProperty\(\s*[\"'](--[\w-]+)", src["app.js"]))
+        bad = sorted({f"{n}: {v}" for n, s in src.items() for v, fb in re.findall(r"var\((--[\w-]+)\s*(,?)", s)
+                      if v not in defined and not fb})
+        self.assertEqual(bad, [], "define it in :root or use an existing variable")
 
 if __name__ == "__main__":
     unittest.main()
