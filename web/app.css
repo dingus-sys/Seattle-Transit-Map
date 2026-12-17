@@ -1412,6 +1412,10 @@ td.sched-cell-now {
 .al-routes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; align-items: center; }
 .al-r { padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--r-xs); transition: transform .3s var(--spring); }
 .al-r:hover { transform: translateY(-1px) scale(1.06); }
+/* the chips are drawn 21 px tall; a finger gets 33 px (the space above and below them is
+   padding, not another control) */
+.al-r { position: relative; z-index: 1; }
+.al-r::after { content: ""; position: absolute; inset: -6px 0; }
 .al-r .badge { height: 19px; min-width: 22px; font-size: var(--fs-caption); padding: 0 5px; border-radius: var(--r-xs); }
 .al-r .badge.round { width: 21px; min-width: 21px; height: 21px; padding: 0; }
 .al-chev { color: var(--muted); opacity: .6; margin-top: 4px; transition: transform .35s var(--spring); }
@@ -1419,7 +1423,8 @@ td.sched-cell-now {
 .al-more { padding: 0 14px 12px 42px; font-size: var(--fs-footnote); line-height: 1.45; color: var(--ink-2); animation: al-open .3s ease both; }
 .al-more p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .al-meta { color: var(--muted); font-size: var(--fs-caption); }
-.al-link { display: inline-flex; gap: 4px; color: var(--accent); font-weight: 600; font-size: var(--fs-footnote); text-decoration: none; }
+.al-link { display: inline-flex; gap: 4px; color: var(--accent); font-weight: 600; font-size: var(--fs-footnote); text-decoration: none;
+  padding-block: 7px; margin-block: -7px; }
 .al-link:hover { text-decoration: underline; }
 @keyframes al-open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 /* on a stop's card and a line's card */
