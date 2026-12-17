@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Write the queue files in tasks/ (paths relative to the repository root). Then: hyak queue tasks/<name>.jsonl"""
+import json, os
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+T = "tools/hyak/tasks/"
+B = "tools/hyak/bakeoff/"
+
+
+def lines(path):
+    return open(os.path.join(REPO, path)).read().count("\n") + 1
+
+
+def slices(name, path, step, overlap=30):
+    n = lines(path)
+    return [{"id": f"audit-{name}-{lo:05d}", "prompt_file": T + "audit_prompt.md",
+             "files": [f"{path}:{lo}-{min(n, lo + step + overlap - 1)}"], "think": "high"}
+            for lo in range(1, n + 1, step)]
+
+
+specs = {
+    "audit": slices("app", "web/app.js", 1100) + slices("geom", "web/geom.js", 750) + slices("ribbons", "web/ribbons.js", 200),
+    "css": [{"id": f"css-{lo:04d}", "prompt_file": T + "css_prompt.md", "files": [f"web/app.css:{lo}-{lo + 1419}"]}
+            for lo in range(1, lines("web/app.css") - 100, 1400)],
+    "bake": [{"id": f"bake-{m.split(':')[0]}-{k}", "model": m, "prompt_file": B + f"{k}_prompt.md", "files": f}
+             for m in ("flint-1.1:40b-a2b-q4_K_M", "qwen4:35b-a3b-q4_K_M", "laguna-s-2.1:q4_K_M")
+             for k, f in (("a", [B + "a_code.js"]), ("b", ["CLAUDE.md"]), ("c", []))],
+}
+for name, rows in specs.items():
+    with open(os.path.join(REPO, T, name + ".jsonl"), "w") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows))
+    print(name, len(rows))

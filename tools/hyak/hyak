@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Talk to the Ollama worker on Hyak Klone (see tools/hyak/README.md).
+
+  hyak up [--models "a b"] [--partition gpu-l40] [--gpus 2] [--time 12:00:00]
+  hyak status
+  hyak ask [-m MODEL] [-s SYSTEM] [--think low|medium|high|off] [--ctx N] [--save F] [FILE...] < prompt
+  hyak models
+  hyak queue SPEC.jsonl     queue many requests; `hyak runner` answers them on the node, unattended
+  hyak fetch               copy answers to tools/hyak/results/
+  hyak down
+
+Needs the shared SSH connection: run `ssh klone` once (password + Duo); it lasts 8 hours.
+Only the answer goes to stdout; the model's reasoning is kept out (use --save to keep it).
+"""
+import argparse, json, os, shlex, subprocess, sys, time
+
+HOST = "klone"
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def here(p):
+    """Paths in task files are relative to the repository root."""
+    return p if os.path.isabs(p) else os.path.join(REPO, p)
+
+
+def connected():
+    return subprocess.run(["ssh", "-O", "check", HOST], capture_output=True).returncode == 0
+
+
+def ssh(cmd, data=None, check=True):
+    # Never try to log in: with no shared connection, every attempt is a failed login to UW,
+    # and repeated failures get the account's logins refused for a while.
+    if not connected():
+        sys.exit("hyak: no shared connection; run `ssh klone` in a terminal and log in (password + Duo)")
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=no", HOST, cmd], input=data,
+                       capture_output=True)
+    if check and r.returncode != 0:
+        err = r.stderr.decode(errors="replace").strip()
+        if "Permission denied" in err or "BatchMode" in err or "Host key" in err:
+            err += "\n(no shared connection: run `ssh klone` in a terminal and log in)"
+        sys.exit(f"hyak: remote command failed ({r.returncode}): {err}")
+    return r.stdout.decode(errors="replace")
+
+
+def state():
+    out = ssh("cat ~/llm/worker.env 2>/dev/null", check=False)
+    st = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+    st["READY"] = st.get("READY", "").strip('"').split()
+    if st.get("JOB"):
+        q = ssh(f"squeue -h -j {st['JOB']} -o %T 2>/dev/null", check=False).strip()
+        st["STATE"] = q or "ENDED"
+    return st
+
+
+def on_node(st, cmd, data=None):
+    # Run a command on the job's node, inside the job (srun --overlap shares its allocation).
+    inner = f"srun --jobid={st['JOB']} --overlap -N1 -n1 --gpus=0 --mem=0 -c1 bash -c {shlex.quote(cmd)}"
+    return ssh(inner, data=data)
+
+
+def cmd_up(a):
+    sb = os.path.join(HERE, "worker.sbatch")
+    subprocess.run(["scp", "-q", sb, os.path.join(HERE, "queue_runner.py"), f"{HOST}:llm/"], check=True)
+    exp = "ALL" + (f",MODELS={a.models}" if a.models else "")
+    opts = f"--partition={a.partition} --gpus={a.gpus} --time={a.time} --export={shlex.quote(exp)}"
+    if a.partition.startswith("ckpt"):
+        opts += " --requeue"
+    job = ssh(f"mkdir -p ~/llm && cd ~ && rm -f llm/worker.env && sbatch --parsable {opts} llm/worker.sbatch").strip()
+    print(f"submitted job {job} ({a.gpus} GPU on {a.partition}); `hyak status` to follow")
+
+
+def cmd_status(a):
+    st = state()
+    print(ssh("squeue -u $USER -o '%.10i %.12P %.12j %.8T %.10M %.10l %R' 2>&1", check=False).rstrip())
+    if st.get("JOB"):
+        print(f"\nworker job {st['JOB']}: {st.get('STATE')} on {st.get('NODE','?')}; ready: {' '.join(st['READY']) or '(none yet)'}")
+        print(ssh(f"tail -n 20 ~/llm/worker-{st['JOB']}.log 2>/dev/null", check=False).rstrip())
+    else:
+        jobs = ssh("squeue -h -u $USER -n llm-worker -o %i", check=False).split()
+        for j in jobs:
+            print(ssh(f"squeue -h -j {j} -o 'job {j}: %T (%r), est. start %S'", check=False).rstrip())
+
+
+def cmd_models(a):
+    st = state()
+    if st.get("STATE") != "RUNNING":
+        sys.exit("hyak: no running worker")
+    print(on_node(st, f"OLLAMA_HOST=127.0.0.1:{st['PORT']} {st['BIN']} list; "
+                      f"OLLAMA_HOST=127.0.0.1:{st['PORT']} {st['BIN']} ps").rstrip())
+
+
+def cmd_ask(a):
+    st = state()
+    if st.get("STATE") != "RUNNING" or not st["READY"]:
+        sys.exit(f"hyak: worker not ready ({st.get('STATE', 'no job')}); `hyak status`")
+    model = a.model or st["READY"][0]
+    prompt = a.prompt if a.prompt is not None else sys.stdin.read()
+    body = build(model, prompt, a.files, a.system, a.ctx, a.think)
+    t0 = time.time()
+    out = on_node(st, f"curl -sS --noproxy '*' --max-time 0 -H 'Content-Type: application/json' "
+                      f"--data-binary @- http://127.0.0.1:{st['PORT']}/api/chat",
+                  data=json.dumps(body).encode())
+    try:
+        r = json.loads(out)
+    except json.JSONDecodeError:
+        sys.exit(f"hyak: bad reply: {out[:500]}")
+    if "error" in r:
+        sys.exit(f"hyak: model error: {r['error']}")
+    if a.save:
+        with open(a.save, "w") as fh:
+            json.dump({"request": body, "reply": r}, fh, indent=1)
+    msg = r.get("message", {})
+    print(msg.get("content", "").strip())
+    pin, pout = r.get("prompt_eval_count", 0), r.get("eval_count", 0)
+    gen_s = (r.get("eval_duration") or 1) / 1e9
+    trunc = "  (PROMPT MAY BE CUT: raise --ctx)" if pin >= a.ctx - 16 else ""
+    print(f"\n[{model}: {pin} in, {pout} out ({len(msg.get('thinking') or '')} chars reasoning), "
+          f"{pout / gen_s:.1f} tok/s, {time.time() - t0:.0f}s]{trunc}", file=sys.stderr)
+
+
+def read_part(spec):
+    """'path' -> whole file; 'path:120-480' -> those lines, numbered, so answers can cite them."""
+    path, _, rng = spec.partition(":")
+    if not os.path.isfile(here(path)) and os.path.isfile(here(spec)):
+        path, rng = spec, ""
+    lines = open(here(path), errors="replace").read().split("\n")
+    if not rng:
+        return f"=== {path} ===\n" + "\n".join(lines)
+    lo, hi = (int(x) for x in rng.split("-"))
+    body = "\n".join(f"{i}: {lines[i - 1]}" for i in range(lo, min(hi, len(lines)) + 1))
+    return f"=== {path}, lines {lo}-{min(hi, len(lines))} (numbered) ===\n{body}"
+
+
+def build(model, prompt, files=(), system=None, ctx=65536, think="default"):
+    parts = [prompt.strip()] + [read_part(f) for f in files]
+    msgs = []
+    if system:
+        msgs.append({"role": "system", "content": open(here(system)).read() if os.path.isfile(here(system)) else system})
+    msgs.append({"role": "user", "content": "\n\n".join(parts)})
+    body = {"model": model, "messages": msgs, "stream": False,
+            "options": {"num_ctx": ctx, "temperature": 0.2}}
+    if think != "default":
+        body["think"] = False if think == "off" else think
+    return body
+
+
+def cmd_queue(a):
+    """Queue a spec file: one JSON object a line, {id, prompt | prompt_file, files, system, model, think, ctx}."""
+    st = state()
+    name = os.path.splitext(os.path.basename(a.spec))[0]
+    out = []
+    for line in open(a.spec):
+        if not line.strip():
+            continue
+        t = json.loads(line)
+        prompt = t.get("prompt") or open(here(t["prompt_file"])).read()
+        b = build(t.get("model") or a.model or st["READY"][0], prompt, t.get("files", []),
+                  t.get("system", os.path.join(HERE, "system.md")), t.get("ctx", 65536), t.get("think", "default"))
+        b["id"] = t["id"]
+        out.append(json.dumps(b))
+    ssh(f"mkdir -p ~/llm/queue && cat > ~/llm/queue/.{name}.tmp && mv ~/llm/queue/.{name}.tmp ~/llm/queue/{name}.jsonl",
+        data=("\n".join(out) + "\n").encode())
+    print(f"queued {len(out)} requests as {name}")
+
+
+def cmd_runner(a):
+    """Start the queue runner inside the worker job (detached: it survives this connection)."""
+    st = state()
+    subprocess.run(["scp", "-q", os.path.join(HERE, "queue_runner.py"), f"{HOST}:llm/queue_runner.py"], check=True)
+    ssh(f"cd ~ && (setsid nohup srun --jobid={st['JOB']} --overlap -N1 -n1 --gpus=0 --mem=0 -c1 "
+        f"python3 llm/queue_runner.py {st['PORT']} >> llm/queue-{st['JOB']}.log 2>&1 < /dev/null &); echo started")
+    print("runner started; log: ~/llm/queue-%s.log" % st["JOB"])
+
+
+def cmd_fetch(a):
+    dest = os.path.join(HERE, "results")
+    os.makedirs(dest, exist_ok=True)
+    subprocess.run(["rsync", "-a", "--include=*.md", "--exclude=*", f"{HOST}:llm/results/", dest + "/"], check=True)
+    print(ssh("tail -n 5 ~/llm/queue-*.log 2>/dev/null; ls ~/llm/queue/*.jsonl 2>/dev/null | wc -l", check=False).rstrip())
+
+
+def cmd_down(a):
+    st = state()
+    jobs = ssh("squeue -h -u $USER -n llm-worker -o %i", check=False).split()
+    if not jobs:
+        print("no worker jobs")
+        return
+    ssh("scancel " + " ".join(jobs))
+    print("cancelled", " ".join(jobs))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    u = sub.add_parser("up"); u.set_defaults(f=cmd_up)
+    u.add_argument("--models"); u.add_argument("--partition", default="gpu-l40")
+    u.add_argument("--gpus", default="2"); u.add_argument("--time", default="12:00:00")
+    sub.add_parser("status").set_defaults(f=cmd_status)
+    sub.add_parser("models").set_defaults(f=cmd_models)
+    sub.add_parser("down").set_defaults(f=cmd_down)
+    qq = sub.add_parser("queue"); qq.set_defaults(f=cmd_queue); qq.add_argument("spec"); qq.add_argument("-m", "--model")
+    sub.add_parser("runner").set_defaults(f=cmd_runner)
+    sub.add_parser("fetch").set_defaults(f=cmd_fetch)
+    k = sub.add_parser("ask"); k.set_defaults(f=cmd_ask)
+    k.add_argument("-m", "--model"); k.add_argument("-s", "--system")
+    k.add_argument("-p", "--prompt"); k.add_argument("--ctx", type=int, default=65536)
+    k.add_argument("--think", default="default", choices=["default", "off", "low", "medium", "high"])
+    k.add_argument("--save"); k.add_argument("files", nargs="*")
+    a = p.parse_args()
+    if not connected():  # scp/rsync too: no login attempts without the shared connection
+        sys.exit("hyak: no shared connection; run `ssh klone` in a terminal and log in (password + Duo)")
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()
