@@ -12923,6 +12923,7 @@
     if (!enabled.has("live")) {
       txt.textContent = "Vehicles off";
       $("#liveHud")?.classList.add("off");
+      $("#liveHud")?.classList.remove("est");
       return;
     }
     $("#liveHud")?.classList.remove("off");
@@ -12930,6 +12931,7 @@
     const liveCount = live.liveCount || 0;
     const estCount = live.estCount || 0;
     const count = live.count || 0;
+    $("#liveHud")?.classList.toggle("est", mode === "est" || (liveCount === 0 && estCount > 0));
 
     if (mode === "est" || (liveCount === 0 && estCount > 0)) {
       txt.textContent = count ? `${count} on timetable` : "Vehicles from timetable";
