@@ -359,14 +359,17 @@
     const baseKey = at.special && SCHED?.variants
       ? (SCHED.variants[Number(String(at.day).slice(1))]?.base || (new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sat" ? "saturday" : new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sun" ? "sunday" : "weekday"))
       : at.day;
-    const dayName = at.special ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
+    // a date with its own timetable changes only some routes: the rest run their usual day and say so
+    // (Dec 17: one service change made every route's pills read "Special schedule" on a Thursday)
+    const ri = LINEIDX[r.id];
+    const V = at.special ? SCHED?.variants?.[Number(String(at.day).slice(1))] : null;
+    const realKey = (() => { const w = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase); return w === "Sat" ? "saturday" : w === "Sun" ? "sunday" : "weekday"; })();
+    const routeSpecial = !!at.special && (!V || V.base !== realKey || (ri != null && (V.drop.includes(ri) || V.add.some(([pi]) => SCHED.patterns[pi]?.r === ri))));
+    const dayName = routeSpecial ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
     if (SCHED?.byPat && SCHED.days?.[at.day]) {
-      const ri = LINEIDX[r.id];
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
       if (!trips.length) return { active: false, dayKey: baseKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
-      const variantDiffers = !!(at.special && SCHED.variants?.[Number(String(at.day).slice(1))]?.drop?.includes(ri))
-        || !!(at.special && SCHED.variants?.[Number(String(at.day).slice(1))]?.add?.some(([pi]) => SCHED.patterns[pi]?.r === ri));
-      const baseSched = !variantDiffers && r.sched?.[baseKey];
+      const baseSched = !routeSpecial && r.sched?.[baseKey];
       if (baseSched) return { ...baseSched, active: true, dayKey: baseKey, dayName, exact: true };
       const sorted = trips.slice().sort((a, b) => a[1] - b[1]);
       const starts = sorted.map((t) => t[1]);
@@ -395,7 +398,7 @@
     }
     const s = r.sched?.[baseKey];
     if (!s) return { active: false, dayKey: baseKey, dayName, trips: 0, exact: false };
-    return { ...s, active: true, dayKey: baseKey, dayName, exact: !at.special };
+    return { ...s, active: true, dayKey: baseKey, dayName, exact: !routeSpecial };
   };
   const freqText = (r, at = pacificNow()) => {
     const s = depTimeSummary(r, at);
@@ -5439,13 +5442,13 @@
         : `<span class="freq-pill parttime" title="Part-time service (Monday–Friday only)">${poiIconSVG("clock", 13)} Mon–Fri only · Part-time</span>`;
     const isNight = w.active && isLateNightSpan(w);
     const spanIcon = isNight
-      ? `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg>`
-      : `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5a2 2 0 0 0-2 2v.29C4.24 4.55 3 6.38 3 8.5v3l-1.5 1.5v.5h13v-.5L13 11.5v-3c0-2.12-1.24-3.95-3-4.71V3.5a2 2 0 0 0-2-2zm-1.5 13a1.5 1.5 0 0 0 3 0h-3z"/></svg>`;
+      ? `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg>`
+      : `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a2 2 0 0 0-2 2v.29C4.24 4.55 3 6.38 3 8.5v3l-1.5 1.5v.5h13v-.5L13 11.5v-3c0-2.12-1.24-3.95-3-4.71V3.5a2 2 0 0 0-2-2zm-1.5 13a1.5 1.5 0 0 0 3 0h-3z"/></svg>`;
     return `<div class="freq-badge-row">
-      <span class="freq-pill headway" title="Frequency for ${esc(w.dayName)}"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 1 0 8 8A8 8 0 0 0 8 0zm.5 4.5v3.25l2.5 1.5-.75 1.25-3.25-2V4.5z"/></svg>${esc(headwayText)}</span>
+      <span class="freq-pill headway" title="Frequency for ${esc(w.dayName)}"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 1 0 8 8A8 8 0 0 0 8 0zm.5 4.5v3.25l2.5 1.5-.75 1.25-3.25-2V4.5z"/></svg>${esc(headwayText)}</span>
       ${spanText ? `<span class="freq-pill span" title="${esc(w.dayName)} hours of service">${spanIcon}${esc(spanText)}</span>` : ""}
       ${runsPill}
-      ${peakText ? `<span class="freq-pill peak" title="Morning peak frequency"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M11.251.068a.5.5 0 0 1 .227.58L9.677 6.5H13a.5.5 0 0 1 .364.843l-8 8.5a.5.5 0 0 1-.842-.49L6.323 9.5H3a.5.5 0 0 1-.364-.843l8-8.5a.5.5 0 0 1 .615-.089z"/></svg>${esc(peakText)}</span>` : ""}
+      ${peakText ? `<span class="freq-pill peak" title="Morning peak frequency"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.251.068a.5.5 0 0 1 .227.58L9.677 6.5H13a.5.5 0 0 1 .364.843l-8 8.5a.5.5 0 0 1-.842-.49L6.323 9.5H3a.5.5 0 0 1-.364-.843l8-8.5a.5.5 0 0 1 .615-.089z"/></svg>${esc(peakText)}</span>` : ""}
     </div>`;
   }
 
@@ -6415,7 +6418,12 @@
     if (l.key === "access") return `<svg viewBox="0 0 30 30" aria-hidden="true"><rect x="6" y="8" width="18" height="14" rx="4" fill="#7b5cc4" fill-opacity=".18" stroke="#7b5cc4" stroke-width="1.4" stroke-dasharray="3 2"/></svg>`;
     if (l.key === "live") return `<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="9" fill="${P.frequent}" opacity=".18"/><path d="M15 7.5 L20.5 19.5 L15 16.8 L9.5 19.5 Z" fill="${P.frequent}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
     if (l.key === "stops") return `<svg viewBox="0 0 30 30" aria-hidden="true">${tube(P.frequent, 4, 15, "glass")}<circle cx="11" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/><circle cx="20" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/></svg>`;
-    return `<svg viewBox="0 0 30 30"></svg>`;
+    if (l.key === "pois") { // two of the map's own place markers: a park behind a museum
+      const pin = (cx, cy, kind) => `<circle cx="${cx}" cy="${cy}" r="8.4" fill="${poiColor(kind)}" stroke="${theme === "dark" ? "#1c1c1e" : "#fff"}" stroke-width="1.4"/>`
+        + `<g transform="translate(${cx - 5.3} ${cy - 5.3})" style="color:#fff">${poiIconSVG(kind, 10.6)}</g>`;
+      return `<svg viewBox="0 0 30 30" aria-hidden="true">${pin(10.5, 11.5, "park")}${pin(19.5, 18.5, "museum")}</svg>`;
+    }
+    return `<svg viewBox="0 0 30 30" aria-hidden="true"></svg>`;
   }
 
   const fmtH = (h) => { const hh = h % 24; return `${hh % 12 || 12}${hh < 12 ? "a" : "p"}`; };
