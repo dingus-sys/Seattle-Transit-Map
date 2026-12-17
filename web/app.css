@@ -1227,6 +1227,8 @@ td.sched-cell-now {
 .sc-row:hover { background: var(--fill); }
 .sc-to { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-t { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+/* a fresh live prediction: green with the signal mark, as on the route card's Next departures */
+.sc-t.is-live { color: var(--live-fg); display: inline-flex; align-items: center; gap: 3px; justify-self: end; }
 .sc-foot { margin-top: 5px; color: var(--muted); font-size: var(--fs-caption2); }
 /* a departure the agency is predicting right now, and how busy that bus is expected to be */
 .sc-live { display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 50%; background: var(--live-fg);
