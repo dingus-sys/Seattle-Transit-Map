@@ -12420,7 +12420,8 @@
   }
   function openSheet(state = "full") {
     if (!isNarrow()) return;
-    // "peek" always collapses (going back home must uncover the map); others only ever raise the sheet
+    // "peek" always collapses (going back home must uncover the map) and "half" always applies (a chosen
+    // route or stop leaves the map in view, even from a full sheet); "full" only ever raises it
     if (state === "peek" || DETENTS.indexOf(state) > DETENTS.indexOf(sheetState) || state === "half") setSheet(state);
   }
   function setupSheet() {
@@ -12487,7 +12488,12 @@
     const d = dataBuilt();
     return d ? new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", ...opts }).format(d) : "";
   };
-  const dataAgeDays = () => { const d = dataBuilt(); return d ? Math.floor((Date.now() - d.getTime()) / 86400000) : null; };
+  // whole Seattle calendar days since the build (time since noon UTC read a day short before 4-5 AM)
+  const dataAgeDays = () => {
+    const d = dataBuilt(); if (!d) return null;
+    const t = pacificNow().ymd, today = Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6), 12);
+    return Math.round((today - d.getTime()) / 86400000);
+  };
   function updateSubtitle() {
     const el = document.getElementById("mapSubtitle");
     if (!el) return;
@@ -12968,11 +12974,11 @@
     if (orientationListening) return;
     orientationListening = true;
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask again
       DeviceOrientationEvent.requestPermission().then((res) => {
-        if (res === "granted") {
-          window.addEventListener("deviceorientation", handleOrientation, true);
-        }
-      }).catch(() => {});
+        if (res === "granted") window.addEventListener("deviceorientation", handleOrientation, true);
+        else orientationListening = false;
+      }).catch(() => { orientationListening = false; });
     } else {
       window.addEventListener("deviceorientationabsolute", handleOrientation, true);
       window.addEventListener("deviceorientation", handleOrientation, true);

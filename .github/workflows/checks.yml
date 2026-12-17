@@ -62,6 +62,8 @@ jobs:
           node tools/test_transit_hub_icons.js
           node tools/test_through_routes_hover.js
           node tools/test_dark_mode_toggle.js
+          node tools/test_theme_switch_panels.js   # a panel switched to dark matches one opened in dark
+          node tools/test_stale_subtitle.js   # the "may be out of date" note counts Seattle days
           python3 tools/validate_data.py
           python3 tools/check_schedule_release.py
           python3 tools/check_stop_coverage.py --max-far 3   # stops on a route's own patterns sit on its drawn line
