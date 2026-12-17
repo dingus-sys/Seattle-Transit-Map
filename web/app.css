@@ -1381,10 +1381,9 @@ td.sched-cell-now {
 .al-ic svg { width: 100%; height: 100%; }
 .al-stop .al-ic, .al-ic.al-stop { color: var(--cancel-fg); }
 .al-change .al-ic, .al-ic.al-change { color: var(--warn-fg); }
-.al-notice .al-ic, .al-ic.al-notice { color: #2f7ae5; }
+.al-notice .al-ic, .al-ic.al-notice { color: var(--accent); }
 [data-dark="1"] .al-ic.al-stop { color: #ff5a6e; }
 [data-dark="1"] .al-ic.al-change { color: #ffb340; }
-[data-dark="1"] .al-ic.al-notice { color: #5ea2ff; }
 .nav-row .al-row-ic { background: color-mix(in srgb, var(--warn-fg) 12%, transparent); }
 .nav-row .al-row-ic .al-ic { width: 18px; height: 18px; }
 .alerts > li.alert { padding: 0; }
@@ -1416,12 +1415,12 @@ td.sched-cell-now {
 .sc-alert { display: flex; gap: 7px; align-items: flex-start; margin-top: 8px; padding: 7px 9px; border-radius: var(--r-md); font-size: 12.5px; line-height: 1.35;
   color: var(--ink-2); background: color-mix(in srgb, var(--warn-fg) 10%, transparent); }
 .sc-alert.al-stop { background: color-mix(in srgb, var(--cancel-fg) 10%, transparent); }
-.sc-alert.al-notice { background: color-mix(in srgb, #2f7ae5 9%, transparent); }
+.sc-alert.al-notice { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .sc-alert .al-ic { margin-top: 1px; }
 .tt-alert { display: flex; width: fit-content; gap: 5px; align-items: center; margin-top: 4px; padding: 2px 8px 2px 6px; border-radius: var(--r-pill); font-size: 11.5px; font-weight: 650;
   background: color-mix(in srgb, var(--warn-fg) 14%, transparent); color: var(--warn-fg); }
 .tt-alert.al-stop { background: color-mix(in srgb, var(--cancel-fg) 13%, transparent); color: var(--cancel-fg); }
-.tt-alert.al-notice { background: color-mix(in srgb, #2f7ae5 12%, transparent); color: #1f5fb8; }
+.tt-alert.al-notice { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .tt-alert .al-ic { width: 13px; height: 13px; }
 @media (prefers-reduced-motion: reduce) { .al-more { animation: none; } }
 .icon .al-ic svg, .nav-row .al-row-ic .al-ic svg { width: 18px; height: 18px; }
@@ -2224,6 +2223,7 @@ td.sched-cell-now {
 .poi-icon-badge.stadium { color: #3c6fb5; }
 .poi-icon-badge.sight { color: #c2571a; }
 .poi-icon-badge.park { color: #3f8f43; }
+:root[data-dark="1"] .poi-icon-badge.library { color: #c29a62; }  /* #7a5a2f is 2.8:1 on the dark panel */
 .poi-icon-badge.library { color: #7a5a2f; }
 .poi-icon-badge.ferry { color: #0d9488; }
 .poi-icon-badge.ferry_terminal { color: #0d9488; }
