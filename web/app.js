@@ -6915,7 +6915,7 @@
     if (pats.length) {
       html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist">${pats.map((p, i) =>
         `<button role="tab" type="button" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
-        <ol class="group stoplist" id="stoplist" style="--line-c:${color}"></ol>`;
+        <ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.36 ? "#1d1d1f" : "#ffffff"}"></ol>`;
     }
     if (r.url) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);

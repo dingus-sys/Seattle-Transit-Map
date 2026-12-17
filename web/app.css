@@ -1126,7 +1126,7 @@ td.sched-cell-now {
 /* Station Bay & Accessibility */
 .bay-pill {
   display: inline-flex; align-items: center; padding: 2px 7px; border-radius: var(--r-xs);
-  background: color-mix(in srgb, #007aff 15%, transparent); color: #007aff;
+  background: color-mix(in srgb, #007aff 15%, transparent); color: #0062cc; /* #007aff on its own tint is 3.5:1 */
   font-size: var(--fs-caption2); font-weight: 700; letter-spacing: 0.02em; margin-left: 6px; vertical-align: middle;
 }
 :root[data-dark="1"] .bay-pill { color: #5ac8fa; background: color-mix(in srgb, #5ac8fa 20%, transparent); }
@@ -1588,6 +1588,8 @@ td.sched-cell-now {
 .freq-pill.headway svg { color: var(--accent); }
 .freq-pill.span { background: color-mix(in srgb, #5e5ce6 12%, transparent); color: #5e5ce6; }
 .freq-pill.span svg { color: #5e5ce6; }
+:root[data-dark="1"] .freq-pill.span, :root[data-dark="1"] .freq-pill.span svg { color: #9b99ff; }
+:root[data-dark="1"] .freq-pill.span { background: color-mix(in srgb, #9b99ff 16%, transparent); }
 .freq-pill.peak { background: var(--warn-bg); color: var(--warn-fg); }
 .freq-pill.peak svg { color: inherit; }
 
@@ -2414,7 +2416,7 @@ td.sched-cell-now {
   color: var(--muted);
 }
 .rd-live-tag.is-live {
-  color: var(--on);
+  color: var(--live-fg); /* text green; --on is the switches' fill (2.2:1 as text on white) */
 }
 .rd-live-tag .pulse {
   width: 6px;
@@ -2712,7 +2714,7 @@ td.sched-cell-now {
   font-weight: 700;
   letter-spacing: .03em;
   text-transform: uppercase;
-  color: #fff;
+  color: var(--line-fg, #fff); /* dark text on the light line colours of dark mode */
   background: var(--line-c, var(--accent));
   padding: 2px 7px;
   border-radius: var(--r-pill);
