@@ -31,6 +31,8 @@ specs = {
         ("build_graph", 320), ("tidy_junctions", 320), ("repair_network", 320), ("merge_parallel", 320),
         ("clean_bikes", 320), ("build_bikes", 320), ("match_shapes", 320))
         for r in slices(f.replace("_", ""), f"pipeline/{f}.py", n, 20)],
+    "words": [dict(r, id=r["id"].replace("audit-app", "words-app"), prompt_file=T + "words_prompt.md")
+              for r in slices("app", "web/app.js", 500, 20)],
     "css": [{"id": f"css-{lo:04d}", "prompt_file": T + "css_prompt.md", "files": [f"web/app.css:{lo}-{lo + 1419}"]}
             for lo in range(1, lines("web/app.css") - 100, 1400)],
     "bake": [{"id": f"bake-{m.split(':')[0]}-{k}", "model": m, "prompt_file": B + f"{k}_prompt.md", "files": f}
