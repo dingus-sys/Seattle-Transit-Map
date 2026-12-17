@@ -20,6 +20,13 @@ def slices(name, path, step, overlap=30):
 
 specs = {
     "audit": slices("app", "web/app.js", 600) + slices("geom", "web/geom.js", 600) + slices("ribbons", "web/ribbons.js", 600),
+    # geom.js is dense geometry: 600-line slices made the model think through its whole context and
+    # answer nothing (Dec 17), so it gets 250-line slices
+    "geom": slices("geom250", "web/geom.js", 250, 20),
+    "pipe": [dict(r, prompt_file=T + "pipe_prompt.md") for r in
+             slices("gtfs", "pipeline/process_gtfs.py", 320, 20) + slices("site", "pipeline/build_site.py", 400)
+             + slices("proxy", "worker/live-proxy.js", 400) + slices("sw", "web/sw.js", 400)
+             + slices("align", "pipeline/align_ferry_terminals.py", 400) + slices("areas", "pipeline/build_areas.py", 400)],
     "css": [{"id": f"css-{lo:04d}", "prompt_file": T + "css_prompt.md", "files": [f"web/app.css:{lo}-{lo + 1419}"]}
             for lo in range(1, lines("web/app.css") - 100, 1400)],
     "bake": [{"id": f"bake-{m.split(':')[0]}-{k}", "model": m, "prompt_file": B + f"{k}_prompt.md", "files": f}
