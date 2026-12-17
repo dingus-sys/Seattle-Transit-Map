@@ -8992,9 +8992,15 @@
     const s0 = T.s0, du = T.du, n = s0.length;
     let lo = 0, hi = n;
     while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
-    // guard against a later trip overtaking an earlier one
-    let best = lo < n ? lo : -1;
-    for (let j = lo + 1; j < Math.min(n, lo + 4); j++) if (s0[j] + f * du[j] >= t && s0[j] + f * du[j] < s0[best] + f * du[best]) best = j;
+    // Trips are sorted by their first departure, and a few overtake the one before them (by one
+    // place: 4 weekday patterns in Dec 2026), so the search lands near the answer, not always on
+    // it: look a few trips either way. Looking only ahead missed a slower trip that left first,
+    // and when no trip came after it the planner said nothing ran.
+    let best = -1;
+    for (let j = Math.max(0, lo - 3); j < Math.min(n, lo + 4); j++) {
+      const at = s0[j] + f * du[j];
+      if (at >= t && (best < 0 || at < s0[best] + f * du[best])) best = j;
+    }
     return best;
   }
 
