@@ -5080,8 +5080,12 @@
   // history entries this page pushed itself: Back may only go "back" onto one of those, never off
   // to whatever site the visitor came from
   let appPushes = 0;
-  function setHash(h, push = false) {
+  // the tab and the history entry name the page they show ("Route 44 · To Ballard ... · Puget Sound
+  // Transit Map"), so Back's long-press list and bookmarks aren't all the same title
+  const BASE_TITLE = document.title;
+  function setHash(h, push = false, name = "") {
     const url = h ? "#" + h : location.pathname + location.search;
+    document.title = name ? `${name} · ${BASE_TITLE}` : BASE_TITLE;
     try {
       if (push) { history.pushState({ hash: h }, "", url); appPushes++; }
       else history.replaceState({ hash: h }, "", url);
@@ -5093,7 +5097,7 @@
     if (!SCHED) loadSchedule();
     if (trailHlCat != null) setTrailSelection(null);
     selected = { type: "route", id };
-    setHash("route-" + id, push);
+    setHash("route-" + id, push, routeTitle(r));
     rebuild();
     applySelectionStyle();
     showRouteStops(r);
@@ -5123,7 +5127,7 @@
     if (!SCHED) loadSchedule();
     if (trailHlCat != null) setTrailSelection(null);
     selected = { type: s.kind === "stop" ? "stop" : "station", id };
-    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push);
+    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push, s.name);
     rebuild();
     applySelectionStyle();
     showRouteStops(null);
@@ -6945,7 +6949,7 @@
     }, vo);
     $("#routeShareBtn")?.addEventListener("click", () => {
       shareTarget({
-        title: `${routeTitle(r)} - ${r.name}`,
+        title: `${routeTitle(r)} · ${r.name}`,
         text: `Puget Sound Transit Map: ${routeTitle(r)}`,
         url: `${location.origin}${location.pathname}#route-${r.id}`
       });
@@ -7237,7 +7241,7 @@
     }, vo);
     $("#stopShareBtn")?.addEventListener("click", () => {
       shareTarget({
-        title: `${s.name} - Transit Stop`,
+        title: `${s.name} · Transit stop`,
         text: `Puget Sound Transit Map: ${s.name}`,
         url: `${location.origin}${location.pathname}#stop-${s.id}`
       });
@@ -7850,7 +7854,7 @@
     $("#placeShareBtn")?.addEventListener("click", () => {
       const q = encodeURIComponent(`${place.lat},${place.lon}`);
       shareTarget({
-        title: `${place.name} - Puget Sound Transit Map`,
+        title: `${place.name} · Puget Sound Transit Map`,
         text: `Puget Sound Transit Map location: ${place.name}`,
         url: `https://www.google.com/maps/search/?api=1&query=${q}`
       });
