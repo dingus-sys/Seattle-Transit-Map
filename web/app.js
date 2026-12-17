@@ -75,7 +75,7 @@
   const isRailRoute = (r) => !!(r && (CAT[dkey(r)]?.group === "rail" || r.cat === "link" || r.cat === "sounder" || r.cat === "amtrak" || r.cat === "streetcar" || r.cat === "monorail"));
   const CAT_NAME = {
     link: "Link light rail", sounder: "Sounder train", amtrak: "Amtrak Cascades", streetcar: "Streetcar",
-    monorail: "Monorail", rapidride: "RapidRide", swift: "Swift BRT", frequent: "Frequent bus",
+    monorail: "Monorail", rapidride: "RapidRide", swift: "Swift", frequent: "Frequent bus",
     local: "All-day bus", peak: "Rush hour & limited", shuttle: "Link shuttle bus",
     dart: "Dial-a-Ride (DART)", watertaxi: "Water Taxi", ferry: "Ferry",
   };
@@ -112,7 +112,7 @@
       { key: "water", cats: ["watertaxi", "ferry"], name: "Water Taxi & ferries", desc: "King County, WSF and Kitsap", on: true },
     ] },
     { title: "Trails", items: [
-      { key: "trails", cats: [], name: "Bike network & trails", desc: "SDOT, county trails & OSM bike facilities and regional trails", on: true, area: "trails" },
+      { key: "trails", cats: [], name: "Bike network & trails", desc: "Seattle's bike map, county trails and OpenStreetMap", on: true, area: "trails" },
     ] },
     { title: "On demand", items: [
       { key: "dart", cats: ["dart"], name: "Dial-a-Ride (DART)", desc: "Can leave its route to pick you up", on: true, area: "dart" },
@@ -1266,7 +1266,7 @@
     const html = `<div class="pop poi-map-pop">
       <div class="poi-map-head">
         <span class="poi-map-icon" style="background:${badge.bg}">${poiIconSVG(iconKind, 19)}</span>
-        <div><h3>${esc(place.name || "Point of Interest")}</h3><p>${esc(badge.label)}</p></div>
+        <div><h3>${esc(place.name || "Point of interest")}</h3><p>${esc(badge.label)}</p></div>
       </div>
       ${place.desc ? `<p class="poi-map-desc">${esc(place.desc)}</p>` : ""}
       <div class="poi-map-actions">
@@ -1412,7 +1412,7 @@
       { id: "sel-badges", type: "symbol", source: "sellabels",
         layout: { "icon-image": ["concat", "b:", ["get", "k"]], "icon-padding": 2 } },
       { id: "sel-ends", type: "symbol", source: "selstops", minzoom: 10.5, filter: [">", ["get", "end"], 0],
-        layout: { "text-field": ["format", ["case", ["==", ["get", "end"], 2], "End of the line", "Starts here"], { "font-scale": 0.82 },
+        layout: { "text-field": ["format", ["case", ["==", ["get", "end"], 2], "Last stop", "Starts here"], { "font-scale": 0.82 },
             "\n", {}, ["get", "name"], {}],
           "text-font": F_BOLD, "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11, 15, 12.5], "text-max-width": 11,
           "text-variable-anchor": ["left", "right", "top", "bottom"], "text-radial-offset": 1.1, "text-justify": "auto", "text-padding": 2 },
@@ -2301,7 +2301,7 @@
         .sort((a, b) => wsfDate(a.Departure) - wsfDate(b.Departure));
       const departures = sailings.flatMap((d) => (d.SpaceForArrivalTerminals || []).filter((a) => ids.length === 1 || ids.includes(a.TerminalID)).map((a) => {
         const count = a.DisplayDriveUpSpace && Number.isFinite(a.DriveUpSpaceCount) && a.DriveUpSpaceCount >= 0 ? a.DriveUpSpaceCount : null;
-        const status = d.IsCancelled ? "Canceled" : count === 0 ? "Car deck full" : count != null ? `${count} drive-up vehicle spaces` : "Vehicle space not reported";
+        const status = d.IsCancelled ? "Canceled" : count === 0 ? "Car deck full" : count != null ? `${nWord(count, "drive-up vehicle space")}` : "Vehicle space not reported";
         return `<li><b>${esc(CLOCK.format(new Date(wsfDate(d.Departure))))} to ${esc(a.TerminalName)}</b><span>${esc(status)}</span></li>`;
       })).slice(0, 2);
       if (!waits.length && !departures.length) continue;
@@ -2332,9 +2332,9 @@
       const url = info?.url || (id ? `https://wsdot.com/ferries/vesselwatch/TerminalDetail.aspx?terminalid=${id}` : "");
       const name = info?.name || stopIndex[`wsf-${id}`]?.name || "Terminal";
       if (!url) return "";
-      return `<a class="link-out press" href="${url}" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("ferry", 15)} ${esc(name)} Guide & Loading Webcams${poiIconSVG("external", 12)}</a>`;
+      return `<a class="link-out press" href="${url}" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("ferry", 15)} ${esc(name)} guide & loading webcams${poiIconSVG("external", 12)}</a>`;
     }).filter(Boolean).join("");
-    const driveUpLink = `<a class="link-out press" href="https://wsdot.com/ferries/vesselwatch/terminals.aspx" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("car", 15)} Real-time Drive-Up Space & Terminal Cameras${poiIconSVG("external", 12)}</a>`;
+    const driveUpLink = `<a class="link-out press" href="https://wsdot.com/ferries/vesselwatch/terminals.aspx" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("car", 15)} Real-time drive-up space & terminal cameras${poiIconSVG("external", 12)}</a>`;
     const liveBox = wsfOn() ? `<div id="ferryInfo" data-terminals="${ids.join(",")}"></div>` : "";
     return `${liveBox}<div class="ferry-terminal-links" style="margin:6px 0 10px">${termLinks}${driveUpLink}</div>`;
   }
@@ -4426,7 +4426,7 @@
     const codes = [...new Set(all.map((x) => x.code).filter(Boolean))];
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
     const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
-    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
+    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>Last stop</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
     if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop closed</strong> · Regular transit service is currently suspended</span></div>`;
     if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
@@ -6102,7 +6102,7 @@
             </div>
             <div class="legend-row">
               <span class="legend-swatch" style="background:${rapidRed};height:5px"></span>
-              <div><strong>RapidRide &amp; Swift BRT</strong><br><span class="muted">High-frequency bus rapid transit (Lines A–H &amp; Swift Blue, Green, Orange)</span></div>
+              <div><strong>RapidRide &amp; Swift</strong><br><span class="muted">High-frequency bus rapid transit (Lines A–H &amp; Swift Blue, Green, Orange)</span></div>
             </div>
           </div>
 
@@ -11481,7 +11481,7 @@
       } else if (r.cat === "rapidride") {
         catText = midMin ? `RapidRide BRT · Every ${midMin} min all day` : "RapidRide BRT · Frequent arterial service";
       } else if (r.cat === "swift") {
-        catText = midMin ? `Swift BRT · Every ${midMin} min all day` : "Swift BRT · Frequent arterial service";
+        catText = midMin ? `Swift · Every ${midMin} min all day` : "Swift · Frequent arterial service";
       } else if (r.cat === "peak") {
         catText = "Peak Commute Only · Weekday rush hours (dashed line)";
       } else if (r.cat === "dart") {
