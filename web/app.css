@@ -365,17 +365,10 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .dir-custom-picker::after {
   display: none !important;
 }
-:root[data-theme="dark"] .dir-custom-picker {
+:root[data-dark="1"] .dir-custom-picker {
   background: #1e1e21 !important;
   background-color: #1e1e21 !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .15);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .dir-custom-picker {
-    background: #1e1e21 !important;
-    background-color: #1e1e21 !important;
-    box-shadow: 0 20px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .15);
-  }
 }
 
 /* phones and short windows: the picker joins the sheet's scrolling content instead of floating past its edge */
@@ -1033,7 +1026,7 @@ td.sched-cell-now {
   font-weight: 700;
   vertical-align: middle;
 }
-[data-theme="dark"] .tr-stay-on-pill {
+:root[data-dark="1"] .tr-stay-on-pill {
   background: rgba(16, 185, 129, 0.22);
   color: #34d399;
   border-color: rgba(52, 211, 153, 0.4);
@@ -2558,20 +2551,14 @@ td.sched-cell-now {
   font-variant-numeric: tabular-nums;
 }
 .rd-hero-eta.is-live {
-  color: #16a34a;
-}
-:root[data-theme="dark"] .rd-hero-eta.is-live {
-  color: #4ade80;
+  color: var(--live-fg);
 }
 .rd-live-waves {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #16a34a;
+  color: var(--live-fg);
   flex-shrink: 0;
-}
-:root[data-theme="dark"] .rd-live-waves {
-  color: #4ade80;
 }
 .rd-live-waves svg {
   display: block;
@@ -2639,10 +2626,7 @@ td.sched-cell-now {
   font-variant-numeric: tabular-nums;
 }
 .rd-dep-time-col.is-live {
-  color: #16a34a;
-}
-:root[data-theme="dark"] .rd-dep-time-col.is-live {
-  color: #4ade80;
+  color: var(--live-fg);
 }
 .rd-footer {
   margin-top: 6px;
@@ -2767,9 +2751,7 @@ td.sched-cell-now {
 .about-foot details summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; min-height: 24px; list-style-position: inside; }
 .about-foot details[open] summary { margin-bottom: 4px; }
 .about-foot a { color: var(--accent); }
-#mapSubtitle.stale { color: #b45309; }
-:root[data-theme="dark"] #mapSubtitle.stale { color: #fbbf24; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #mapSubtitle.stale { color: #fbbf24; } }
+#mapSubtitle.stale { color: var(--warn-fg); }
 
 /* touch screens: taller filter chips so they are easy to hit (they stay compact with a mouse) */
 @media (pointer: coarse) {
