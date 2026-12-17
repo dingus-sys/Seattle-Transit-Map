@@ -14,7 +14,7 @@
   const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight, narrow = W <= 720;
   const left = narrow ? 24 : 440, bottom = narrow ? H - 170 : H - 70;
   let target;
-  const layers = ['stations', 'stops', 'badges', 'destinations-hit', 'destinations-major-icon', 'destinations-icon'].filter((id) => m.getLayer(id));
+  const layers = ['stations', 'stops', 'badges', 'destinations-hit', 'destinations-major-icon', 'destinations-icon', 'poi13', 'poi14', 'poi15'].filter((id) => m.getLayer(id));
   for (const f of a.lastFeats().filter((f) => f.properties.g === 'bus' && f.properties.n >= 8)) {
     const cs = f.geometry.coordinates;
     for (let i = 1; i < cs.length && !target; i++) for (const t of [0.3, 0.5, 0.7]) {
@@ -87,14 +87,20 @@
       feats: (m.getSource('vehicles')._data.features || []).length, zoom: +m.getZoom().toFixed(2), point: target.point });
     check('tapping the badge itself still opens its vehicle card', /Estimated position/.test(card), card ? card.slice(0, 160) : under());
     document.querySelector('.maplibregl-popup-close-button')?.click();
-    const blockers = ['stations', 'stops', 'badges', 'sel-badges', 'hov-stops', 'sel-stops', 'flex', 'destinations-hit', 'destinations-major-icon', 'destinations-icon'].filter((id) => m.getLayer(id));
+    const blockers = ['stations', 'stops', 'badges', 'sel-badges', 'hov-stops', 'sel-stops', 'flex', 'destinations-hit', 'destinations-major-icon', 'destinations-icon', 'poi13', 'poi14', 'poi15'].filter((id) => m.getLayer(id));
     const nearby = Array.from({ length: 36 }, (_, i) => ({ x: target.point.x + Math.cos(i * Math.PI / 18) * distance, y: target.point.y + Math.sin(i * Math.PI / 18) * distance })).find((point) =>
       a.routesAt(point, narrow ? 10 : 6).length > 1 &&
-      !m.queryRenderedFeatures([[point.x - 7, point.y - 7], [point.x + 7, point.y + 7]], { layers: blockers }).length &&
+      !m.queryRenderedFeatures([[point.x - 11, point.y - 11], [point.x + 11, point.y + 11]], { layers: blockers }).length &&
       Math.hypot(point.x - target.point.x, point.y - target.point.y) <= 18);
     check('regression fixture is a band tap inside the old expanded badge target', !!nearby);
-    if (nearby) { m.fire('click', { point: nearby, lngLat: m.unproject(nearby), originalEvent: { clientX: nearby.x, clientY: nearby.y } }); await idle(); }
-    check('a nearby badge does not steal a route-band tap', !!nearby && (!!document.querySelector('.corridor-picker') || location.hash.startsWith('#route-')) && !document.querySelector('.maplibregl-popup'));
+    const opened = () => !!document.querySelector('.corridor-picker') || location.hash.startsWith('#route-');
+    if (nearby) {
+      m.fire('click', { point: nearby, lngLat: m.unproject(nearby), originalEvent: { clientX: nearby.x, clientY: nearby.y } }); await idle();
+      // the panel draws a frame or two after the click: a slow CI runner read it before it came
+      for (let k = 0; k < 30 && !opened() && !document.querySelector('.maplibregl-popup'); k++) await wait(50);
+    }
+    check('a nearby badge does not steal a route-band tap', !!nearby && opened() && !document.querySelector('.maplibregl-popup'),
+      JSON.stringify({ hash: location.hash, picker: !!document.querySelector('.corridor-picker'), popup: (document.querySelector('.maplibregl-popup')?.textContent || '').slice(0, 80), at: nearby }));
     await home();
   } finally {
     source.setData = originalSet; originalSet.call(source, originalData);
