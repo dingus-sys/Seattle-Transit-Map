@@ -68,7 +68,8 @@ values (see `CLAUDE.md`: never animate a data-driven expression).
 
 ## Type
 
-`--font` (text), `--font-display` (titles), `--font-mono` (times in tables).
+`--font` (text) and `--font-display` (titles). Times and counts use `--font` with
+`font-variant-numeric: tabular-nums` (the `.num` class), so digits line up without a second face.
 
 Text sizes are Apple's type scale, as variables (no literal px for text):
 
