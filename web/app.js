@@ -10414,10 +10414,11 @@
     }
     openTripPlanner({ orig: null, dest: dirDest });
     if (navigator.geolocation) {
-      showToast("Acquiring GPS location for trip…");
+      showToast("Finding your location…");
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          if (panelView !== "directions") return; // the planner was closed while the phone looked
           dirOrigin = { lat: pos.coords.latitude, lon: pos.coords.longitude, name: "Your location", isLocation: true };
           updateDirInputs();
           executeTripPlan();
@@ -10476,7 +10477,7 @@
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        place(pos.coords.latitude, pos.coords.longitude);
+        if (panelView === "directions") place(pos.coords.latitude, pos.coords.longitude); // still planning
       },
       (err) => {
         showToast(err && err.code === 1 ? "Location permission denied" : "Could not determine location");
