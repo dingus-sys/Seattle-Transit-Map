@@ -27,6 +27,10 @@ specs = {
              slices("gtfs", "pipeline/process_gtfs.py", 320, 20) + slices("site", "pipeline/build_site.py", 400)
              + slices("proxy", "worker/live-proxy.js", 400) + slices("sw", "web/sw.js", 400)
              + slices("align", "pipeline/align_ferry_terminals.py", 400) + slices("areas", "pipeline/build_areas.py", 400)],
+    "pipe2": [dict(r, prompt_file=T + "geo_prompt.md") for f, n in (
+        ("build_graph", 320), ("tidy_junctions", 320), ("repair_network", 320), ("merge_parallel", 320),
+        ("clean_bikes", 320), ("build_bikes", 320), ("match_shapes", 320))
+        for r in slices(f.replace("_", ""), f"pipeline/{f}.py", n, 20)],
     "css": [{"id": f"css-{lo:04d}", "prompt_file": T + "css_prompt.md", "files": [f"web/app.css:{lo}-{lo + 1419}"]}
             for lo in range(1, lines("web/app.css") - 100, 1400)],
     "bake": [{"id": f"bake-{m.split(':')[0]}-{k}", "model": m, "prompt_file": B + f"{k}_prompt.md", "files": f}
