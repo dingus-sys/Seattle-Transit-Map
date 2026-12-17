@@ -11838,6 +11838,20 @@
       const vehicleRadius = isNarrow() ? (selected?.type === "route" ? 22 : 14) : 10;
       const vh = !onStation.length && vehicle && vehicle.d <= vehicleRadius && !(tagAt(e.point) || {}).inside ? [vehicle.f] : [];
       if (vh.length && openVehicleFeature(vh[0])) return;
+      // a number on a route tag opens that route; "+3" lists the rest. Before place labels, as in hover:
+      // a tag drawn over a place's name lit its route and then opened the place.
+      const tg = !onStation.length && tagAt(e.point);
+      if (tg) {
+        showLens(null);
+        if (tg.item.r != null) {
+          selectRoute(LINES[tg.item.r].id, { fit: true });
+        } else {
+          const corridorList = (tg.item.more || []).map((i) => LINES[i]).filter(Boolean).sort(tagOrder);
+          showCorridor(corridorList);
+          focusRoutes(corridorList, false, { glow: true, widthScale: 1.65 });
+        }
+        return;
+      }
       // places too: a finger takes one 10 px off; a mouse only where hovering shows it (8 px, and not
       // while the pointer is on a lit route)
       const pr = byMouse ? 8 : 10;
@@ -11864,19 +11878,6 @@
       if (onStation.length) {
         if (selected && selected.type === "route" && typeof handleRouteStopClick === "function" && handleRouteStopClick(onStation[0].properties.id)) return;
         selectStop(onStation[0].properties.id, { fly: false });
-        return;
-      }
-      // a number on a route tag opens that route; "+3" lists the rest
-      const tg = tagAt(e.point);
-      if (tg) {
-        showLens(null);
-        if (tg.item.r != null) {
-          selectRoute(LINES[tg.item.r].id, { fit: true });
-        } else {
-          const corridorList = (tg.item.more || []).map((i) => LINES[i]).filter(Boolean).sort(tagOrder);
-          showCorridor(corridorList);
-          focusRoutes(corridorList, false, { glow: true, widthScale: 1.65 });
-        }
         return;
       }
       const hit = litElse ? [] : map.queryRenderedFeatures([[e.point.x - 7, e.point.y - 7], [e.point.x + 7, e.point.y + 7]], { layers: hitLayers() });
