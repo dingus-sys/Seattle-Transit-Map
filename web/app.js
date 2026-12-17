@@ -312,6 +312,8 @@
   };
   const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  // "1 stop", "2 stops": every count in a sentence goes through this
+  const nWord = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
   const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
@@ -406,7 +408,7 @@
     if (s.mid_n >= 3 && s.mid) return `${s.mid} min`;
     if (s.eve_n >= 3 && s.eve) return `${s.eve} min`;
     if (s.am_n || s.pm_n) return "Rush hour";
-    return `${s.trips} trips`;
+    return nWord(s.trips, "trip");
   };
   const routeTitle = (r) => {
     if (r.cat === "rapidride") return `RapidRide ${r.label} Line`;
@@ -3517,9 +3519,9 @@
       if (liveCount > 0 && estCount > 0) {
         return `Live GPS & timetable · ${liveCount} live, ${estCount} scheduled · updated ${sec < 5 ? "just now" : sec + " s ago"}`;
       } else if (liveCount > 0) {
-        return `Live GPS · ${liveCount} vehicles on map · updated ${sec < 5 ? "just now" : sec + " s ago"}`;
+        return `Live GPS · ${nWord(liveCount, "vehicle")} on map · updated ${sec < 5 ? "just now" : sec + " s ago"}`;
       } else if (estCount > 0) {
-        return `Estimated from timetable · ${estCount} vehicles on map`;
+        return `Estimated from timetable · ${nWord(estCount, "vehicle")} on map`;
       } else {
         // live feeds are working; there's just nothing running in this part of the map
         return `Live GPS · no vehicles in view · updated ${sec < 5 ? "just now" : sec + " s ago"}`;
@@ -5429,7 +5431,7 @@
       : (w.mid_n >= 3 && w.mid) ? `Every ${w.mid} min`
       : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
       : (w.am_n || w.pm_n) ? "Rush hour only"
-      : `${w.trips} trips (${w.dayName})`;
+      : `${nWord(w.trips, "trip")} (${w.dayName})`;
     const spanText = !w.active ? `Runs ${r.sched?.weekday ? "weekdays" : "other days"}`
       : w.span_h >= 22 ? "24 Hours · Night Owl"
       : w.last ? `Last trip ${w.last.replace(" ", " ")}` : "";
@@ -5698,7 +5700,7 @@
         <button type="button" class="fchip on" id="clearFavFilter" style="margin: 0 0 14px 0; background: var(--panel-sub); color: var(--ink);">${poiIconSVG("close", 13)} Show all transit lines on map</button>
         ${favRoutes.length ? `<h3 class="section">${favRoutes.length} saved transit route${favRoutes.length > 1 ? "s" : ""}</h3>${routeRows(favRoutes)}` : `<p class="hint">No transit routes saved yet. Tap <b>Favorite</b> on any route to pin it here.</p>`}
         ${favTrips.length ? `<h3 class="section" style="margin-top:16px">${favTrips.length} saved trip${favTrips.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favTrips.map(renderFavTripRow).join("")}</ul>` : ""}
-        ${favStops.length ? `<h3 class="section" style="margin-top:16px">${favStops.length} saved stop${favStops.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}"><span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span><span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${(s.routes || []).length} routes</span></span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>` : ""}
+        ${favStops.length ? `<h3 class="section" style="margin-top:16px">${favStops.length} saved stop${favStops.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}"><span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span><span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>` : ""}
       </div>`;
       setView(html);
       setPanelShell("home", "");
@@ -5783,7 +5785,7 @@
         </button></li>`).join("")}
         ${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}">
           <span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span>
-          <span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${(s.routes || []).length} routes</span></span>
+          <span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span>
           <svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button></li>`).join("")}
       </ul>`
@@ -10026,10 +10028,10 @@
           const clock = tripClock(r.planningTime, r.departSec);
           const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec) : null;
           const on = r === it;
-          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${mins} minutes`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
+          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${nWord(mins, "minute")}`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
         }).join("")}
       </div>` : "";
-      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${thereIn} minutes from now` : ""}. ${soonest ? soonest.desc : ""}`;
+      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${nWord(thereIn, "minute")} from now` : ""}. ${soonest ? soonest.desc : ""}`;
 
       return `<div class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}">
         <button type="button" class="trip-card-main" aria-label="${esc(cardAria)}"${isAct ? ' aria-current="true"' : ""}>
@@ -10069,7 +10071,7 @@
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
             <div class="step-main">Walk ${(cur.dist / 1609.34).toFixed(1)} mi to destination</div>
-            <div class="step-meta">About ${cur.totalDuration} minutes</div>
+            <div class="step-meta">About ${nWord(cur.totalDuration, "minute")}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10141,7 +10143,7 @@
           <span class="step-icon transit">${modeIcon(cur.r1)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.r1)} towards ${esc(String(cur.p1.headsign || "Transfer").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${cur.numStops1} stops</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${nWord(cur.numStops1, "stop")}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10157,7 +10159,7 @@
           <span class="step-icon transit">${modeIcon(cur.r2)}</span>
           <div class="step-content">
             <div class="step-main">${cur.stayOn ? `Continue on ${badgeHTML(cur.r2)} towards ${esc(String(cur.p2.headsign || "Destination").replace(/^to\s+/i, ""))}` : `Board ${badgeHTML(cur.r2)} towards ${esc(String(cur.p2.headsign || "Destination").replace(/^to\s+/i, ""))}`}</div>
-            <div class="step-meta">${cur.ride2} min · ${cur.numStops2} stops</div>
+            <div class="step-meta">${cur.ride2} min · ${nWord(cur.numStops2, "stop")}</div>
           </div>
         </div>
         <div class="step-row">
@@ -12930,7 +12932,7 @@
     } else if (liveCount > 0 && estCount > 0) {
       txt.textContent = `${liveCount} live · ${estCount} estimated`;
     } else if (liveCount > 0) {
-      txt.textContent = `${liveCount} vehicles live`;
+      txt.textContent = `${nWord(liveCount, "vehicle")} live`;
     } else {
       txt.textContent = "Live vehicles";
     }
