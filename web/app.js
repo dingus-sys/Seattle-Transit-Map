@@ -4272,7 +4272,9 @@
       const latest = Math.max(0, ...ids.map((id) => depCache.byStop.get(id)?.got || 0));
       return { state: "rate_limited", loading: false, checkedAt: latest, error: "rate_limit", staleMin: 0 };
     }
-    let loading = false, checkedAt = 0, err = null, maxCacheAgeMs = 0, maxPredAgeMs = 0, hasEntries = false;
+    // the freshest live prediction decides: one bus far down the list that hasn't reported for 4 min
+    // made the card say "(stale)" under rows that were each, rightly, live (each row judges its own age)
+    let loading = false, checkedAt = 0, err = null, maxCacheAgeMs = 0, minPredAgeMs = Infinity, hasEntries = false;
     for (const id of ids) {
       if (depCache.inflight.has(id)) loading = true;
       const e = depCache.byStop.get(id);
@@ -4284,11 +4286,11 @@
         maxCacheAgeMs = Math.max(maxCacheAgeMs, Math.max(0, now - e.got));
         const refNow = e.curMs ? e.curMs + Math.max(0, now - e.got) : now;
         for (const item of e.list) {
-          if (item.live && item.lastUpd > 0) maxPredAgeMs = Math.max(maxPredAgeMs, Math.max(0, refNow - item.lastUpd));
+          if (item.live && item.lastUpd > 0) minPredAgeMs = Math.min(minPredAgeMs, Math.max(0, refNow - item.lastUpd));
         }
       }
     }
-    const maxAgeMs = Math.max(maxCacheAgeMs, maxPredAgeMs);
+    const maxAgeMs = Math.max(maxCacheAgeMs, Number.isFinite(minPredAgeMs) ? minPredAgeMs : 0);
     if (err && !hasEntries) return { state: err === "rate_limit" ? "rate_limited" : err, loading, checkedAt, error: err, staleMin: 0 };
     if (loading && !hasEntries) return { state: "loading", loading: true, checkedAt, error: null, staleMin: 0 };
     if (hasEntries && maxCacheAgeMs > LIVE_REVERT_MS) return { state: "reverted", loading, checkedAt, error: "stale", staleMin: Math.round(maxCacheAgeMs / 60000) };

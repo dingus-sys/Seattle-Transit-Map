@@ -211,6 +211,12 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
           const isStale = obaMode === 'stale';
           const base = Date.parse('2026-12-12T18:47:00-08:00');
           const reqStop = decodeURIComponent((url.match(/for-stop\/([^.?]+)/) || [])[1] || '1_21765');
+          const oneOld = obaMode === 'one-old';
+          if (oneOld) {
+            // a fresh prediction first, then a bus that hasn't reported for 4 min
+            const mk = (trip, min, age, veh) => ({ routeId: '40_100236', tripId: trip, scheduledDepartureTime: base + min * 60000, predicted: true, predictedDepartureTime: base + min * 60000, tripHeadsign: 'Redmond', vehicleId: veh, lastUpdateTime: base - age });
+            return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, currentTime: base, data: { references: { routes: [], trips: [], stops: [], situations: [] }, entry: { stopId: reqStop, arrivalsAndDepartures: [mk('fresh-1', 6, 10000, '9522'), mk('old-1', 31, 240000, '9523')] } } }) });
+          }
           const arrivals = (reqStop === '1_21765' || isStale) ? [{
             routeId: '40_100236', tripId: 'live-545-1948',
             scheduledDepartureTime: Date.parse('2026-12-12T19:48:00-08:00'),
@@ -280,6 +286,12 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await fp.waitForTimeout(400);
       const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
       check('Stale OBA prediction (>120s) shows Live (3m old) & Stale live (3m old)', /Stale live \(3m old\)/.test(staleTxt) && /Live \(3m old\)/.test(staleTxt), staleTxt.slice(0, 200));
+
+      obaMode = 'one-old';
+      await fp.locator('#stoplist button').nth(3).click();
+      await fp.waitForTimeout(400);
+      const oneOldTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('One old prediction among fresh ones: the card is not "(stale)", that row is', !/\(stale\)/.test(oneOldTxt) && /Stale live|\dm old/.test(oneOldTxt), oneOldTxt.slice(0, 260));
 
       obaMode = '429';
       await fp.locator('#stoplist button').nth(1).click();
