@@ -5411,10 +5411,10 @@
         </button>
         <button class="dir-inapp-btn orig press" type="button" data-dir-orig-lat="${lat}" data-dir-orig-lon="${lon}" data-dir-orig-name="${esc(name)}" data-dir-orig="${lat},${lon},${esc(name)}" aria-label="Trip from ${esc(name)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-          <span>Trip from Here</span>
+          <span>Trip from here</span>
         </button>
       </div>
-      <span class="dir-label" style="font-size:var(--fs-caption2);opacity:0.85">Open in Navigation App</span>
+      <span class="dir-label" style="font-size:var(--fs-caption2);opacity:0.85">Open in a maps app</span>
       <div class="dir-btns">
         <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
@@ -5456,12 +5456,12 @@
       : (w.am_n || w.pm_n) ? "Rush hour only"
       : `${nWord(w.trips, "trip")} (${w.dayName})`;
     const spanText = !w.active ? `Runs ${r.sched?.weekday ? "weekdays" : "other days"}`
-      : w.span_h >= 22 ? "24 Hours · Night Owl"
+      : w.span_h >= 22 ? "24 hours · Night Owl"
       : w.last ? `Last trip ${w.last.replace(" ", " ")}` : "";
     const peakText = (w.active && w.am_n && w.am && w.mid && w.am < w.mid) ? `Peak: every ${w.am} min` : "";
     const everyday = isEveryday(r);
     const runsPill = everyday
-      ? `<span class="freq-pill everyday" title="Runs 7 days a week">${poiIconSVG("calendar", 13)} 7 Days · Every day</span>`
+      ? `<span class="freq-pill everyday" title="Runs 7 days a week">${poiIconSVG("calendar", 13)} 7 days · Every day</span>`
       : (r.sched?.saturday && (r.sched.saturday.mid_n > 0 || r.sched.saturday.trips > 5))
         ? `<span class="freq-pill parttime" title="Runs Monday through Saturday, no Sunday service">${poiIconSVG("clock", 13)} Mon–Sat · Part-time</span>`
         : `<span class="freq-pill parttime" title="Part-time service (Monday–Friday only)">${poiIconSVG("clock", 13)} Mon–Fri only · Part-time</span>`;
@@ -5486,7 +5486,7 @@
     { key: "On demand", label: "On demand", color: () => FLEX[theme] },
   ];
   const SPECIAL_FILTERS = [
-    { key: "favs", label: "Saved lines", color: () => "#ffcc00" },
+    { key: "favs", label: "Saved routes", color: () => "#ffcc00" },
     { key: "nightowl", label: "Night Owl", color: () => "#5e5ce6" },
     { key: "snow", label: "Snow routes", color: () => "#00c7be" },
   ];
@@ -5719,8 +5719,8 @@
           <span class="icon" style="background:#ffcc00; color:#1a1a1a"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg></span>
           <div><h2>Saved routes, stops &amp; trips</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
         </div>
-        <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved lines</b>.</p>
-        <button type="button" class="fchip on" id="clearFavFilter" style="margin: 0 0 14px 0; background: var(--panel-sub); color: var(--ink);">${poiIconSVG("close", 13)} Show all transit lines on map</button>
+        <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved routes</b>.</p>
+        <button type="button" class="fchip on" id="clearFavFilter" style="margin: 0 0 14px 0; background: var(--panel-sub); color: var(--ink);">${poiIconSVG("close", 13)} Show all transit routes on map</button>
         ${favRoutes.length ? `<h3 class="section">${favRoutes.length} saved transit route${favRoutes.length > 1 ? "s" : ""}</h3>${routeRows(favRoutes)}` : `<p class="hint">No transit routes saved yet. Tap <b>Favorite</b> on any route to pin it here.</p>`}
         ${favTrips.length ? `<h3 class="section" style="margin-top:16px">${favTrips.length} saved trip${favTrips.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favTrips.map(renderFavTripRow).join("")}</ul>` : ""}
         ${favStops.length ? `<h3 class="section" style="margin-top:16px">${favStops.length} saved stop${favStops.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}"><span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span><span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>` : ""}
@@ -5737,7 +5737,7 @@
       const html = `<div class="home-view">
         <div class="hero">
           <span class="icon" style="background:#5e5ce6; color:#fff"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg></span>
-          <div><h2>Night Owl Network</h2><p>Service from Midnight to 5:00 AM</p></div>
+          <div><h2>Night Owl Network</h2><p>Service from midnight to 5:00 AM</p></div>
         </div>
         <p class="hint">Routes with a trip running between midnight and 5:00 AM on the timetable${NIGHT ? "" : " (loading the timetable…)"}.</p>
         ${allNightRoutes.length ? `<h3 class="section">${allNightRoutes.length} all-night route${allNightRoutes.length > 1 ? "s" : ""}</h3>${routeRows(allNightRoutes)}` : ""}
@@ -5761,7 +5761,7 @@
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
-        <h3 class="section">${snowRoutes.length} Snow Network routes</h3>
+        <h3 class="section">${nWord(snowRoutes.length, "Snow Network route")}</h3>
         ${routeRows(snowRoutes)}
       </div>`;
       setView(html);
@@ -5793,7 +5793,7 @@
     const hasFavs = favRoutes.length > 0 || favStops.length > 0 || favTrips.length > 0;
     const favSectionHTML = hasFavs ? `
       <div class="fav-header-wrap">
-        <h2 class="section fav-header">Saved <span class="fav-sub">${favRoutes.length + favStops.length + favTrips.length} items</span></h2>
+        <h2 class="section fav-header">Saved <span class="fav-sub">${nWord(favRoutes.length + favStops.length + favTrips.length, "item")}</span></h2>
         <button type="button" class="fav-filter-toggle${specialFilter === "favs" ? " active" : ""}" id="toggleFavFilter">
           ${specialFilter === "favs" ? "Showing saved only" : "Filter map to saved"}
         </button>
@@ -6376,7 +6376,7 @@
       ["Markers with a point", "Trains, buses and boats, pointing the way they are heading. Solid ones are live GPS; slightly faded ones are where the timetable puts a trip."],
     ];
     return `<div class="bike-info-head"><b>What each kind of line means</b><button type="button" class="bike-info-x" aria-label="Close">×</button></div>
-      ${total ? `<p class="bike-info-sum"><b>${total} routes</b> are on the map. <b>${often}</b> of them come every 15 minutes or better most of the day; ${st.local ? `<b>${st.local.n}</b> run all day, less often; ` : ""}${st.peak ? `<b>${st.peak.n}</b> run only at rush hour or a few times a day.` : ""}</p>` : ""}
+      ${total ? `<p class="bike-info-sum"><b>${nWord(total, "route")}</b> ${total === 1 ? "is" : "are"} on the map. <b>${often}</b> of them come every 15 minutes or better most of the day; ${st.local ? `<b>${st.local.n}</b> run all day, less often; ` : ""}${st.peak ? `<b>${st.peak.n}</b> run only at rush hour or a few times a day.` : ""}</p>` : ""}
       ${bar}<ul class="bike-info-list" role="list">${groups}
         <li class="bike-info-fam"><div class="bike-info-fam-head"><b>Reading the map</b></div>
           <ul role="list" class="svc-how">${how.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join("")}</ul></li></ul>
