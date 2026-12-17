@@ -35,5 +35,37 @@ class DarkMode(unittest.TestCase):
             self.assertEqual(sels, [':root:not([data-theme="light"])'], sels)
 
 
+def declarations(prop_re):
+    text = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    for m in re.finditer(rf"(?<![\w-])({prop_re})\s*:\s*([^;{{}}]+)", text):
+        yield m.group(1), " ".join(m.group(2).replace("!important", "").split()), text.count("\n", 0, m.start()) + 1
+
+
+class Scales(unittest.TestCase):
+    # Radii and timings come from the :root scale (--r-*, --t-*), so cards, chips and buttons
+    # round and move alike. Hairline decorations (4px and under) and these deliberate shapes
+    # are the only literal values.
+    RADIUS_OK = {"0", "50%", "inherit", "22px", "11px"}   # map popup glass; 38px icon tile
+
+    def test_radii_use_the_scale(self):
+        bad = []
+        for prop, val, ln in declarations(r"border(?:-(?:top|bottom)-(?:left|right))?-radius"):
+            if val.startswith(":"):
+                continue
+            for v in val.split():
+                if v.startswith("var(--r-") or v in self.RADIUS_OK:
+                    continue
+                if re.fullmatch(r"[0-9.]+px", v) and float(v[:-2]) <= 4:
+                    continue
+                bad.append(f"line {ln}: {prop}: {val}")
+        self.assertEqual(bad, [], "use a --r-* variable from :root (see docs/STYLE.md)")
+
+    def test_short_timings_use_the_scale(self):
+        # .12-.26s are the interface's own speeds; longer values are specific animations.
+        bad = [f"line {ln}: {prop}: {val}" for prop, val, ln in declarations(r"transition(?:-duration)?|animation(?:-duration)?")
+               if re.search(r"(?<![\w.-])(0?\.1[0-9]?|0?\.2[0-9]?)s(?![\w-])", val)]
+        self.assertEqual(bad, [], "use --t-press/--t-fast/--t-base/--t-slow (see docs/STYLE.md)")
+
+
 if __name__ == "__main__":
     unittest.main()

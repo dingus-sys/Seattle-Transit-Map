@@ -1,0 +1,75 @@
+# Style standard
+
+One value per thing, so every card, chip, button and route looks and moves alike. The values live
+as CSS variables in `:root` at the top of `web/app.css`; `tools/test_style_consistency.py` (run by
+the Checks workflow) fails on new literal values where a variable belongs. Change a value here and
+in `:root` together.
+
+## Colour
+
+Use the theme variables; they switch with light and dark mode, so a component needs no dark rule.
+
+| Variable | Light | Dark | For |
+|---|---|---|---|
+| `--ink`, `--ink-2`, `--muted` | #1d1d1f, #3a3a3c, #6e6e73 | #f5f5f7, #e5e5ea, #98989d | text, strongest to weakest |
+| `--accent` | #007aff | #0a84ff | links, focus, the chosen control |
+| `--live-fg` / `--live-bg` | #15803d | #4ade80 | real-time times and the live marker |
+| `--warn-fg` / `--warn-bg` | #b45309 | #fbbf24 | delays, moved stops, stale data |
+| `--cancel-fg` / `--cancel-bg` | #b91c1c | #ff6b7f | cancelled trips, closures |
+| `--fill`, `--fill-2` | grey at 12% / 20% | 24% / 34% | control and chip backgrounds |
+| `--panel-bg`, `--panel-sub`, `--panel-border`, `--hair` | | | the side panel and its rows |
+| `--glass`, `--glass-solid`, `--rim`, `--shadow` | | | the "liquid glass" floating controls |
+
+Route and service colours are data, not style: `CAT` and `LINE` in `web/geom.js` (Link, Swift,
+streetcar, ferries in their agencies' own colours) and `BIKE_KINDS` in `web/app.js`.
+
+**Dark mode.** `data-theme` on `<html>` is the reader's choice (`dark`, `light`, or absent for Auto);
+`data-dark="1"` is what is showing. Only the `:root` colour blocks read `data-theme` and
+`prefers-color-scheme` (they must work before `app.js` runs). A component that needs a dark value
+uses a theme variable, or else `:root[data-dark="1"] .thing`. Never `[data-theme="dark"] .thing`:
+it stays light under Auto on a dark system (Dec 17: the live ETA, live waves and "stay on" pill did).
+
+## Shape
+
+| Variable | Value | For |
+|---|---|---|
+| `--r-xs` | 6px | badges, small buttons |
+| `--r-sm` | 8px | controls, inputs, list rows |
+| `--r-md` | 10px | fields, calendar cells, focus rings |
+| `--r-group` | 12px | grouped lists and cards in the panel |
+| `--r-lg` | 14px | popovers and overlay cards |
+| `--r-xl` | 16px | hover cards, the wide panel |
+| `--r-sheet` | 18px | the panel sheet |
+| `--r-pill` | 999px | chips and pills |
+
+`50%` for circles. Allowed literals: hairline decorations of 4px or less, the map popup's 22px glass
+and the 38px icon tile's 11px.
+
+## Motion
+
+| Variable | Value | For |
+|---|---|---|
+| `--t-press` | .12s | the press-down of a button; the location cone following the compass |
+| `--t-fast` | .15s | hover, colour and opacity changes |
+| `--t-base` | .2s | small moves: chevrons, inputs |
+| `--t-slow` | .25s | larger moves, card morphs |
+| `--spring`, `--spring-soft`, `--ease-out` | | the press release and sheet moves |
+
+Longer values (.3s and up) are specific animations (pulses, the live waves) and stay literal.
+On the map, MapLibre paint transitions are set in `app.js` (`*-transition`), and only on constant
+values (see `CLAUDE.md`: never animate a data-driven expression).
+
+## Type
+
+`--font` (text), `--font-display` (titles), `--font-mono` (times in tables).
+The stylesheet still has 20 sizes from 10px to 28px; collapsing them onto Apple's scale
+(11, 12, 13, 15, 17, 20, 22, 28) is proposed, not done: it changes how most text looks.
+
+## Words
+
+The same thing has the same name everywhere. Current usage, kept:
+
+- Durations: "12 min" (never "mins" or "minutes" in a time label); "min trip" on trip cards.
+- Departures: "Leave in 4 min · 9:23 PM"; "there in 25 min"; "in 4 min" for a live arrival.
+- Clock: "9:23 PM", Seattle time, no leading zero.
+- Route names: the agency's short name on tags (`tagLabel`: Swift OR/BL/GN on tags, "Swift Blue" on cards).
