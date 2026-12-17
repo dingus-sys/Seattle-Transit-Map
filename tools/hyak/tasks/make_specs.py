@@ -14,12 +14,12 @@ def lines(path):
 def slices(name, path, step, overlap=30):
     n = lines(path)
     return [{"id": f"audit-{name}-{lo:05d}", "prompt_file": T + "audit_prompt.md",
-             "files": [f"{path}:{lo}-{min(n, lo + step + overlap - 1)}"], "think": "high"}
+             "files": [f"{path}:{lo}-{min(n, lo + step + overlap - 1)}"]}
             for lo in range(1, n + 1, step)]
 
 
 specs = {
-    "audit": slices("app", "web/app.js", 1100) + slices("geom", "web/geom.js", 750) + slices("ribbons", "web/ribbons.js", 200),
+    "audit": slices("app", "web/app.js", 600) + slices("geom", "web/geom.js", 600) + slices("ribbons", "web/ribbons.js", 600),
     "css": [{"id": f"css-{lo:04d}", "prompt_file": T + "css_prompt.md", "files": [f"web/app.css:{lo}-{lo + 1419}"]}
             for lo in range(1, lines("web/app.css") - 100, 1400)],
     "bake": [{"id": f"bake-{m.split(':')[0]}-{k}", "model": m, "prompt_file": B + f"{k}_prompt.md", "files": f}

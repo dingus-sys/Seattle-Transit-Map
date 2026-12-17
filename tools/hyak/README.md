@@ -17,7 +17,7 @@ SSH keys for login, so this step is always yours.
 
 | | |
 |---|---|
-| `hyak up [--models "a b"] [--partition gpu-l40s] [--gpus 2]` | submit `worker.sbatch`: downloads Ollama and the models to the node's local disk, then serves them |
+| `hyak up [--models "a b"] [--partition gpu-l40s] [--gpus 1]` | submit `worker.sbatch`: downloads Ollama and the models to the node's local disk, then serves them |
 | `hyak status` | job, node, ready models, last log lines |
 | `hyak ask [-m M] [-s system.md] [FILE or FILE:120-480 ...] < prompt` | one question; only the answer is printed, stats to stderr |
 | `hyak queue tasks/x.jsonl` then `hyak runner` | many questions, answered on the node unattended into `~/llm/results/` |

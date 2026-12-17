@@ -5,14 +5,14 @@
 #SBATCH --job-name=llm-worker
 #SBATCH --account=stf
 #SBATCH --partition=gpu-l40
-#SBATCH --gpus=2
+#SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=110G
-#SBATCH --time=12:00:00
+#SBATCH --mem=64G
+#SBATCH --time=8:00:00
 #SBATCH --output=llm/worker-%j.log
 set -uo pipefail
 
-MODELS=${MODELS:-"laguna-s-2.1:q4_K_M flint-1.1:40b-a2b-q4_K_M qwen4:35b-a3b-q4_K_M"}
+MODELS=${MODELS:-"qwen4:35b-a3b-q4_K_M flint-1.1:40b-a2b-q4_K_M"}
 STATE=$HOME/llm/worker.env
 PORT=$((20000 + SLURM_JOB_ID % 20000))
 

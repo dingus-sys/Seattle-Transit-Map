@@ -11,14 +11,16 @@ Three tasks from this repo, each with a known answer, the same for every model
 
 Hardware: 2 x L40 (46 GB each) on `gpu-l40`, Ollama 0.40.23, 64K context, q8 KV cache.
 
-| Model | Size | A | B | C | Speed | Notes |
-|---|---|---|---|---|---|---|
-| `flint-1.1:40b-a2b-q4_K_M` | 24 GB, one GPU | 5/5: both bugs, right fixes, no false alarms (379 s, 18.5K tokens mostly reasoning) | 7/7, "not found" for the key (19 s) | pending | ~49 tok/s | |
-| `qwen4:35b-a3b-q4_K_M` | 37 GB, one GPU | pending | pending | pending | | |
-| `laguna-s-2.1:q4_K_M` | 91 GB loaded | | | | GPUs at 0% | doesn't fit 2 x 46 GB: Ollama keeps 3 layers' experts on the CPU, and the CPU (8 cores, shared with another user's 30-core job) is the bottleneck. Try it on one H200 (`--partition ckpt-all`) if the others fall short |
+| Model | Size | A: planted bugs | B: long file | C: code | Time A/B/C |
+|---|---|---|---|---|---|
+| `qwen4:35b-a3b-q4_K_M` | 24 GB loaded, one GPU | both bugs, right fixes, no false alarms | 7/7, "not found" for the key | 9/9 | 87 s / 26 s / 31 s |
+| `flint-1.1:40b-a2b-q4_K_M` | 24 GB, one GPU | both bugs, right fixes, no false alarms | 7/7 | 9/9 | 379 s / 19 s / 90 s |
+| `laguna-s-2.1:q4_K_M` | 91 GB loaded | found one bug, then reported the same line again as a "month boundary" bug (it isn't: `Date.UTC` rolls over) | 7/7 | 4/9 | 3.5 h / 1.3 h / 3.3 h |
 
-The answers to the pending tasks are on Hyak in `~/llm/results/` (`hyak fetch` copies them here; grade C
-with `python3 bakeoff/grade_c.py results/bake-<model>-c.md`).
+Laguna doesn't fit 2 x 46 GB: Ollama keeps 3 layers' experts on the CPU, and the CPU (8 cores, shared
+with another user's 30-core job) is the bottleneck: the GPUs sat at 0%. Bigger is not better here.
 
-**Default for now: Flint 1.1.** It fits one GPU with room for long context, answered A and B perfectly,
-and the vendor's coding claims (SWE-bench Verified 76.6) are its own; C will tell.
+**Default: Qwen4 35B-A3B.** Same answers as Flint with a quarter of the tokens (Flint spent 18.5K tokens
+thinking on task A; Qwen4 2.3K), so a sweep of the whole app runs about four times faster. Flint is the
+second opinion: when the two disagree on a finding, that finding needs a closer look.
+

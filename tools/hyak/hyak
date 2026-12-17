@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Talk to the Ollama worker on Hyak Klone (see tools/hyak/README.md).
 
-  hyak up [--models "a b"] [--partition gpu-l40] [--gpus 2] [--time 12:00:00]
+  hyak up [--models "a b"] [--partition gpu-l40] [--gpus 1] [--time 8:00:00]
   hyak status
   hyak ask [-m MODEL] [-s SYSTEM] [--think low|medium|high|off] [--ctx N] [--save F] [FILE...] < prompt
   hyak models
@@ -195,7 +195,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("up"); u.set_defaults(f=cmd_up)
     u.add_argument("--models"); u.add_argument("--partition", default="gpu-l40")
-    u.add_argument("--gpus", default="2"); u.add_argument("--time", default="12:00:00")
+    u.add_argument("--gpus", default="1"); u.add_argument("--time", default="8:00:00")
     sub.add_parser("status").set_defaults(f=cmd_status)
     sub.add_parser("models").set_defaults(f=cmd_models)
     sub.add_parser("down").set_defaults(f=cmd_down)
