@@ -57,6 +57,23 @@ async function run() {
     const summary = (await page.textContent('#panelBody')).replace(/\s+/g, ' ');
     check('Tomorrow 8:00 AM chosen in a New York browser plans for 8:00 AM Seattle time',
       /Tomorrow · 8:00/.test(disp) && /Depart at \w+, \w+ \d+, 8:00 AM/.test(summary), disp);
+    // the time picker shows the chosen minute itself: 9:58 rounded to the nearest five minutes
+    // read ":00" under hour 9, and changing the hour then set 9:00
+    {
+      const box2 = await page.evaluate(() => {
+        const at = new Date(Date.now() + 2 * 86400000);
+        const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at).map((x) => [x.type, x.value]));
+        return `${p.year}-${p.month}-${p.day}T09:58`;
+      });
+      const inp = await page.$('#dirTimeInput');
+      if (inp) { await inp.evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, box2); }
+      if (await page.$eval('#dirCustomPicker', (e) => e.hidden)) await page.click('#dirTimeTriggerBtn');
+      await page.waitForTimeout(300);
+      const sel = await page.evaluate(() => ({ h: document.querySelector('#calHourSelect')?.value, m: document.querySelector('#calMinuteSelect')?.value }));
+      check('the time picker shows 9:58 as 9 : 58, not 9 : 00', sel.h === '9' && sel.m === '58', JSON.stringify(sel));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+    }
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     await page.keyboard.press('Escape');

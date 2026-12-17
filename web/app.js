@@ -8262,16 +8262,18 @@
     const ampm = h24 >= 12 ? "PM" : "AM";
     let h12 = h24 % 12;
     if (h12 === 0) h12 = 12;
-    const roundedM = Math.round(m / 5) * 5 % 60;
 
     let hourOptions = "";
     for (let h = 1; h <= 12; h++) {
       hourOptions += `<option value="${h}" ${h === h12 ? "selected" : ""}>${h}</option>`;
     }
     let minuteOptions = "";
-    for (let min = 0; min < 60; min += 5) {
+    // five-minute steps, plus the time's own minute when it's between them: rounding 9:58 to the
+    // nearest step gave ":00" under hour 9, and touching the hour then set 9:00
+    const minutes = [...new Set([...Array(12).keys()].map((i) => i * 5).concat(m))].sort((x, y) => x - y);
+    for (const min of minutes) {
       const minStr = String(min).padStart(2, "0");
-      minuteOptions += `<option value="${min}" ${min === roundedM ? "selected" : ""}>:${minStr}</option>`;
+      minuteOptions += `<option value="${min}" ${min === m ? "selected" : ""}>:${minStr}</option>`;
     }
 
     const timeSecHtml = `
