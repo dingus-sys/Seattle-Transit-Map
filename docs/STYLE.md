@@ -89,6 +89,15 @@ picture, not words. Hierarchy comes from weight and colour first, size second.
 
 ## Words
 
+Headings, labels and buttons are sentence case: "Service alerts", "Rail station", "Plan a trip
+here". Proper names keep their capitals (Park & Ride, Night Owl, Seattle Streetcar, Water Taxi).
+A page has one name, the one in its top bar, wherever it is linked from ("Stay on board", not also
+"Stay on the Bus"). Counts agree in number (`nWord`: "1 stop", "2 stops"). Times read as they are
+spoken: "in 5 min", "Due now", "7:18 PM". `tools/test_style_consistency.py` (`Wording`) fails on a
+Title Case heading or legend label.
+
+## Words
+
 The same thing has the same name everywhere. Current usage, kept:
 
 - Durations: "12 min" (never "mins" or "minutes" in a time label); "min trip" on trip cards.

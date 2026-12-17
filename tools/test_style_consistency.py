@@ -141,3 +141,32 @@ class Syntax(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Wording(unittest.TestCase):
+    maxDiff = None
+    # proper names and words that keep their capital inside a sentence-case heading
+    PROPER = {"Ride", "Owl", "Night", "Seattle", "Streetcar", "Center", "Monorail", "Link", "Metro", "RapidRide",
+              "Swift", "Sounder", "Amtrak", "DART", "Flex", "Access", "Water", "Taxi", "Puget", "Sound", "Transit",
+              "Map", "Snow", "Network", "Winter", "Downtown", "Washington", "State", "Ferries", "King", "County",
+              "Lines", "Line", "T", "OSM", "SDOT", "WSF", "WSDOT", "UW", "ORCA", "Apple", "Google", "Maps", "App"}
+
+    def test_headings_and_labels_are_sentence_case(self):
+        # Dec 17: "Service alerts" sat beside "Transit Map Guide & Legend", "Nearby Departures" and
+        # kind labels "Rail Station", "Point of Interest" next to "Bus stop #430". Text of an <h2>,
+        # <h3> or a legend row's <strong>, written literally in app.js, capitalises only its first
+        # word, a word after " / " or ": ", and proper names.
+        with open(os.environ.get("APP_JS") or os.path.join(ROOT, "web", "app.js"), encoding="utf-8") as f:
+            app = f.read()
+        found = re.findall(r"<(h2|h3)\b[^>]*>([^<$`]+)</\1>", app)
+        found += [("strong", t) for t in re.findall(r'<div class="legend-row">.*?<strong>([^<$`]+)</strong>', app)]
+        bad = []
+        for tag, text in found:
+            for part in re.split(r" / |: | · |\(", text.replace("&amp;", "&")):
+                words = part.strip().split()
+                for w in words[1:]:
+                    w = w.strip(",.)")
+                    if w[:1].isupper() and not w.isupper() and w not in self.PROPER:
+                        bad.append(f"<{tag}> {text!r}: {w}")
+                        break
+        self.assertEqual(bad, [], "write it in sentence case (or add a proper name to PROPER)")
