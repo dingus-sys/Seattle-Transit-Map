@@ -2175,7 +2175,7 @@
       const t = trips.get(x.tripId), ts = x.tripStatus || {}, loc = x.location || ts.position;
       if (!t || !loc) continue;
       const o = ts.orientation; // degrees counterclockwise from east
-      out.push({ route: plainId(t.routeId), trip: plainId(x.tripId), lat: loc.lat, lon: loc.lon, id: plainId(x.vehicleId), head: t.tripHeadsign || "",
+      out.push({ route: plainId(t.routeId), trip: plainId(x.tripId), lat: loc.lat, lon: loc.lon, id: plainId(x.vehicleId), head: tidyHeadsign(t.tripHeadsign),
         bearing: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 || 0.01 : undefined, ts: x.lastUpdateTime ? Math.round(x.lastUpdateTime / 1000) : 0,
         occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : ts.occupancyStatus) });
       live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
@@ -3479,7 +3479,7 @@
       if (!e) return null;
       const trip = (ref.trips || []).find((t) => t.id === e.tripId), st = e.status || {};
       const stop = (ref.stops || []).find((x) => x.id === st.nextStop);
-      const v = { head: trip && trip.tripHeadsign || "", next: stop ? stop.name : "", eta: st.nextStopTimeOffset };
+      const v = { head: tidyHeadsign(trip && trip.tripHeadsign), next: stop ? stop.name : "", eta: st.nextStopTimeOffset };
       tripCache.set(id, { at: Date.now(), v });
       return v;
     } catch (e) { return null; }
@@ -4157,7 +4157,10 @@
   // where a timetable pattern ends, as a rider reads it: the vehicle's sign (a trip headsign, kept in
   // the timetable only where it says more than the last stop's name or the stop is off the map's
   // list, as Portland is for the Cascades), else the last stop
-  const patternDest = (p) => (p && (p.h || placeName(p.s[p.s.length - 1]))) || "";
+  // agencies capitalise every word of a headsign ("Madrona Park Via E Union St", "University Of
+  // Washington Medical Center"): "via", "of" and "and" inside one are lower case, as in a sentence
+  const tidyHeadsign = (s) => String(s || "").replace(/\s+/g, " ").trim().replace(/(?<=\S )(Via|Of|And)(?= \S)/g, (w) => w.toLowerCase());
+  const patternDest = (p) => (p && (p.h ? tidyHeadsign(p.h) : placeName(p.s[p.s.length - 1]))) || "";
 
   // ---------------------------------------------------------------- real departures
   // The timetable above answers the moment a rider points at a stop and is always there.
@@ -4180,7 +4183,6 @@
     return a ? `${a}_${id.slice(i + 1)}` : null;
   }
   const obaStopsFor = (ids) => [...new Set(ids.map(obaStop).filter(Boolean))].slice(0, DEP_MAX_STOPS);
-  const tidyHeadsign = (s) => String(s || "").replace(/\s+/g, " ").trim();
   function readDeparture(x) {
     if (x.departureEnabled === false) return null;  // the end of the line: buses arrive, they don't leave
     const at = x.predictedDepartureTime > 0 ? x.predictedDepartureTime : x.scheduledDepartureTime;
@@ -12576,7 +12578,10 @@
     MANIFEST = manifest;
     META = routes.meta; ROUTES = routes.routes; STOPNAMES = routes.stopNames; NET = net; STOPS = stops; AREAS = areas;
     updateSubtitle();
-    ROUTES.forEach((r, i) => { r._rank = i; RBY[r.id] = r; });
+    ROUTES.forEach((r, i) => {
+      r._rank = i; RBY[r.id] = r;
+      for (const p of r.patterns || []) if (p.headsign) p.headsign = tidyHeadsign(p.headsign);
+    });
     LINES = NET.lines.map((id) => RBY[id]);
     LINES.forEach((r, i) => { LINEIDX[r.id] = i; });
     RTMAP = new Map(ROUTES.flatMap((r) => (r.rt || []).map((k) => [k, r])));
