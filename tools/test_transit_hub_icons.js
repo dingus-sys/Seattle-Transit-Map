@@ -81,4 +81,26 @@ assert(appJs.includes('poiIconSVG("station", 18)'), 'Legend contains station');
 assert(appJs.includes('poiIconSVG("pr", 18)'), 'Legend contains pr');
 console.log('PASS 8: Transit Map Guide & Legend lists all 4 distinct transit hub categories');
 
+// 6. Run getPlaceBadge itself: a place is what it is, not what its name sounds like
+{
+  const start = appJs.indexOf('function getPlaceBadge(p) {');
+  let depth = 0, end = start;
+  for (let i = appJs.indexOf('{', start); i < appJs.length; i++) {
+    if (appJs[i] === '{') depth++;
+    else if (appJs[i] === '}' && --depth === 0) { end = i + 1; break; }
+  }
+  const getPlaceBadge = new Function(`${appJs.slice(start, end)}; return getPlaceBadge;`)();
+  const cases = [
+    [{ name: 'Eastgate Park and Ride', osm_value: 'parking', osm_key: 'amenity' }, 'pr'],
+    [{ name: 'South Kirkland Park & Ride' }, 'pr'],
+    [{ name: 'Volunteer Park', osm_value: 'park', osm_key: 'leisure' }, 'park'],
+    [{ name: 'Northgate Station', kind: 'station' }, 'station'],
+  ];
+  for (const [place, want] of cases) {
+    const got = getPlaceBadge(place).iconKind;
+    assert.strictEqual(got, want, `${place.name} should be ${want}, got ${got}`);
+  }
+  console.log(`PASS 9: getPlaceBadge names ${cases.length} places by what they are (Park and Ride is not a park)`);
+}
+
 console.log('\nALL TRANSIT HUB ICON SYSTEM TESTS PASSED PERFECTLY!');

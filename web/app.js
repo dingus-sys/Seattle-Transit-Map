@@ -6304,7 +6304,7 @@
     if (!item || !item.cats.length) return null;
     const rs = LINES.filter((r) => r && item.cats.includes(r.cat));
     if (!rs.length) return null;
-    const med = (xs) => { xs = xs.filter((x) => x != null).sort((a, b) => a - b); return xs.length ? xs[(xs.length - 1) >> 1] : null; };
+    const med = (xs) => { xs = xs.filter((x) => x != null).sort((a, b) => a - b); const h = xs.length >> 1; return !xs.length ? null : xs.length % 2 ? xs[h] : (xs[h - 1] + xs[h]) / 2; };
     const wk = rs.map((r) => (r.sched && r.sched.weekday) || {});
     const mid = med(wk.map((w) => (w.mid_n >= 3 ? w.mid : null)));
     const span = med(wk.map((w) => w.span_h));
@@ -6325,7 +6325,7 @@
       const s = st[k];
       if (!s || k === "flex") return "";
       const bits = [];
-      if (s.mid != null && s.mid < 60) bits.push(`Midday about every ${s.mid} min`);
+      if (s.mid != null && s.mid < 60) bits.push(`Midday about every ${Math.round(s.mid)} min`);
       if (s.span) bits.push(`${bits.length ? "" : "Runs "}${Math.round(s.span)} hours a day`);
       if (s.wkend === s.n) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
       else if (s.wkend) bits.push(`${s.wkend} of ${s.n} run weekends`);
@@ -6628,18 +6628,9 @@
 
     const span = days.map(([d]) => {
       const s = r.sched[d];
-      const isNow = (d === curSlot.dayKey && curSlot.period === "first_last");
       if (!s) return `<td class="none">No service</td>`;
-      if (s.span_h >= 22) {
-        if (isNow) {
-          return `<td class="sched-cell-now"><div class="sched-now-box good"><span class="sched-now-tag"><span class="sched-now-pulse-dot"></span>NOW</span><span class="sched-now-val">24 hours</span></div></td>`;
-        }
-        return `<td>24 hours</td>`;
-      }
-      if (isNow) {
-        return `<td class="sched-cell-now"><div class="sched-now-box"><span class="sched-now-tag"><span class="sched-now-pulse-dot"></span>NOW</span><span class="sched-now-val">${s.first.replace(" ", " ")}</span></div></td>`;
-      }
-      return `<td>${s.first.replace(" ", " ")}<br>${s.last.replace(" ", " ")}</td>`;
+      if (s.span_h >= 22) return `<td>24 hours</td>`;
+      return `<td>${s.first.replace(" ", " ")}<br>${s.last.replace(" ", " ")}</td>`;
     }).join("");
 
     const theadCols = days.map(([d, l]) => {
@@ -6648,7 +6639,7 @@
     }).join("");
 
     return `${statusBanner}<div class="group table-group" tabindex="0" role="region" aria-label="Timetable"><table class="sched"><thead><tr><th><span class="vh">Stop</span></th>${theadCols}</tr></thead>
-      <tbody>${rows}<tr><th scope="row"${curSlot.period === "first_last" ? ' class="sched-row-now"' : ""}>${curSlot.period === "first_last" ? '<span class="sched-row-live-dot" aria-hidden="true"></span>' : ""}First / last</th>${span}</tr></tbody></table></div>`;
+      <tbody>${rows}<tr><th scope="row">First / last</th>${span}</tr></tbody></table></div>`;
   }
   const dayLabel = () => {
     const d = META.days;
@@ -7621,6 +7612,8 @@
     const k = (p.osm_key || p.class || "").toLowerCase();
     const v = (p.osm_value || p.type || "").toLowerCase();
     const str = `${p.name || ""} ${p.desc || ""} ${v} ${k}`.toLowerCase();
+    // "Eastgate Park and Ride" is a park & ride, not a park (the parks rule below matches "park")
+    if (/\b(park and ride|park & ride|p&r|station garage|transit garage)\b/i.test(str)) return { iconKind: "pr", bg: "#0284c7", label: "Park & Ride" };
 
     // 1. Airports & Aviation
     if (k === "aeroway" || v === "aerodrome" || v === "airport" || /\b(airport|airfield|aerodrome|heliport|helipad|seatac|sea-tac|boeing field|paine field)\b/i.test(str)) {
