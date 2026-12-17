@@ -3437,13 +3437,13 @@
       return { text: `${m} min early`, cls: "early" };
     }
     if (dev < 180) {
-      return { text: "On time (< 3m)", cls: "ok" };
+      return { text: "On time (under 3 min)", cls: "ok" };
     }
     const m = Math.round(dev / 60);
     if (dev < 420) {
-      return { text: `${m} min delayed (3–7m)`, cls: "slow" };
+      return { text: `${m} min delayed (3–7 min)`, cls: "slow" };
     }
-    return { text: `${m} min late (> 7m)`, cls: "late" };
+    return { text: `${m} min late (over 7 min)`, cls: "late" };
   }
   // "Standing room only · 48 of 60" — how busy a vehicle is, from its own report if it carries
   // one, otherwise from its agency's status report. Riders' counts come only from the REST feed.
@@ -4354,19 +4354,22 @@
   // "in N min" uses this, so a card's countdown, its "Leave in" buttons and its clock times agree
   // (Dec 17: one trip card said "in 7 min · 12:22 PM" and "Leave in 8 min · 12:22 PM")
   const minsUntil = (t) => { const now = Date.now() / 1000; return Math.max(0, Math.floor((now + t) / 60) - Math.floor(now / 60)); };
+  // "No Saturday service", "No weekday service", "No service on this date" (lower-casing the day
+  // name wrote "No saturday service")
+  const noServiceText = (ds, where = "") => (ds.dayName === "Weekday" ? `No weekday service${where}` : /^(Saturday|Sunday)$/.test(ds.dayName) ? `No ${ds.dayName} service${where}` : `No service${where} on this date`);
   const depMinutes = (t) => (t < 60 ? "Due now" : minsUntil(t) + " min");
   function liveStatusLineHTML(status, fallbackNote = "") {
     if (!status) return "";
     const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt))}` : "";
     if (status.state === "offline") return `Offline · showing saved timetable`;
-    if (status.state === "rate_limited") return `Live predictions rate-limited · showing scheduled times${chk}`;
+    if (status.state === "rate_limited") return `Live predictions paused (too many requests) · showing scheduled times${chk}`;
     if (status.state === "unavailable") return `Live predictions unavailable · showing scheduled times${chk}`;
-    if (status.state === "reverted") return `Live data was ${status.staleMin} min old · reverted to timetable${chk}`;
-    if (status.state === "stale") return `Live predictions updated ${status.staleMin} min ago (stale)${chk}`;
+    if (status.state === "reverted") return `Live data was ${status.staleMin} min old · showing scheduled times${chk}`;
+    if (status.state === "stale") return `Live predictions updated ${status.staleMin} min ago${chk}`;
     if (status.state === "loading") return `Checking live predictions… showing timetable meanwhile`;
     if (status.state === "live") return `From agency & timetable${chk}`;
     if (fallbackNote) return fallbackNote;
-    return LIVE?.key && LIVE?.deps ? `Scheduled timetable${chk}` : `Published timetable · live feed not connected`;
+    return LIVE?.key && LIVE?.deps ? `Scheduled timetable${chk}` : `Published timetable · live predictions unavailable`;
   }
   function depRowsHTML(keys, stopIds, opts = {}) {
     const now = pacificNow();
@@ -4396,9 +4399,9 @@
       const isLive = !!d.live && !d.reverted && !isCancelled;
       const isEst = !isLive && !isCancelled && d.isTp === false;
       const sourceText = isCancelled ? "Cancelled"
-        : (isLive && d.stale) ? `Live (${d.ageMin}m old)`
+        : (isLive && d.stale) ? `Live (${d.ageMin} min old)`
         : isLive ? "Live"
-        : isEst ? "Est."
+        : isEst ? "Estimated"
         : "Scheduled";
       const sourceCls = isCancelled ? " is-cancelled" : isLive ? (d.stale ? " is-stale" : " is-live") : isEst ? " is-est" : " is-sched";
       const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
@@ -4426,7 +4429,7 @@
     const codes = [...new Set(all.map((x) => x.code).filter(Boolean))];
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
     const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
-    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>Last stop</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
+    let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>Last stop</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
     if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop closed</strong> · Regular transit service is currently suspended</span></div>`;
     if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
@@ -4657,7 +4660,7 @@
 
     const heroText = heroEta
       ? heroEta.text
-      : (!depData?.schedLoaded ? "Loading timetable…" : (ds && !ds.active ? `No ${ds.dayName.toLowerCase()} service` : "No departures right now"));
+      : (!depData?.schedLoaded ? "Loading timetable…" : (ds && !ds.active ? noServiceText(ds) : "No departures right now"));
     const heroIsLive = !!(heroEta && heroEta.isLive && !stopClosed);
 
     const staleBadgeMin = Math.max(feedStatus.staleMin || 0, ...list.filter((d) => d.stale).map((d) => d.ageMin || 0), 2);
@@ -4665,7 +4668,7 @@
       : heroEta?.suspended ? "Suspended"
       : heroEta?.allCancelled ? "Cancelled"
       : hasLive ? "Live predictions"
-      : depData?.hasStale ? `Stale live (${staleBadgeMin}m old)`
+      : depData?.hasStale ? `Stale live (${staleBadgeMin} min old)`
       : feedStatus.state === "rate_limited" ? "Rate-limited · Timetable"
       : feedStatus.state === "offline" ? "Offline · Timetable"
       : feedStatus.state === "unavailable" ? "Live unavailable · Timetable"
@@ -4686,7 +4689,7 @@
       rowsHTML = list.map((d) => {
         const clock = d.clock || CLOCK.format(new Date(Date.now() + Math.max(0, d.t) * 1000));
         const srcLabel = d.cancelled ? "Cancelled"
-          : (d.isLive && d.stale) ? `Live (${d.ageMin}m old)`
+          : (d.isLive && d.stale) ? `Live (${d.ageMin} min old)`
           : d.isLive ? "Live prediction"
           : d.isTp === false ? "Estimated"
           : "Scheduled";
@@ -4719,7 +4722,7 @@
         </div>`;
     } else {
       const noTitle = ds && !ds.active
-        ? `No ${ds.dayName.toLowerCase()} service on this route`
+        ? noServiceText(ds, " on this route")
         : "No upcoming departures in the next 2 hours";
       const hintParts = [];
       if (depData?.lastClock) hintParts.push(`Last scheduled departure here today: ${depData.lastClock}`);
@@ -7164,7 +7167,7 @@
         const isCancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay));
         const isLive = !!d.live && !d.reverted && !isCancelled;
         const isEst = !isLive && !isCancelled && d.isTp === false;
-        const sourceText = isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin}m old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled";
+        const sourceText = isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin} min old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled";
         const sourceCls = isCancelled ? "is-cancelled" : isLive ? (d.stale ? "is-stale" : "is-live") : isEst ? "is-est" : "is-sched";
         const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
         const aria = `${routeTitle(d.r)}${g.dest ? ` to ${g.dest}` : ""}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${d.vid ? `, vehicle ${d.vid}` : ""}`;

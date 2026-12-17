@@ -285,19 +285,19 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await fp.locator('#stoplist button').nth(2).click();
       await fp.waitForTimeout(400);
       const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('Stale OBA prediction (>120s) shows Live (3m old) & Stale live (3m old)', /Stale live \(3m old\)/.test(staleTxt) && /Live \(3m old\)/.test(staleTxt), staleTxt.slice(0, 200));
+      check('Stale OBA prediction (>120s) shows Live (3 min old) & Stale live (3 min old)', /Stale live \(3 min old\)/.test(staleTxt) && /Live \(3 min old\)/.test(staleTxt), staleTxt.slice(0, 200));
 
       obaMode = 'one-old';
       await fp.locator('#stoplist button').nth(3).click();
       await fp.waitForTimeout(400);
       const oneOldTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('One old prediction among fresh ones: the card is not "(stale)", that row is', !/\(stale\)/.test(oneOldTxt) && /Stale live|\dm old/.test(oneOldTxt), oneOldTxt.slice(0, 260));
+      check('One old prediction among fresh ones: the card is not "(stale)", that row is', !/\(stale\)/.test(oneOldTxt) && /Stale live|\d min old/.test(oneOldTxt), oneOldTxt.slice(0, 260));
 
       obaMode = '429';
       await fp.locator('#stoplist button').nth(1).click();
       await fp.waitForTimeout(400);
       const err429 = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('HTTP 429 falls back cleanly to scheduled timetable with rate-limited notice', /Rate-limited/i.test(err429), err429.slice(0, 180));
+      check('HTTP 429 falls back cleanly to scheduled timetable with a too-many-requests notice', /too many requests/i.test(err429), err429.slice(0, 180));
       check('Fixed-clock dark suite has zero page errors', fErr.length === 0, fErr.join(' | '));
       await fixedCtx.close();
     }
