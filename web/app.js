@@ -7600,6 +7600,9 @@
     }
   }
 
+  // a trip from where you are: the same blue mark on the map and in the steps (the map's was a
+  // green "Start" while the steps showed a blue "Your location")
+  const MY_LOCATION_BADGE = { bg: "#2563eb", label: "Your location" };
   function getPlaceBadge(p) {
     if (!p) return { iconKind: "place", bg: "#007aff", label: "Location" };
     // What a thing is beats what its name sounds like ("Transit Center Bay 4" is not a bay,
@@ -9561,7 +9564,7 @@
     const origPt = [dirOrigin.lon, dirOrigin.lat];
     const destPt = [dirDest.lon, dirDest.lat];
 
-    const origBadge = dirOrigin.isLocation ? { bg: "#10b981", label: "Start" } : (dirOrigin.badge || getPlaceBadge(dirOrigin));
+    const origBadge = dirOrigin.isLocation ? MY_LOCATION_BADGE : (dirOrigin.badge || getPlaceBadge(dirOrigin));
     const destBadge = dirDest.badge || getPlaceBadge(dirDest);
 
     ptFeatures.push({
@@ -10038,7 +10041,7 @@
       </div>`;
     }).join("");
 
-    const origBadge = dirOrigin.isLocation ? { bg: "#2563eb", label: "Your location" } : (dirOrigin.badge || getPlaceBadge(dirOrigin));
+    const origBadge = dirOrigin.isLocation ? MY_LOCATION_BADGE : (dirOrigin.badge || getPlaceBadge(dirOrigin));
     const destBadge = dirDest.badge || getPlaceBadge(dirDest);
     const origIconHtml = `<span class="step-icon" style="background:${origBadge.bg};color:#fff;font-size:14px">${poiIconSVG(origBadge.iconKind || poiKindFromBadge(origBadge), 15)}</span>`;
     const destIconHtml = `<span class="step-icon" style="background:${destBadge.bg};color:#fff;font-size:14px">${poiIconSVG(destBadge.iconKind || poiKindFromBadge(destBadge), 15)}</span>`;
@@ -10703,7 +10706,7 @@
       items.push({
         kind: "currloc",
         name: "Your current location",
-        desc: userCoords ? "GPS location available" : "Acquire GPS fix",
+        desc: userCoords ? "Where you are now" : "Asks for your location once",
         action: () => {
           const field = dirActiveField;
           hideDirSuggestionsBox();
