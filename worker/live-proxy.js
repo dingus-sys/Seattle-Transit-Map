@@ -2,8 +2,10 @@
 //
 // The page asks this Worker instead of OneBusAway and WSDOT directly, with "proxy" where a key
 // would go. The Worker swaps in the real key (stored as a Worker secret), forwards the request,
-// and returns the answer. It only forwards the API paths the map uses, and only for pages on the
-// allowed sites, so the Worker can't be used as an open proxy for the keys.
+// and returns the answer. It only forwards the API paths the map uses, so the keys can't reach any
+// other part of those APIs, and only for pages on the allowed sites, so another website can't use
+// it from its visitors' browsers. Origin and Referer are headers a script outside a browser can set
+// itself: that check stops other sites, not someone determined to call the same few read-only paths.
 //
 // Secrets (Worker > Settings > Variables and Secrets, type "Secret"):
 //   OBA_API_KEY   OneBusAway Puget Sound key
@@ -70,7 +72,8 @@ export default {
 
     const url = new URL(request.url);
     const [, name, ...rest] = url.pathname.split("/");
-    const up = UPSTREAMS[name];
+    // own keys only: "/constructor/..." found Object's inherited constructor and the Worker threw
+    const up = Object.hasOwn(UPSTREAMS, name) ? UPSTREAMS[name] : null;
     const path = "/" + rest.join("/");
     if (!up || !up.paths.some((re) => re.test(path))) return reply("not found", 404, origin);
 
