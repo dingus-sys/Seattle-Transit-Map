@@ -20,6 +20,13 @@ Use the theme variables; they switch with light and dark mode, so a component ne
 | `--panel-bg`, `--panel-sub`, `--panel-border`, `--hair` | | | the side panel and its rows |
 | `--glass`, `--glass-solid`, `--rim`, `--shadow` | | | the "liquid glass" floating controls |
 
+**Status has three colours, everywhere.** Good / on time / live / every day: `--live-fg`.
+Late by a little, busy, detour, part-time, steep, stale: `--warn-fg`. Late, closed, suspended,
+cancelled, delete: `--cancel-fg`. Tints are `color-mix(in srgb, var(--x) 10-18%, transparent)`.
+Vehicle status, occupancy, alerts, suspended stops and timetable pills all use them (Dec 17: they
+had five greens, five ambers and four reds, and dark-mode timetable alerts were dark red on dark).
+The one exception is `.stat-dot`: an 8px dot needs the bright #ff9500 / #ff3b30 to be seen.
+
 Route and service colours are data, not style: `CAT` and `LINE` in `web/geom.js` (Link, Swift,
 streetcar, ferries in their agencies' own colours) and `BIKE_KINDS` in `web/app.js`.
 
