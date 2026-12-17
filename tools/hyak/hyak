@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
 
+DEFAULT_MODEL = "qwen4:35b-a3b-q4_K_M"  # BAKEOFF.md
+
 def here(p):
     """Paths in task files are relative to the repository root."""
     return p if os.path.isabs(p) else os.path.join(REPO, p)
@@ -47,6 +49,9 @@ def state():
     out = ssh("cat ~/llm/worker.env 2>/dev/null", check=False)
     st = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
     st["READY"] = st.get("READY", "").strip('"').split()
+    # the bake-off winner answers when a request names no model, whatever order the job pulled them in
+    # (Dec 17: a job that pulled Laguna first sent a queue to it: 97 GB, half on the CPU, hours an answer)
+    st["DEFAULT"] = DEFAULT_MODEL if DEFAULT_MODEL in st["READY"] else (st["READY"] or [None])[0]
     if st.get("JOB"):
         q = ssh(f"squeue -h -j {st['JOB']} -o %T 2>/dev/null", check=False).strip()
         st["STATE"] = q or "ENDED"
@@ -94,7 +99,7 @@ def cmd_ask(a):
     st = state()
     if st.get("STATE") != "RUNNING" or not st["READY"]:
         sys.exit(f"hyak: worker not ready ({st.get('STATE', 'no job')}); `hyak status`")
-    model = a.model or st["READY"][0]
+    model = a.model or st["DEFAULT"]
     prompt = a.prompt if a.prompt is not None else sys.stdin.read()
     body = build(model, prompt, a.files, a.system, a.ctx, a.think)
     t0 = time.time()
@@ -155,7 +160,7 @@ def cmd_queue(a):
             continue
         t = json.loads(line)
         prompt = t.get("prompt") or open(here(t["prompt_file"])).read()
-        b = build(t.get("model") or a.model or st["READY"][0], prompt, t.get("files", []),
+        b = build(t.get("model") or a.model or st["DEFAULT"], prompt, t.get("files", []),
                   t.get("system", os.path.join(HERE, "system.md")), t.get("ctx", 65536), t.get("think", "default"))
         b["id"] = t["id"]
         out.append(json.dumps(b))
