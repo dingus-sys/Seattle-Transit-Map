@@ -4189,12 +4189,14 @@
   }
   function loadStopDepartures(obaId) {
     if (depCache.inflight.has(obaId)) return depCache.inflight.get(obaId);
+    // offline: say so without an in-flight entry. Inside the async body this returned before the
+    // finally that clears it, so the stop stayed "loading" and was never asked again once back online
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      depCache.lastErr = "offline";
+      depCache.byStop.set(obaId, { got: Date.now(), list: null, error: "offline" });
+      return Promise.resolve();
+    }
     const run = (async () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        depCache.lastErr = "offline";
-        depCache.byStop.set(obaId, { got: Date.now(), list: null, error: "offline" });
-        return;
-      }
       try {
         // no includeReferences=false here: on this server it makes the answer a bare "null"
         const r = await fetch(`${LIVE.deps}/${encodeURIComponent(obaId)}.json?key=${encodeURIComponent(LIVE.key)}`
@@ -4282,7 +4284,7 @@
       }
     }
     const maxAgeMs = Math.max(maxCacheAgeMs, maxPredAgeMs);
-    if (err && !hasEntries) return { state: err, loading, checkedAt, error: err, staleMin: 0 };
+    if (err && !hasEntries) return { state: err === "rate_limit" ? "rate_limited" : err, loading, checkedAt, error: err, staleMin: 0 };
     if (loading && !hasEntries) return { state: "loading", loading: true, checkedAt, error: null, staleMin: 0 };
     if (hasEntries && maxCacheAgeMs > LIVE_REVERT_MS) return { state: "reverted", loading, checkedAt, error: "stale", staleMin: Math.round(maxCacheAgeMs / 60000) };
     if (hasEntries && maxAgeMs > LIVE_STALE_MS) return { state: "stale", loading, checkedAt, error: null, staleMin: Math.max(2, Math.round(maxAgeMs / 60000)) };
@@ -4368,7 +4370,7 @@
     }
     if (!rawList.length) {
       const foot = liveStatusLineHTML(status, "Published timetable");
-      return `<div class="sc-foot">No departures in the next 90 minutes · ${esc(foot)}</div>`;
+      return `<div class="sc-foot">No departures in the next 2 hours · ${esc(foot)}</div>`;
     }
     const rows = rawList.slice(0, opts.limit || 6).map((d) => {
       const to = d.toName || placeName(d.to);
@@ -5336,7 +5338,7 @@
     toastTimer = setTimeout(() => {
       t.classList.remove("toast-in");
       t.classList.add("toast-out");
-      setTimeout(() => { t.hidden = true; }, 280);
+      toastTimer = setTimeout(() => { t.hidden = true; }, 280); // a new toast clears this too
     }, duration);
   }
 
