@@ -5168,9 +5168,16 @@
   function updatePanelToolState(view) {
     const ab = $("#toolAlertsBadge");
     if (ab) {
-      const nAl = alerts.list.length + alerts.road.length;
+      // red counts what the page opens on, Disruptions; without any, a grey count of the other transit
+      // notices. WSDOT's highway reports are on the page but not in the count (it said a red "166" for
+      // 9 disruptions, 73 changes and notices and 84 road reports)
+      const nDis = alerts.list.filter((a) => a.level === 2).length;
+      const nAl = nDis || alerts.list.length;
       ab.textContent = String(nAl);
       ab.hidden = !nAl;
+      ab.classList.toggle("is-quiet", !nDis);
+      const btn = $("#toolAlertsBtn");
+      if (btn) btn.setAttribute("aria-label", !alerts.list.length ? "Alerts" : nDis ? `Alerts: ${nWord(nDis, "disruption")}, ${alerts.list.length - nDis} other` : `Alerts: ${nWord(alerts.list.length, "notice")}`);
     }
     for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {
       const act = btn.dataset.tool === view;
@@ -5763,7 +5770,7 @@
     const alertRow = !LIVE ? "" : `<li><button class="row nav-row" id="openAlerts" type="button">
         <span class="icon al-row-ic">${alertIcon(nAl ? worst : 0)}</span>
         <span class="txt"><span class="name">Service alerts${nTransit ? `<span class="count">${nTransit}</span>` : ""}</span><span class="desc">${!alerts.got ? "Checking…" : !nAl ? alerts.failed ? "Some feeds unavailable" : "None right now"
-          : [nStop ? `${nStop} disruption${nStop === 1 ? "" : "s"}` : "", nChg ? `${nChg} change${nChg === 1 ? "" : "s"}` : "", nNotice ? `${nNotice} info` : "", nRoad ? `${nRoad} road` : ""].filter(Boolean).join(" · ")}</span></span>
+          : [nStop ? nWord(nStop, "disruption") : "", nChg ? nWord(nChg, "change") : "", nNotice ? nWord(nNotice, "notice") : "", nRoad ? `${nRoad} road` : ""].filter(Boolean).join(" · ")}</span></span>
         <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></li>`;
     const keys = LAYERS.filter((l) => KEY_NAME[l.key] && enabled.has(l.key));

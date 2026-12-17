@@ -576,6 +576,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   padding: 0 4px; border-radius: var(--r-pill); background: var(--cancel-bg); color: var(--cancel-fg);
   font: 700 var(--fs-caption2)/1 var(--font);
 }
+.tool-badge.is-quiet { background: var(--fill); color: var(--ink-2); }
 .num { font-variant-numeric: tabular-nums; }
 .dep-src { font-weight: 650; }
 .dep-src.is-live { color: var(--live-fg); }
