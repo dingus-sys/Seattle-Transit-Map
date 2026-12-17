@@ -11956,13 +11956,6 @@
         if (popup) closePopup();
         return;
       }
-      if (panelView === "corridor") {
-        panelView = "home";
-        corridorRoutes = [];
-        focusOff();
-        showHome();
-        return;
-      }
       clearSelection();
     });
     map.on("zoom", onZoom);
