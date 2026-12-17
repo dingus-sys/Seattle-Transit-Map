@@ -79,7 +79,7 @@ assert(appJs.includes('poiIconSVG("ferry_terminal", 18)'), 'Legend contains ferr
 assert(appJs.includes('poiIconSVG("transit_center", 18)'), 'Legend contains transit_center');
 assert(appJs.includes('poiIconSVG("station", 18)'), 'Legend contains station');
 assert(appJs.includes('poiIconSVG("pr", 18)'), 'Legend contains pr');
-console.log('PASS 8: Transit Map Guide & Legend lists all 4 distinct transit hub categories');
+console.log('PASS 8: Transit guide & legend lists all 4 distinct transit hub categories');
 
 // 6. Run getPlaceBadge itself: a place is what it is, not what its name sounds like
 {

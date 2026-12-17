@@ -1031,12 +1031,12 @@
   }
 
   const poiKindTitle = (kind) => ({
-    school: "College / University", hospital: "Hospital / Medical Center", stadium: "Stadium / Arena", sight: "Major Point of Interest",
-    park: "Park / Recreation", zoo: "Zoo / Aquarium", museum: "Museum / Culture", library: "Public Library", ferry: "Ferry Terminal", ferry_terminal: "Ferry Terminal", civic: "Civic Landmark",
+    school: "College / University", hospital: "Hospital / Medical center", stadium: "Stadium / Arena", sight: "Major point of interest",
+    park: "Park / Recreation", zoo: "Zoo / Aquarium", museum: "Museum / Culture", library: "Public library", ferry: "Ferry terminal", ferry_terminal: "Ferry terminal", civic: "Civic landmark",
     restaurant: "Restaurant / Dining", coffee: "Coffee / Cafe", market: "Market / Shopping", hotel: "Hotel / Lodging",
-    pr: "Park & Ride", park_and_ride: "Park & Ride", transit_center: "Transit Center / Transfer Station", transfer_station: "Transfer Station",
-    station: "Rail Station", rail_station: "Rail Station"
-  })[kind] || "Point of Interest";
+    pr: "Park & Ride", park_and_ride: "Park & Ride", transit_center: "Transit center / Transfer station", transfer_station: "Transfer station",
+    station: "Rail station", rail_station: "Rail station"
+  })[kind] || "Point of interest";
 
   const poiColor = (kind) => (theme === "dark" ? POI_COLOR_D : POI_COLOR)[kind] || "#3b82f6";
 
@@ -1306,7 +1306,7 @@
             <span>Trip from here</span>
           </button>
         </div>
-        <h3 class="section">Transit Connections</h3>
+        <h3 class="section">Transit connections</h3>
         <div class="dest-transit-card">
           <span class="dest-tr-icon">${poiIconSVG("bus", 18)}</span>
           <div class="dest-tr-text">
@@ -4420,7 +4420,7 @@
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
     const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
     let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service Suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>End of the line</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
-    if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop Closed</strong> · Regular transit service is currently suspended</span></div>`;
+    if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop closed</strong> · Regular transit service is currently suspended</span></div>`;
     if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
     h += `<div id="scDeps">${depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4, stopObj: s })}</div>`;
@@ -5393,11 +5393,11 @@
     const googleUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=transit`;
     const transitAppUrl = `https://transitapp.com/r?lat=${lat}&lon=${lon}`;
     return `<div class="dir-actions">
-      <span class="dir-label">Trip Directions</span>
+      <span class="dir-label">Directions</span>
       <div class="dir-app-btns">
         <button class="dir-inapp-btn dest press" type="button" data-dir-dest-lat="${lat}" data-dir-dest-lon="${lon}" data-dir-dest-name="${esc(name)}" data-dir-dest="${lat},${lon},${esc(name)}" aria-label="Plan trip to ${esc(name)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
-          <span>Plan Trip Here</span>
+          <span>Plan a trip here</span>
         </button>
         <button class="dir-inapp-btn orig press" type="button" data-dir-orig-lat="${lat}" data-dir-orig-lon="${lon}" data-dir-orig-name="${esc(name)}" data-dir-orig="${lat},${lon},${esc(name)}" aria-label="Trip from ${esc(name)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
@@ -5478,7 +5478,7 @@
   const SPECIAL_FILTERS = [
     { key: "favs", label: "Saved lines", color: () => "#ffcc00" },
     { key: "nightowl", label: "Night Owl", color: () => "#5e5ce6" },
-    { key: "snow", label: "Snow Routes", color: () => "#00c7be" },
+    { key: "snow", label: "Snow routes", color: () => "#00c7be" },
   ];
   const filterMemory = {};
 
@@ -5707,7 +5707,7 @@
       const html = `<div class="home-view">
         <div class="hero">
           <span class="icon" style="background:#ffcc00; color:#1a1a1a"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg></span>
-          <div><h2>Saved Lines &amp; Commutes</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
+          <div><h2>Saved routes, stops &amp; trips</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
         </div>
         <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved lines</b>.</p>
         <button type="button" class="fchip on" id="clearFavFilter" style="margin: 0 0 14px 0; background: var(--panel-sub); color: var(--ink);">${poiIconSVG("close", 13)} Show all transit lines on map</button>
@@ -5832,7 +5832,7 @@
         </button></li>
         <li><button class="row nav-row" id="openLegendGuide" type="button">
           <span class="icon">${poiIconSVG("legend", 18)}</span>
-          <span class="txt"><span class="name">Transit Map Guide &amp; Legend</span><span class="desc">Service levels, bus runs &amp; symbols</span></span>
+          <span class="txt"><span class="name">Transit guide &amp; legend</span><span class="desc">Service levels, bus runs &amp; symbols</span></span>
           <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button></li>
         ${throughRoutesHomeHTML}
@@ -5918,7 +5918,7 @@
       return `
         <div class="tr-guide-card" data-tr-preview="${esc(tr.ids.join(","))}" tabindex="0">
           <div class="tr-guide-header">
-            <span class="tr-time-tag">${esc(tr.time === "all-day" ? "All Day Service" : tr.time)}</span>
+            <span class="tr-time-tag">${esc(tr.time === "all-day" ? "All day" : tr.time)}</span>
           </div>
           <div class="tr-guide-pair">
             <div class="tr-col tr-route-item" data-tr-route="${esc(routes[0]?.id || "")}" tabindex="0" role="button" title="Highlight ${esc(routes[0] ? routeTitle(routes[0]) : "")}">
@@ -5932,7 +5932,7 @@
           </div>
           <p class="tr-guide-desc">${esc(tr.desc)}</p>
           <div class="tr-guide-actions">
-            ${routes.map((r) => `<button type="button" class="tr-partner-btn press" data-tr-select="${esc(r.id)}" title="Follow ${esc(routeTitle(r))}">${badgeHTML(r)} <span>View Line</span></button>`).join("")}
+            ${routes.map((r) => `<button type="button" class="tr-partner-btn press" data-tr-select="${esc(r.id)}" title="Follow ${esc(routeTitle(r))}">${badgeHTML(r)} <span>View route</span></button>`).join("")}
           </div>
         </div>`;
     }).join("");
@@ -5942,7 +5942,7 @@
         <div class="hero">
           <span class="icon" style="background:#059669;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:12px">${poiIconSVG("transfer", 20)}</span>
           <div>
-            <h2>Stay on the Bus</h2>
+            <h2>Stay on board</h2>
             <p>Direct downtown transfer pairs</p>
           </div>
         </div>
@@ -6072,7 +6072,7 @@
         <div class="hero">
           <span class="icon guide-hero-ic">${poiIconSVG("legend", 26)}</span>
           <div>
-            <h2>Transit Map Guide & Legend</h2>
+            <h2>Transit guide & legend</h2>
             <p>Service types, service levels and the symbols on the map</p>
           </div>
         </div>
@@ -6088,7 +6088,7 @@
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">Frequent Bus Service</h3>
+            <h3 class="legend-sec-title">Frequent bus service</h3>
             <div class="legend-row">
               <span class="legend-swatch" style="background:${freqColor};height:5px"></span>
               <div><strong>Frequent bus route</strong><br><span class="muted">Runs every 10–15 minutes or better, all day every day</span></div>
@@ -6100,7 +6100,7 @@
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">All Day Service (Every 20–60 min)</h3>
+            <h3 class="legend-sec-title">All-day service (every 20–60 min)</h3>
             <div class="legend-row">
               <span class="legend-swatch" style="background:${busBlue};height:4px"></span>
               <div><strong>Main route</strong><br><span class="muted">Standard all-day service most of the day</span></div>
@@ -6111,12 +6111,12 @@
             </div>
             <div class="legend-row">
               <span class="legend-swatch" style="background:${freqColor};height:3px"></span>
-              <div><strong>Infrequent section of Frequent route</strong><br><span class="muted">Outlying branch with reduced off-peak frequency</span></div>
+              <div><strong>Infrequent section of frequent route</strong><br><span class="muted">Outlying branch with reduced off-peak frequency</span></div>
             </div>
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">Special & On-Demand Service</h3>
+            <h3 class="legend-sec-title">Special & on-demand service</h3>
             <div class="legend-row">
               <span class="legend-swatch dashed" style="color:${peakColor};height:3px"></span>
               <div><strong>Peak-only bus</strong><br><span class="muted">Weekday commute hours only</span></div>
@@ -6140,7 +6140,7 @@
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">Bus Runs & Badge Types</h3>
+            <h3 class="legend-sec-title">Bus runs & badge types</h3>
             <div class="legend-row">
               <div class="legend-badge-sample">
                 <span class="badge" style="background:${busBlue};color:#fff"><span class="bt">128</span></span>
@@ -6158,7 +6158,7 @@
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">Through-Routes (Stay on the Bus)</h3>
+            <h3 class="legend-sec-title">Through-routes (stay on board)</h3>
             <div class="legend-row">
               <span class="legend-inline-icon">${poiIconSVG("transfer", 18)}</span>
               <div><strong>Direct downtown transfers</strong><br><span class="muted">Paired routes that continue through Downtown Seattle without a transfer or second fare</span></div>
@@ -6167,18 +6167,18 @@
           </div>
 
           <div class="legend-section">
-            <h3 class="legend-sec-title">Connections & Points of Interest</h3>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("star", 18)}</span> <div><strong>Point of Interest</strong> · Sights, waterfront, Space Needle</div></div>
+            <h3 class="legend-sec-title">Connections & points of interest</h3>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("star", 18)}</span> <div><strong>Point of interest</strong> · Sights, waterfront, Space Needle</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("school", 18)}</span> <div><strong>College / University</strong> · UW, Seattle U, SPU, SCC, Bellevue College</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("hospital", 18)}</span> <div><strong>Hospital / Medical Center</strong> · Harborview, Swedish, Children's, UWMC</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("hospital", 18)}</span> <div><strong>Hospital / Medical center</strong> · Harborview, Swedish, Children's, UWMC</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("stadium", 18)}</span> <div><strong>Stadium / Arena</strong> · Lumen Field, T-Mobile Park, Climate Pledge</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("library", 18)}</span> <div><strong>Public Library</strong> · Seattle Central Library & regional branches</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("park", 18)}</span> <div><strong>Park / Green Space</strong> · Discovery Park, Green Lake, Seward Park</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("ferry_terminal", 18)}</span> <div><strong>Ferry Terminal</strong> · Colman Dock Pier 52, Bainbridge, Bremerton, Kingston, Pier 50</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("transit_center", 18)}</span> <div><strong>Transit Center & Transfer Hub</strong> · Bellevue TC, Mountlake Terrace, Federal Way</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("station", 18)}</span> <div><strong>Rail Station</strong> · Link Light Rail 1, 2 &amp; T Lines, Sounder &amp; Amtrak</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("library", 18)}</span> <div><strong>Public library</strong> · Seattle Central Library & regional branches</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("park", 18)}</span> <div><strong>Park / Green space</strong> · Discovery Park, Green Lake, Seward Park</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("ferry_terminal", 18)}</span> <div><strong>Ferry terminal</strong> · Colman Dock Pier 52, Bainbridge, Bremerton, Kingston, Pier 50</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("transit_center", 18)}</span> <div><strong>Transit center & transfer hub</strong> · Bellevue TC, Mountlake Terrace, Federal Way</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("station", 18)}</span> <div><strong>Rail station</strong> · Link Light Rail 1, 2 &amp; T Lines, Sounder &amp; Amtrak</div></div>
             <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("pr", 18)}</span> <div><strong>Park & Ride</strong> · Commuter parking garages & lots (Northgate, Eastgate)</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("bike", 18)}</span> <div><strong>Bicycle Facilities</strong> · SDOT, county trails &amp; OSM: bike lanes, greenways, sharrows &amp; multi-use trails (the "i" in the bike key explains each)</div></div>
+            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("bike", 18)}</span> <div><strong>Bike facilities</strong> · SDOT, county trails &amp; OSM: bike lanes, greenways, sharrows &amp; multi-use trails (the "i" in the bike key explains each)</div></div>
           </div>
         </div>
       </div>`;
@@ -7172,7 +7172,7 @@
     const isFerry = s.kind === "ferry" || s.id.includes("wsf") || s.id.includes("ferry") || /ferry|water taxi|colman dock|pier 50|pier 52/i.test(s.name);
     const isTc = /transit center|transfer center|transfer station/i.test(s.name);
     const isRail = s.kind === "station" || rs.some((r) => ["link", "sounder", "amtrak"].includes(r.cat));
-    const kind = isFerry ? "Ferry terminal" : isTc ? "Transit Center / Transfer Hub" : isRail ? "Rail Station" : (s.code ? `Bus stop #${s.code}` : "Bus stop");
+    const kind = isFerry ? "Ferry terminal" : isTc ? "Transit center / Transfer hub" : isRail ? "Rail station" : (s.code ? `Bus stop #${s.code}` : "Bus stop");
     const fav = isFav("stop", s.id);
     const keys = [...new Set([s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))])];
     const stopIds = stopIdsOf(s);
@@ -7185,14 +7185,14 @@
       <div class="stop-susp-banner is-moved">
         <span class="susp-icon">${poiIconSVG("alert", 16)}</span>
         <div>
-          <strong>Stop Moved</strong>
+          <strong>Stop moved</strong>
           <p>Buses still serve this stop, from a temporary spot nearby. The notice below says where.</p>
         </div>
       </div>` : isSusp ? `
       <div class="stop-susp-banner">
         <span class="susp-icon">${poiIconSVG("alert", 16)}</span>
         <div>
-          <strong>Service Suspended · Stop Temporarily Closed</strong>
+          <strong>Service suspended · Stop temporarily closed</strong>
           <p>Buses are currently bypassing or not serving this stop due to an active service disruption or detour.</p>
         </div>
       </div>` : "";
@@ -7358,7 +7358,7 @@
       kind: "guide",
       id: "guide-legend",
       view: "legend",
-      title: "Transit Map Guide & Legend",
+      title: "Transit guide & legend",
       desc: "Service levels, bus runs, infrequent routes, dashed lines & badge symbols",
       icon: "book",
       key: "transit map guide legend symbols key bus runs everyday not everyday part-time frequent infrequent peak dashed line help explanation".toLowerCase()
@@ -7367,7 +7367,7 @@
       kind: "guide",
       id: "guide-through-routes",
       view: "through-routes",
-      title: "Stay on the Bus · Through Routes",
+      title: "Stay on board · Through-routes",
       desc: "Direct transfers through Downtown Seattle (Routes 1/14, 2/13, 5/21, 24/33/124, 28/131/132)",
       icon: "transfer",
       key: "stay on the bus through routes pairs transfer downtown seattle direct connection continuation 1 14 2 13 5 21 24 33 124 28 131 132".toLowerCase()
@@ -7552,7 +7552,7 @@
     const r = (BIKES && BIKES.routes[b]) || {}, f = bikeRouteFeature(b), p = f.properties, k = r.k || "trail";
     const [kindName, col] = [bikeKindName(k, p), (BIKE_KIND[k] || BIKE_KIND.trail)[1]];
     const icon = bikeIcon(k, 17);
-    const statusBadge = p.status === "UNDERCONS" ? ` · <span class="incline-badge" style="background:#fbbf24;color:#78350f">Under Construction</span>` : "";
+    const statusBadge = p.status === "UNDERCONS" ? ` · <span class="incline-badge" style="background:#fbbf24;color:#78350f">Under construction</span>` : "";
     const title = bikeTitle(b, here) || p.name || "Bike route", net = bikeNetLine(b, title, true);
     const herePart = net ? `<p class="trail-meta">${net}</p>`
       : here && here.name && here.one !== false && here.name !== r.n ? `<p class="trail-meta">Here: <strong>${esc(here.name)}</strong></p>` : "";
@@ -7598,7 +7598,7 @@
       <h3>${poiIconSVG("pr", 18)} ${esc(pr.name)}</h3>
       <p class="trail-meta"><strong>${pr.stalls} Parking Stalls</strong> · ${esc(pr.agency)}</p>
       <p>${poiIconSVG("bike", 14)} <strong>Bicycle Parking:</strong> ${esc(pr.bikes)}</p>
-      <p>${poiIconSVG("bus", 14)} <strong>Transit Connections:</strong> ${esc(pr.transit)}</p>
+      <p>${poiIconSVG("bus", 14)} <strong>Transit connections:</strong> ${esc(pr.transit)}</p>
       <div style="margin-top:10px">${directionsHTML(pr.lat, pr.lon, pr.name)}</div>
       <p class="foot" style="margin-top:6px">Regional commuter park & ride. BikeLink lockers offer secure on-demand bike parking via app or smartcard.</p>
     </div>`;
@@ -7631,9 +7631,9 @@
     // What a thing is beats what its name sounds like ("Transit Center Bay 4" is not a bay,
     // "Station Garage Park & Ride" is not a park).
     if (p.kind === "pr") return { iconKind: "pr", bg: "#0284c7", label: "Park & Ride" };
-    if (p.kind === "stop") return p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit Center" } : { iconKind: "bus", bg: "#2563eb", label: "Bus stop" };
-    if (p.kind === "station") return p.isFerry ? { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry Terminal" }
-      : p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit Center" } : { iconKind: "station", bg: "#059669", label: "Rail Station" };
+    if (p.kind === "stop") return p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit center" } : { iconKind: "bus", bg: "#2563eb", label: "Bus stop" };
+    if (p.kind === "station") return p.isFerry ? { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry terminal" }
+      : p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit center" } : { iconKind: "station", bg: "#059669", label: "Rail station" };
     if (p.kind === "trail") return { iconKind: "bike", bg: "#059669", label: "Trail" };
     const k = (p.osm_key || p.class || "").toLowerCase();
     const v = (p.osm_value || p.type || "").toLowerCase();
@@ -7647,7 +7647,7 @@
     }
     // 2. Ferry Terminals & Marine Docks
     if (v === "ferry_terminal" || k === "ferry" || /\b(ferry|colman dock|water taxi|pier 50|pier 52|fauntleroy|bainbridge ferry|bremerton ferry|kingston ferry|edmonds ferry|mukilteo ferry)\b/i.test(str)) {
-      return { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry Terminal" };
+      return { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry terminal" };
     }
     // 3. Marinas & Boat Launches
     if (v === "marina" || /\b(marina|boat launch|yacht club|boat ramp)\b/i.test(str)) {
@@ -7667,11 +7667,11 @@
     }
     // 7. Dog Parks
     if (v === "dog_park" || /\b(dog park|off-leash|dog area)\b/i.test(str)) {
-      return { iconKind: "dog", bg: "#10b981", label: "Dog Park" };
+      return { iconKind: "dog", bg: "#10b981", label: "Dog park" };
     }
     // 8. Golf Courses
     if (v === "golf_course" || /\b(golf course|golf club|driving range|golf links)\b/i.test(str)) {
-      return { iconKind: "golf", bg: "#15803d", label: "Golf Course" };
+      return { iconKind: "golf", bg: "#15803d", label: "Golf course" };
     }
     // 9. Lakes, Rivers, Bays & Water Bodies
     if (k === "water" || k === "waterway" || v === "lake" || v === "water" || v === "river" || v === "bay" || /\b(lake|pond|river|canal|creek|sound|bay\b|reservoir|lake washington|lake union|green lake|puget sound|elliott bay)\b/i.test(str)) {
@@ -7715,7 +7715,7 @@
     }
     // 19. Music Venues
     if (v === "nightclub" || /\b(music hall|showbox|neumos|jazz alley|ballroom)\b/i.test(str)) {
-      return { iconKind: "music", bg: "#8b5cf6", label: "Music Venue" };
+      return { iconKind: "music", bg: "#8b5cf6", label: "Music venue" };
     }
     // 20. Observation Towers, Bridges & Peaks
     if (/\b(space needle|smith tower|columbia center|tower)\b/i.test(str) || v === "tower") {
@@ -7745,11 +7745,11 @@
     }
     // 25. Post Office
     if (v === "post_office" || /\b(post office|usps|fedex|ups store)\b/i.test(str)) {
-      return { iconKind: "post", bg: "#0284c7", label: "Post Office" };
+      return { iconKind: "post", bg: "#0284c7", label: "Post office" };
     }
     // 26. Places of Worship
     if (v === "place_of_worship" || /\b(church|cathedral|temple|mosque|synagogue|chapel|parish)\b/i.test(str)) {
-      return { iconKind: "worship", bg: "#7e22ce", label: "Place of Worship" };
+      return { iconKind: "worship", bg: "#7e22ce", label: "Place of worship" };
     }
     // 27. Civic / Government
     if (v === "townhall" || v === "courthouse" || v === "police" || v === "fire_station" || /\b(city hall|courthouse|justice center|convention center|police|fire station)\b/i.test(str)) {
@@ -7765,13 +7765,13 @@
     }
     // 30. Stations & Transit
     if (/\b(transit center|transfer center|transfer station|multimodal hub|transit hub)\b/i.test(str) || (p.kind === "station" && /transit center/i.test(p.name || ""))) {
-      return { iconKind: "transit_center", bg: "#7c3aed", label: "Transit Center" };
+      return { iconKind: "transit_center", bg: "#7c3aed", label: "Transit center" };
     }
     if (p.kind === "station" || v === "station" || /\b(station|link light rail|sounder|amtrak)\b/i.test(str)) {
-      return { iconKind: "station", bg: "#059669", label: "Rail Station" };
+      return { iconKind: "station", bg: "#059669", label: "Rail station" };
     }
     if (p.kind === "stop") {
-      return { iconKind: "bus", bg: "#2563eb", label: "Bus Stop" };
+      return { iconKind: "bus", bg: "#2563eb", label: "Bus stop" };
     }
     if (p.kind === "pr" || /\b(park and ride|park & ride|p&r|station garage|transit garage)\b/i.test(str)) {
       return { iconKind: "pr", bg: "#0284c7", label: "Park & Ride" };
@@ -10230,7 +10230,7 @@
         </div>
         <p class="planner-sub">From ${esc(origTitle)} to ${esc(destTitle)} · ${esc(plannerTimeLabel(cur.planningTime))} (Seattle time)</p>
       </div>
-      <h3 class="section">Trip Options</h3>
+      <h3 class="section">Trip options</h3>
       ${cardsHtml}
       <h3 class="section" style="margin-top:16px">Step-by-step</h3>
       <div class="planner-summary-card">
@@ -11464,7 +11464,7 @@
     function routeServiceDesc(r) {
       if (!r) return "";
       if (isRouteSuspended(r)) {
-        return `<div class="tt-service-info"><span class="tt-sched suspended">${poiIconSVG("alert", 13)} Service Suspended · Temporarily closed</span></div>`;
+        return `<div class="tt-service-info"><span class="tt-sched suspended">${poiIconSVG("alert", 13)} Service suspended · Temporarily closed</span></div>`;
       }
       let catText = "";
       const w = depTimeSummary(r);
@@ -11674,7 +11674,7 @@
             highlightStop(null);
             const dObj = KEY_DESTINATIONS.find((k) => k.id === dp.id);
             const icon = poiIconSVG(dObj ? dObj.kind : "place", 15);
-            const kindText = dObj ? poiKindTitle(dObj.kind) : "Point of Interest";
+            const kindText = dObj ? poiKindTitle(dObj.kind) : "Point of interest";
             tipShow("dest:" + dp.id, `<div class="tt-dest"><span class="tt-dest-name poi-tooltip-name">${icon} ${esc(dp.name || dp.short)}</span><span class="tt-dest-kind">${esc(kindText)}</span>${dp.transit ? `<span class="tt-dest-tr">${poiIconSVG("bus", 13)} ${esc(dp.transit)}</span>` : ""}<span class="tt-more">Tap for navigation and details</span></div>`, "", ev(e),
               { on: (pt) => map.queryRenderedFeatures(box(pt, 8), { layers: DESTINATION_LAYER_IDS.filter((l) => map.getLayer(l)) }).some((h) => h.properties.id === dp.id), click: () => { if (dObj) showDestinationPopup(dObj); } });
             return;
@@ -12801,7 +12801,7 @@
     const topStops = candidateStops.slice(0, 6);
     if (!topStops.length) {
       setPanelShell("nearby", "Departures near you", () => { closeAllToHome(); openSheet("peek"); });
-      setView(`<div class="hero"><span class="stop-glyph big" aria-hidden="true"></span><div><h2>Nearby Departures</h2><p>No stops within 1.2 km</p></div></div>
+      setView(`<div class="hero"><span class="stop-glyph big" aria-hidden="true"></span><div><h2>Departures near you</h2><p>No stops within 1.2 km</p></div></div>
         <p class="hint">You may be outside the Seattle regional transit network. Pan to Seattle, Bellevue, Tacoma, or Everett to view routes.</p>`);
       openSheet("half");
       return;
@@ -12857,7 +12857,7 @@
     setPanelShell("nearby", "Departures near you", () => { closeAllToHome(); openSheet("peek"); });
     const html = `<div class="hero">
         <span class="stop-glyph big" aria-hidden="true"></span>
-        <div><h2>Nearby Departures</h2><p>Closest transit stops</p></div>
+        <div><h2>Departures near you</h2><p>Closest transit stops</p></div>
       </div>
       <div class="nearby-list">${cards}</div>
       <p class="foot">Live countdowns update automatically from agency tracking when available.</p>`;

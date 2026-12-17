@@ -896,7 +896,7 @@ class TestTier2BoundaryAndCornerCases(E2EBaseTestCase):
     def test_t2_f8_05_through_route_search_support(self):
         """F8 Boundary: Search indexing includes through-routes guide."""
         self.assertIn("guide-through-routes", self.app_js)
-        self.assertIn("Stay on the Bus", self.app_js)
+        self.assertIn("Stay on board", self.app_js)
 
     # --- Feature F9: Badges & Suspended Boundaries ---
     def test_t2_f9_01_zero_trips_suspended_route(self):
