@@ -2121,6 +2121,7 @@
   // the same as three small figures, narrow enough to sit beside a destination in a stop
   // card's row: one for seats, two once riders are standing, three when it's packed or full
   function occMeter(code) {
+    if (code == null) return "";
     const n = code <= 2 ? 1 : code <= 3 ? 2 : 3;
     const person = (i) => `<g transform="translate(${i * 6} 0)" opacity="${i < n ? 1 : 0.28}"><circle cx="2.5" cy="2" r="1.8"/>`
       + `<path d="M0 10V7.6C0 6.1 1.1 5 2.5 5S5 6.1 5 7.6V10z"/></g>`;
@@ -7268,7 +7269,7 @@
     const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
     const bayBadge = bayMatch ? `<span class="bay-pill">Bay ${esc(bayMatch[1])}</span>` : "";
     const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
-    const elevatorHTML = isRail ? `<a class="elevator-link press" href="https://www.soundtransit.org/ride-with-us/service-alerts" target="_blank" rel="noopener">Live Station Elevators & Escalators Status ${poiIconSVG("external", 12)}</a>` : "";
+    const elevatorHTML = isRail ? `<a class="elevator-link press" href="https://www.soundtransit.org/ride-with-us/service-alerts" target="_blank" rel="noopener">Live station elevators &amp; escalators status ${poiIconSVG("external", 12)}</a>` : "";
     const isSusp = stopIsSuspended(s.id), isMoved = !isSusp && stopIsMoved(s.id);
     const suspBanner = isMoved ? `
       <div class="stop-susp-banner is-moved">

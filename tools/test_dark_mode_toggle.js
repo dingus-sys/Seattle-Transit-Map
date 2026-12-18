@@ -88,11 +88,17 @@ assert(cssCode.includes("#map canvas { background: var(--map); }"),
 
 console.log("PASS 4: #map and canvas CSS backgrounds match theme variable");
 
-// 5. Verify no platform emoji introduced
+// 5. Verify startup theme sync before map/theme initialization (light OS + saved dark preference)
+const initIdx = appCode.indexOf("const savedInitTheme = store.get(\"theme\", \"\");");
+const letMapIdx = appCode.indexOf("let map, theme = themeName();");
+assert(initIdx !== -1 && letMapIdx !== -1 && initIdx < letMapIdx,
+  "Saved theme preference must restore data-theme before `let map, theme = themeName()` runs");
+
+// 6. Verify no platform emoji introduced
 const EMOJI_REGEX = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 assert(!EMOJI_REGEX.test(applyThemeBody), "No platform emoji in applyTheme");
 assert(!EMOJI_REGEX.test(themeBtnSection), "No platform emoji in themeBtn setup");
 
-console.log("PASS 5: Zero platform emoji in theme code");
+console.log("PASS 5 & 6: Startup theme ordering & zero platform emoji verified");
 
 console.log("\nALL DARK MODE TOGGLE & BASEMAP THEME SYNC CHECKS PASSED!");
