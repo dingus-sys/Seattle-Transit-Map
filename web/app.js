@@ -5772,7 +5772,7 @@
       const snowRoutes = ROUTES.filter((r) => isSnowRoute(r) && LINEIDX[r.id] != null).sort(tagOrder);
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#00c7be; color:#fff"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
+          <span class="icon" style="background:#00c7be; color:#1d1d1f"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
@@ -6168,15 +6168,15 @@
             <h3 class="legend-sec-title">Bus runs & badge types</h3>
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge" style="background:${busBlue};color:#fff"><span class="bt">128</span></span>
-                <span class="badge" style="background:${freqColor};color:#fff"><span class="bt">44</span></span>
+                <span class="badge" style="background:${busBlue};color:${lum(busBlue) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">128</span></span>
+                <span class="badge" style="background:${freqColor};color:${lum(freqColor) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">44</span></span>
               </div>
               <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
             </div>
 
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge suspended" style="background:${busBlue};color:#fff"><span class="bt">111</span></span>
+                <span class="badge suspended" style="background:${busBlue};color:${lum(busBlue) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">111</span></span>
               </div>
               <div><strong>Suspended service</strong><br><span class="muted">Line through badge or red stop circle indicates closed/suspended service</span></div>
             </div>
@@ -7928,11 +7928,11 @@
       }
       if (it.kind === "pr") {
         const pr = it.pr;
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#0284c7;color:#fff">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${pr.stalls} stalls · ${esc(pr.bikes)}</span></span></button>`;
+        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#0284c7;color:#fff">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${nWord(pr.stalls, "stall")} · ${esc(pr.bikes)}</span></span></button>`;
       }
       if (it.kind === "hill") {
         const h = it.hill;
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#f59e0b;color:#fff">${poiIconSVG("alert", 17)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
+        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#f59e0b;color:#1d1d1f">${poiIconSVG("alert", 17)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
       }
       if (it.kind === "address") {
         const p = it.place;
@@ -7950,7 +7950,7 @@
       if (it.kind === "stop") {
         const isTc = /transit center|transfer center/i.test(it.s.name);
         if (isTc) {
-          return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#7c3aed;color:#fff">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit Center Bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
+          return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#7c3aed;color:#fff">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit center bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
         }
         const sub = [it.s.code ? `Bus stop #${it.s.code}` : "Bus stop", it.agency].filter(Boolean).join(" · ");
         return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="stop-glyph" aria-hidden="true"></span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;

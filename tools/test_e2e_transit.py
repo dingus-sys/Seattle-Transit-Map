@@ -417,10 +417,10 @@ class TestTier1FeatureCoverage(E2EBaseTestCase):
 
     # --- Feature F7: WebGL Ribbon Layouts & GPU Shaders ---
     def test_t1_f7_01_ribbon_check_runner_passes(self):
-        """F7: tools/ribbon_check.js passes all 8 shader mesh checks."""
+        """F7: tools/ribbon_check.js passes all 9 shader mesh checks."""
         res = run_node_script(ROOT / "tools" / "ribbon_check.js")
         self.assertEqual(res.returncode, 0, f"ribbon_check.js failed:\n{res.stderr}")
-        self.assertIn("8/8 passed", res.stdout)
+        self.assertIn("9/9 passed", res.stdout)
 
     def test_t1_f7_02_ribbon_stride_and_mesh_format(self):
         """F7: Ribbon meshes compile with standard stride 10 vertex layout."""
@@ -1264,7 +1264,7 @@ class TestTier4RealWorldScenarios(E2EBaseTestCase):
 
         res_ribbon = run_node_script(ROOT / "tools" / "ribbon_check.js")
         self.assertEqual(res_ribbon.returncode, 0)
-        self.assertIn("8/8 passed", res_ribbon.stdout)
+        self.assertIn("9/9 passed", res_ribbon.stdout)
 
 
 if __name__ == "__main__":
