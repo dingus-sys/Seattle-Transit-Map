@@ -70,6 +70,8 @@ def cmd_up(a):
     subprocess.run(["scp", "-q", sb, os.path.join(HERE, "queue_runner.py"), f"{HOST}:llm/"], check=True)
     exp = "ALL" + (f",MODELS={a.models}" if a.models else "")
     opts = f"--partition={a.partition} --gpus={a.gpus} --time={a.time} --export={shlex.quote(exp)}"
+    if a.constraint:
+        opts += f" --constraint={shlex.quote(a.constraint)}"
     if a.partition.startswith("ckpt"):
         opts += " --requeue"
     job = ssh(f"mkdir -p ~/llm && cd ~ && rm -f llm/worker.env && sbatch --parsable {opts} llm/worker.sbatch").strip()
@@ -216,6 +218,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("up"); u.set_defaults(f=cmd_up)
     u.add_argument("--models"); u.add_argument("--partition", default="gpu-l40")
+    u.add_argument("--constraint")
     u.add_argument("--gpus", default="1"); u.add_argument("--time", default="8:00:00")
     sub.add_parser("status").set_defaults(f=cmd_status)
     sub.add_parser("models").set_defaults(f=cmd_models)

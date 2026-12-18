@@ -6,8 +6,8 @@
 #SBATCH --account=stf
 #SBATCH --partition=gpu-l40
 #SBATCH --gpus=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32G
 #SBATCH --time=8:00:00
 #SBATCH --output=llm/worker-%j.log
 set -uo pipefail

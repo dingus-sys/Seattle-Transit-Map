@@ -57,10 +57,10 @@ const WIDE_FONT = '*{font-family:Verdana,"DejaVu Sans",sans-serif !important}';
         const pk = await page.evaluate(() => {
           const p = document.querySelector('#dirCustomPicker'), pr = document.querySelector('.cal-presets');
           const r = p && p.getBoundingClientRect();
-          return r ? { left: r.left, right: r.right, presets: pr ? pr.scrollWidth - pr.clientWidth : 0 } : null;
+          return r && r.width > 0 ? { left: r.left, right: r.right, presets: pr ? pr.scrollWidth - pr.clientWidth : null } : null;
         });
         check(`${w}x${h}${font ? " wide font" : ""} date picker fits the screen`, pk && pk.left >= 0 && pk.right <= w, JSON.stringify(pk));
-        check(`${w}x${h}${font ? " wide font" : ""} date picker's quick picks fit`, pk && pk.presets <= 1, pk && String(pk.presets));
+        check(`${w}x${h}${font ? " wide font" : ""} date picker's quick picks fit`, pk && pk.presets !== null && pk.presets <= 1, pk && String(pk.presets));
       }
       check(`${w}x${h}${font ? " wide font" : ""} no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
       await ctx.close();

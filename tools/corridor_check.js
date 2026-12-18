@@ -29,7 +29,7 @@
     }
     if (target) break;
   }
-  check('a busy corridor has one solid band per service type', a.lastFeats().every((f) => f.properties.r === -1));
+  check('a busy corridor has one solid band per service type', a.lastFeats().length > 0 && a.lastFeats().every((f) => f.properties.r === -1));
   check('busy street exposes more than sixteen routes', !!target, target ? String(target.routes.length) : 'No unobstructed busy band found');
   if (!target) return { passed: results.filter((r) => r.ok).length, total: results.length, results };
   m.fire('click', { point: target.point, lngLat: m.unproject(target.point), originalEvent: { clientX: target.point.x, clientY: target.point.y } }); await idle();
@@ -39,8 +39,8 @@
   }
   const rows = () => [...document.querySelectorAll('#corridorList [data-route]')];
   check('tapping the band opens the route chooser', !!document.querySelector('.corridor-picker'));
-  check('every route is listed without truncation', target.routes.every((r) => rows().some((b) => b.dataset.route === r.id)) && rows().length === target.routes.length);
-  check('route rows are easy to tap', rows().every((b) => b.getBoundingClientRect().height >= 48));
+  check('every route is listed without truncation', target.routes.length > 0 && target.routes.every((r) => rows().some((b) => b.dataset.route === r.id)) && rows().length === target.routes.length);
+  check('route rows are easy to tap', rows().length > 0 && rows().every((b) => b.getBoundingClientRect().height >= 48));
   const input = document.querySelector('#corridorQuery'), chosen = rows().at(-1)?.dataset.route;
   input.value = 'no-such-route-987654'; input.dispatchEvent(new Event('input', { bubbles: true }));
   check('route filter has a clear empty state', rows().length === 0 && /No matching/.test(document.querySelector('#corridorList').textContent));
@@ -52,10 +52,11 @@
   check('choosing the route opens its card and path', location.hash === '#route-' + chosen && m.getSource('sel')._data.features.length > 0);
   document.querySelector('#back').click(); await idle();
   check('back returns to all choices on the street', !!document.querySelector('.corridor-picker') && rows().length === target.routes.length);
+  m.jumpTo({ center: [-122.332, 47.612], zoom: 11.2 }); await idle();
   const vehicles = m.getSource('vehicles')._data.features.filter((f) => f.properties.m !== 'boat').map((f) => m.project(f.geometry.coordinates));
   let min = Infinity;
   for (let i = 0; i < vehicles.length; i++) for (let j = 0; j < i; j++) min = Math.min(min, Math.hypot(vehicles[i].x - vehicles[j].x, vehicles[i].y - vehicles[j].y));
-  check('overview vehicle badges do not overlap', min >= 37.9, Number.isFinite(min) ? min.toFixed(1) + ' px' : 'Fewer than two visible land vehicles');
+  check('overview vehicle badges do not overlap', vehicles.length >= 2 && min >= 37.9, Number.isFinite(min) ? min.toFixed(1) + ' px' : 'Fewer than two visible land vehicles');
   await home();
   m.jumpTo({ center: [-122.3355, 47.6087], zoom: 16.2 }); await idle();
   // Isolate a badge near a real busy band. The source is restored even if the check fails.
