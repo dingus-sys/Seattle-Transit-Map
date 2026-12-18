@@ -18,6 +18,8 @@ for path in sorted(glob.glob(os.path.join(HERE, "results", (sys.argv[1] if len(s
         print(f"{name}: nothing found")
     for x in items:
         if "suggest" in x:  # a wording finding: the text, the rule, the suggested text
-            print(f"{name} L{x.get('line')} [{x.get('rule', '')[:40]}] {x.get('quote', '')[:120]!r} -> {x.get('suggest', '')[:120]!r}")
+            print(f"{name} L{x.get('line')} [{x.get('rule', x.get('issue', ''))[:40]}] {x.get('quote', '')[:120]!r} -> {x.get('suggest', '')[:120]!r}")
+        elif "issue" in x:
+            print(f"{name} L{x.get('line')} {x.get('issue', '')[:160]} -> {x.get('fix', '')[:120]}")
         else:
             print(f"{name} L{x.get('line')} [{x.get('confidence')}] {x.get('problem', '')[:300]}")

@@ -1304,11 +1304,11 @@
         <p class="desc">${esc(d.desc)}</p>
         <div class="card-actions">
           <button type="button" class="action-btn dir-inapp-btn dest press" data-dir-dest-lat="${d.coords[1]}" data-dir-dest-lon="${d.coords[0]}" data-dir-dest-name="${esc(d.name)}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
             <span>Plan trip here</span>
           </button>
           <button type="button" class="action-btn dir-inapp-btn orig press" data-dir-orig-lat="${d.coords[1]}" data-dir-orig-lon="${d.coords[0]}" data-dir-orig-name="${esc(d.name)}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <span>Trip from here</span>
           </button>
         </div>
@@ -2314,7 +2314,12 @@
       if (!waits.length && !departures.length) continue;
       rows.push(`<div class="ferry-terminal"><h4>${esc(name)}</h4>${departures.length ? `<ul class="ferry-sailings">${departures.join("")}</ul>` : ""}${waits.length ? `<details class="ferry-notes" data-terminal="${id}"${openTips.has(id) ? " open" : ""}><summary>WSF arrival tips</summary>${waits.map((w) => `${ids.length === 1 && w.RouteName ? `<p><b>${esc(w.RouteName)}</b></p>` : ""}<p>${esc(stripHTML(w.WaitTimeNotes))}</p>${wsfDate(w.WaitTimeLastUpdated) ? `<p class="foot">WSF note updated ${esc(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(wsfDate(w.WaitTimeLastUpdated))))}</p>` : ""}`).join("")}</details>` : ""}</div>`);
     }
-    box.innerHTML = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalAttempt && !wsf.terminalGot ? "Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
+    const nextHtml = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalAttempt && !wsf.terminalGot ? "Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
+    if (box.innerHTML !== nextHtml) {
+      const focusedSummary = box.contains(document.activeElement) ? document.activeElement.closest(".ferry-notes")?.dataset?.terminal : null;
+      box.innerHTML = nextHtml;
+      if (focusedSummary) box.querySelector(`.ferry-notes[data-terminal="${focusedSummary}"] > summary`)?.focus();
+    }
   }
   const WSF_TERMINALS_INFO = {
     1: { name: "Anacortes", url: "https://wsdot.com/ferries/vesselwatch/TerminalDetail.aspx?terminalid=1" },
@@ -2342,7 +2347,7 @@
       return `<a class="link-out press" href="${url}" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("ferry", 15)} ${esc(name)} guide & loading webcams${poiIconSVG("external", 12)}</a>`;
     }).filter(Boolean).join("");
     const driveUpLink = `<a class="link-out press" href="https://wsdot.com/ferries/vesselwatch/terminals.aspx" target="_blank" rel="noopener" style="margin-top:4px">${poiIconSVG("car", 15)} Real-time drive-up space & terminal cameras${poiIconSVG("external", 12)}</a>`;
-    const liveBox = wsfOn() ? `<div id="ferryInfo" data-terminals="${ids.join(",")}"></div>` : "";
+    const liveBox = wsfOn() ? `<div id="ferryInfo" role="status" aria-live="polite" aria-label="Ferry terminal conditions" data-terminals="${ids.join(",")}"></div>` : "";
     return `${liveBox}<div class="ferry-terminal-links" style="margin:6px 0 10px">${termLinks}${driveUpLink}</div>`;
   }
   // ---------------------------------------------------------------- service alerts
@@ -2712,37 +2717,58 @@
     else if (selected && stopIndex[selected.id]) fillStopAlerts(stopIndex[selected.id]);
     updatePanelToolState(panelView);
   }
+  function replacePreservingFocus(el, nextHtml, findFocusKey, restoreFocus) {
+    if (!el || el.innerHTML === nextHtml) return false;
+    const key = el.contains(document.activeElement) ? findFocusKey(document.activeElement) : null;
+    el.innerHTML = nextHtml;
+    if (key) restoreFocus(el, key);
+    return true;
+  }
   function fillRouteAlerts(r) {
     const box = $("#routeAlerts");
     if (!box) return;
     const list = routeAlerts(r.id);
-    box.innerHTML = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a, { routes: a.routes.size > 1 })).join("")}</ul>` : "";
-    bindAlertList(box);
+    const nextHtml = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a, { routes: a.routes.size > 1 })).join("")}</ul>` : "";
+    if (replacePreservingFocus(box, nextHtml,
+      (el) => el.closest("[data-route]")?.dataset.route || el.closest(".alert")?.querySelector(".al-title")?.textContent,
+      (root, key) => (root.querySelector(`[data-route="${CSS.escape(key)}"]`) || [...root.querySelectorAll(".alert")].find((a) => a.querySelector(".al-title")?.textContent === key)?.querySelector("summary, [tabindex]"))?.focus())) {
+      bindAlertList(box);
+    }
   }
   function fillStopAlerts(s) {
     const box = $("#stopAlerts");
     if (!box) return;
     const list = stopAlerts(stopIdsOf(s));
-    box.innerHTML = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a)).join("")}</ul>` : "";
-    bindAlertList(box);
+    const nextHtml = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a)).join("")}</ul>` : "";
+    if (replacePreservingFocus(box, nextHtml,
+      (el) => el.closest("[data-route]")?.dataset.route || el.closest(".alert")?.querySelector(".al-title")?.textContent,
+      (root, key) => (root.querySelector(`[data-route="${CSS.escape(key)}"]`) || [...root.querySelectorAll(".alert")].find((a) => a.querySelector(".al-title")?.textContent === key)?.querySelector("summary, [tabindex]"))?.focus())) {
+      bindAlertList(box);
+    }
   }
   function showAlerts(quiet) {
     const groups = [2, 1, 0].map((lvl) => [lvl, alerts.list.filter((a) => a.level === lvl)]).filter(([, l]) => l.length);
     const html = `<div class="alerts-view">
       <div class="view-head"><h2 class="view-title">Service alerts</h2></div>
       ${groups.length ? groups.map(([lvl, l]) => `<h2 class="section">${["Notices", "Service changes", "Disruptions"][lvl]} <span class="count">${l.length}</span></h2><ul class="group alerts" role="list">${l.map((a) => alertHTML(a)).join("")}</ul>`).join("")
-        : alerts.road.length ? "" : `<p class="hint">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
+        : alerts.road.length ? "" : `<p class="hint" role="status" aria-live="polite">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
       ${alerts.road.length ? `<h2 class="section">Nearby highway conditions <span class="count">${alerts.road.length}</span></h2><p class="hint">WSDOT road reports in this region. Check your transit agency for route changes.</p><ul class="group alerts" role="list">${alerts.road.map((a) => alertHTML(a, { routes: false })).join("")}</ul>` : ""}
-      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
+      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint" role="status" aria-live="polite">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
       <p class="hint">From the agencies' live alert feeds, checked every few minutes${wsfOn() ? ", including Washington State Ferries bulletins" : ""}. Tap a route number to see it on the map.</p></div>`;
     const existing = body().querySelector(".alerts-view");
     const open = existing ? [...existing.querySelectorAll("details[open]")].map((d) => d.closest(".alert").querySelector(".al-title").textContent) : [];
+    const focusAlert = existing && existing.contains(document.activeElement)
+      ? document.activeElement.closest(".alert")?.querySelector(".al-title")?.textContent : null;
     if (quiet && existing) {
       resetViewAC();
       existing.outerHTML = html;
     } else setView(html);
     setPanelShell("alerts", "Service alerts", () => { panelView = "home"; showHome(); });
     for (const d of body().querySelectorAll(".alerts-view details")) if (open.includes(d.querySelector(".al-title").textContent)) d.open = true;
+    if (focusAlert) {
+      const match = [...body().querySelectorAll(".alerts-view .alert")].find((a) => a.querySelector(".al-title")?.textContent === focusAlert);
+      match?.querySelector("summary, [data-route], [tabindex]")?.focus();
+    }
     bindAlertList(body());
   }
   async function pollAlertsLoop() {
@@ -4391,11 +4417,11 @@
     const rawList = useLive ? live : sched;
     if (!rawList) return "";
     if (stopClosed) {
-      return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
+      return `<div class="sc-closed-note" role="status" aria-live="polite">Stop temporarily closed — check alerts before boarding.</div>`;
     }
     if (!rawList.length) {
       const foot = liveStatusLineHTML(status, "Published timetable");
-      return `<div class="sc-foot">No departures in the next 2 hours · ${esc(foot)}</div>`;
+      return `<div class="sc-foot" role="status" aria-live="polite" aria-atomic="true">No departures in the next 2 hours · ${esc(foot)}</div>`;
     }
     const rows = rawList.slice(0, opts.limit || 6).map((d) => {
       const to = d.toName || placeName(d.to);
@@ -4419,13 +4445,16 @@
       return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${d.vid ? ` · #${esc(d.vid)}` : ""}</span></span>${occ}<span class="sc-t${isLive && !d.stale ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${isLive && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}${esc(etaText)}</span></div>`;
     }).join("");
     const foot = liveStatusLineHTML(status);
-    return `<div class="sc-next">${rows}</div><div class="sc-foot">${esc(foot)}</div>`;
+    return `<div class="sc-next">${rows}</div><div class="sc-foot" role="status" aria-live="polite" aria-atomic="true">${esc(foot)}</div>`;
   }
   // the answer arrived while the card is still up: put the real times in place
   function repaintStopDeps(key, keys, stopIds) {
     if (tipKey !== key) return;
     const box = document.getElementById("scDeps");
-    if (box) box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    if (!box) return;
+    replacePreservingFocus(box, depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 }),
+      (el) => el.closest("[data-route]")?.dataset.route,
+      (root, routeId) => root.querySelector(`.sc-row[data-route="${CSS.escape(routeId)}"]`)?.focus());
   }
   function stopCard(id, end, ids) {
     const all = (ids ? String(ids).split(",") : [id]).map((x) => stopIndex[x]).filter(Boolean);
@@ -4438,8 +4467,8 @@
     const kind = s.kind === "stop" ? (codes.length > 1 ? `Stops ${esc(codes.join(" & "))}` : codes.length ? `Stop ${esc(codes[0])}` : "Bus stop") : "Station";
     const susp = stopIsSuspended(s.id), moved = !susp && stopIsMoved(s.id);
     let h = `<div class="sc"><div class="sc-name">${esc(s.name)}${susp ? ` <span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : moved ? ` <span class="stop-susp-pill is-moved">${poiIconSVG("alert", 12)} Moved</span>` : ""}</div><div class="sc-sub">${susp ? `<span style="color:var(--cancel-fg);font-weight:600">Service suspended</span> · ` : ""}${kind} · ${rs.length} route${rs.length === 1 ? "" : "s"}${end === 2 ? " · <b>Last stop</b>" : end === 1 ? " · <b>Trips start here</b>" : ""}</div>`;
-    if (susp) h += `<div class="stop-susp-banner" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop closed</strong> · Regular transit service is currently suspended</span></div>`;
-    if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
+    if (susp) h += `<div class="stop-susp-banner" role="status" style="margin:4px 0 6px;padding:6px 8px;font-size:var(--fs-caption)"><span class="susp-icon" aria-hidden="true" style="font-size:14px">${poiIconSVG("alert", 14)}</span><span><strong>Stop closed</strong> · Regular transit service is currently suspended</span></div>`;
+    if (rs.length) h += `<div class="sc-badges">${rs.slice(0, 10).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" aria-label="Show ${esc(routeTitle(r))} on the map" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("")}${rs.length > 10 ? `<span class="sc-more">+${rs.length - 10}</span>` : ""}</div>`;
     h += alertTeaser(stopAlerts(stopIds));
     h += `<div id="scDeps">${depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4, stopObj: s })}</div>`;
     // the timetable is on screen already; ask the agency what it actually predicts
@@ -4801,7 +4830,7 @@
           <div class="rd-footer">
             <button type="button" class="rd-all-deps-btn press" id="rdAllDepsBtn" data-stop="${esc(stop.key || stop.id)}" title="View all routes serving this stop">
               <span>All departures at this stop</span>
-              <svg class="rd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              <svg class="rd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </div>
         </div>
@@ -4835,8 +4864,14 @@
     const pats = (r.patterns || []).filter((p) => p.stops && p.stops.length);
     const pat = pats[activeRoutePatIdx] || pats[0];
     const depData = getRouteDeparturesForStop(r, activeRouteStop, pat);
-    slot.innerHTML = routeDeparturesCardHTML(r, activeRouteStop, pat, depData);
-    bindRouteDeparturesEvents();
+    const nextHtml = routeDeparturesCardHTML(r, activeRouteStop, pat, depData);
+    if (replacePreservingFocus(slot, nextHtml,
+      (el) => el.id || (el.classList?.contains("rd-dep-row") ? `t:${el.dataset.t || ""}` : null),
+      (root, key) => (key.startsWith("t:")
+        ? root.querySelector(`.rd-dep-row[data-t="${CSS.escape(key.slice(2))}"]`)
+        : root.querySelector(`#${CSS.escape(key)}`))?.focus())) {
+      bindRouteDeparturesEvents();
+    }
   }
   function fetchRouteStopDepartures(r, stop) {
     if (!r || !stop) return;
@@ -4862,7 +4897,7 @@
     const box = $("#stopPanelDeps");
     if (!s || !box) return;
     const keys = [...new Set([s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))])];
-    box.innerHTML = depRowsHTML(keys, stopIdsOf(s), { mode: "panel", limit: 8, stopObj: s }) || '<p class="hint">No upcoming departures listed right now.</p>';
+    box.innerHTML = depRowsHTML(keys, stopIdsOf(s), { mode: "panel", limit: 8, stopObj: s }) || '<p class="hint" role="status" aria-live="polite">No upcoming departures listed right now.</p>';
   }
 
   function handleRouteStopClick(stopId) {
@@ -4902,6 +4937,7 @@
     $("#stoplist")?.querySelectorAll(".stop-row-btn").forEach((btn) => {
       const match = (btn.dataset.sid === stopId || btn.dataset.stop === (st.key || stopId));
       btn.classList.toggle("is-active", match);
+      btn.setAttribute("aria-pressed", String(match));
       const rBadge = btn.querySelector(".stop-row-right");
       if (rBadge) {
         rBadge.innerHTML = match ? `<span class="stop-active-badge">Boarding</span>` : `<span class="stop-tap-hint">Departures</span>`;
@@ -5123,6 +5159,7 @@
     showRouteStops(r);
     showRoute(r);
     renderLive();
+    announce(`Route selected: ${routeTitle(r)}`);
     if (r.cat === "dart") highlightDartArea(id);
     else highlightDartArea(null);
     if (fit && r.bbox && r.bbox[0] < 180) {
@@ -5153,6 +5190,7 @@
     showRouteStops(null);
     highlightDartArea(null);
     showStop(s);
+    announce(`${s.kind === "stop" ? "Stop" : "Station"} selected: ${s.name}`);
     if (fly) map.flyTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), s.kind === "stop" ? 16 : 14.5), padding: fitPadding(), duration: 800 });
   }
   function clearSelection({ push = false } = {}) {
@@ -5399,12 +5437,14 @@
         await navigator.clipboard.writeText(url);
         showToast("Link copied to clipboard ✓");
       } else {
+        const prevFocus = document.activeElement;
         const input = document.createElement("input");
         input.value = url;
         document.body.appendChild(input);
         input.select();
         document.execCommand("copy");
         document.body.removeChild(input);
+        prevFocus?.focus?.({ preventScroll: true });
         showToast("Link copied to clipboard ✓");
       }
     } catch {
@@ -5421,26 +5461,26 @@
       <span class="dir-label">Directions</span>
       <div class="dir-app-btns">
         <button class="dir-inapp-btn dest press" type="button" data-dir-dest-lat="${lat}" data-dir-dest-lon="${lon}" data-dir-dest-name="${esc(name)}" data-dir-dest="${lat},${lon},${esc(name)}" aria-label="Plan trip to ${esc(name)}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
           <span>Plan a trip here</span>
         </button>
         <button class="dir-inapp-btn orig press" type="button" data-dir-orig-lat="${lat}" data-dir-orig-lon="${lon}" data-dir-orig-name="${esc(name)}" data-dir-orig="${lat},${lon},${esc(name)}" aria-label="Trip from ${esc(name)}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
           <span>Trip from here</span>
         </button>
       </div>
       <span class="dir-label" style="font-size:var(--fs-caption2);opacity:0.85">Open in a maps app</span>
       <div class="dir-btns">
         <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
           <span>Apple Maps</span>
         </a>
         <a class="dir-btn google press" href="${googleUrl}" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
           <span>Google Maps</span>
         </a>
         <a class="dir-btn transit press" href="${transitAppUrl}" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z"/></svg>
           <span>Transit App</span>
         </a>
       </div>
@@ -5539,8 +5579,10 @@
     for (const b of bar.querySelectorAll(".fchip")) b.addEventListener("click", () => {
       if (b.dataset.special) {
         const k = b.dataset.f;
+        const hadFocus = document.activeElement === b;
         specialFilter = specialFilter === k ? null : k;
         renderFilterBar();
+        if (hadFocus) bar.querySelector(`.fchip[data-f="${CSS.escape(k)}"]`)?.focus();
         refreshStations();
         rebuild();
         applyLayerToggles();
@@ -5557,6 +5599,9 @@
         const back = filterMemory[grp.title] || grp.items.filter((l) => l.on).map((l) => l.key);
         (back.length ? back : grp.items.map((l) => l.key)).forEach((k) => enabled.add(k));
       }
+      const nextOn = grp.items.some((l) => enabled.has(l.key));
+      b.classList.toggle("on", nextOn);
+      b.setAttribute("aria-pressed", String(nextOn));
       store.set("layers2", [...enabled]);
       applyLayerToggles();
       renderLive();
@@ -5613,13 +5658,13 @@
   }
   function renderFavTripRow(t) {
     return `<li><div class="row trip-fav-row">
-      <span class="icon" style="color:#ffcc00; display:inline-flex; align-items:center; justify-content:center"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg></span>
+      <span class="icon" style="color:#ffcc00; display:inline-flex; align-items:center; justify-content:center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg></span>
       <button type="button" class="txt trip-fav-open" data-fav-trip-plan="${esc(t.id)}" title="Plan this trip again">
         <span class="name">${esc(t.name)}</span>
         <span class="desc">${t.duration ? `${t.duration} min · ` : ""}${esc(t.summary || "Saved trip")}</span>
       </button>
-      <button type="button" class="fav-del-btn press" data-del-trip="${esc(t.id)}" title="Remove saved trip" aria-label="Remove saved trip">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z"/><path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"/></svg>
+      <button type="button" class="fav-del-btn press" data-del-trip="${esc(t.id)}" title="Remove saved trip" aria-label="Remove saved trip ${esc(t.name)}">
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z"/><path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"/></svg>
       </button>
     </div></li>`;
   }
@@ -5655,11 +5700,19 @@
     for (const b of body().querySelectorAll("[data-del-trip]")) {
       b.addEventListener("click", (e) => {
         e.stopPropagation();
+        const hadFocus = document.activeElement === b;
+        const dels = [...body().querySelectorAll("[data-del-trip]")];
+        const idx = dels.indexOf(b);
         removeFavTrip(b.dataset.delTrip);
         showHome(true);
+        if (hadFocus) {
+          const next = body().querySelectorAll("[data-del-trip]");
+          (next[Math.min(idx, next.length - 1)] || $("#clearFavFilter") || $("#openLayers"))?.focus();
+        }
       });
     }
-    $("#toggleFavFilter")?.addEventListener("click", () => {
+    $("#toggleFavFilter")?.addEventListener("click", (e) => {
+      const hadFocus = document.activeElement === e.currentTarget;
       specialFilter = specialFilter === "favs" ? null : "favs";
       renderFilterBar();
       refreshStations();
@@ -5667,8 +5720,10 @@
       applyLayerToggles();
       renderLive();
       showHome(true);
+      if (hadFocus) ($("#toggleFavFilter") || $("#clearFavFilter"))?.focus();
     });
-    $("#clearFavFilter")?.addEventListener("click", () => {
+    $("#clearFavFilter")?.addEventListener("click", (e) => {
+      const hadFocus = document.activeElement === e.currentTarget;
       specialFilter = null;
       renderFilterBar();
       refreshStations();
@@ -5676,6 +5731,7 @@
       applyLayerToggles();
       renderLive();
       showHome(true);
+      if (hadFocus) ($("#toggleFavFilter") || $("#openLayers"))?.focus();
     });
   }
   // Compact 1-line link at foot of Home pointing to full About view (attribution, data freshness & privacy).
@@ -5731,7 +5787,7 @@
       const totalSaved = favRoutes.length + favStops.length + favTrips.length;
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#ffcc00; color:#1a1a1a"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg></span>
+          <span class="icon" style="background:#ffcc00; color:#1a1a1a"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg></span>
           <div><h2>Saved routes, stops &amp; trips</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
         </div>
         <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved routes</b>.</p>
@@ -5751,7 +5807,7 @@
       const allNightRoutes = owlRoutes.filter((r) => nightTrips(r) >= ALL_NIGHT_TRIPS || !NIGHT), fewNightRoutes = owlRoutes.filter((r) => NIGHT && nightTrips(r) < ALL_NIGHT_TRIPS);
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#5e5ce6; color:#fff"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg></span>
+          <span class="icon" style="background:#5e5ce6; color:#fff"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg></span>
           <div><h2>Night Owl Network</h2><p>Service from midnight to 5:00 AM</p></div>
         </div>
         <p class="hint">Routes with a trip running between midnight and 5:00 AM on the timetable${NIGHT ? "" : " (loading the timetable…)"}.</p>
@@ -5772,7 +5828,7 @@
       const snowRoutes = ROUTES.filter((r) => isSnowRoute(r) && LINEIDX[r.id] != null).sort(tagOrder);
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#00c7be; color:#1d1d1f"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
+          <span class="icon" style="background:#00c7be; color:#1d1d1f"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
@@ -5809,7 +5865,7 @@
     const favSectionHTML = hasFavs ? `
       <div class="fav-header-wrap">
         <h2 class="section fav-header">Saved <span class="fav-sub">${nWord(favRoutes.length + favStops.length + favTrips.length, "item")}</span></h2>
-        <button type="button" class="fav-filter-toggle${specialFilter === "favs" ? " active" : ""}" id="toggleFavFilter">
+        <button type="button" class="fav-filter-toggle${specialFilter === "favs" ? " active" : ""}" id="toggleFavFilter" aria-pressed="${specialFilter === "favs"}">
           ${specialFilter === "favs" ? "Showing saved only" : "Filter map to saved"}
         </button>
       </div>
@@ -5941,7 +5997,7 @@
     const pairsHTML = THROUGH_ROUTES.map((tr) => {
       const routes = tr.ids.map((id) => RBY[id]).filter(Boolean);
       return `
-        <div class="tr-guide-card" data-tr-preview="${esc(tr.ids.join(","))}" tabindex="0">
+        <div class="tr-guide-card" data-tr-preview="${esc(tr.ids.join(","))}" tabindex="0" role="group" aria-label="Through-route pair: ${esc(routes.map((r) => routeTitle(r)).join(" to "))}">
           <div class="tr-guide-header">
             <span class="tr-time-tag">${esc(tr.time === "all-day" ? "All day" : tr.time)}</span>
           </div>
@@ -5950,7 +6006,7 @@
               ${routes[0] ? badgeHTML(routes[0]) : ""}
               <span class="tr-route-title">${esc(routes[0] ? routeTitle(routes[0]) : "")}</span>
             </div>
-            <span class="tr-guide-arrow">➔</span>
+            <span class="tr-guide-arrow" aria-hidden="true">➔</span>
             <div class="tr-col">
               ${routes.slice(1).map((r) => `<div class="tr-pair-sub tr-route-item" data-tr-route="${esc(r.id)}" tabindex="0" role="button" title="Highlight ${esc(routeTitle(r))}">${badgeHTML(r)} <span class="tr-route-title">${esc(routeTitle(r))}</span></div>`).join("")}
             </div>
@@ -6922,7 +6978,7 @@
         </div>
         <div class="tr-continuation">
           <span class="tr-from">${badgeHTML(r)}</span>
-          <span class="tr-arrow">➔</span>
+          <span class="tr-arrow" aria-hidden="true">➔</span>
           <div class="tr-targets">
             ${trInfo.partners.map((p) => `<button type="button" class="tr-partner-btn press" data-tr-route="${esc(p.id)}">${badgeHTML(p)} <span>${esc(routeTitle(p))}</span></button>`).join("")}
           </div>
@@ -6936,11 +6992,11 @@
       <div class="hero">${badgeHTML(r, "xl")}<div><h2>${esc(routeTitle(r))}${initialHead ? ` · To ${esc(initialHead)}` : ""}</h2><p>${esc(r.name)}</p><div class="hero-agency">${esc(r.agency)}${CAT_NAME[r.cat] ? ` · ${esc(CAT_NAME[r.cat])}` : ""}</div></div></div>
       <div class="card-actions">
         <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="routeFavBtn" data-fav-route="${esc(r.id)}" aria-label="${fav ? "Remove from saved" : "Save route"}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span>${fav ? "Saved" : "Save"}</span>
         </button>
         <button type="button" class="action-btn share-btn press" id="routeShareBtn" aria-label="Share route link">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
           <span>Share</span>
         </button>
       </div>
@@ -6961,9 +7017,9 @@
       </details>
       ${hillNotice}`;
     if (pats.length) {
-      html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist">${pats.map((p, i) =>
-        `<button role="tab" type="button" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
-        <ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.36 ? "#1d1d1f" : "#ffffff"}"></ol>`;
+      html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist" aria-label="Direction">${pats.map((p, i) =>
+        `<button role="tab" type="button" id="dirTab-${i}" aria-controls="stoplistPanel" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
+        <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-0"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.36 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
     }
     if (r.url) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);
@@ -6979,6 +7035,7 @@
       if (b) {
         b.classList.toggle("is-fav", isNow);
         b.querySelector("span").textContent = isNow ? "Saved" : "Save";
+        b.setAttribute("aria-label", isNow ? "Remove from saved" : "Save route");
       }
     }, vo);
     $("#routeShareBtn")?.addEventListener("click", () => {
@@ -7005,11 +7062,11 @@
     body().querySelectorAll(".through-route-card [data-tr-route]").forEach((b) => {
       const p = RBY[b.dataset.trRoute];
       if (!p) return;
-      b.addEventListener("mouseenter", () => {
+      const highlightPartner = () => {
         setNetDim(0.18);
         focusRoutes([p], false, { glow: true, widthScale: 1.85 });
-      }, vo);
-      b.addEventListener("mouseleave", () => {
+      };
+      const restoreRouteFocus = () => {
         if (selected && selected.type === "route") {
           setNetDim(0.38);
           focusOff();
@@ -7017,7 +7074,11 @@
           setNetDim(1);
           focusOff();
         }
-      }, vo);
+      };
+      b.addEventListener("mouseenter", highlightPartner, vo);
+      b.addEventListener("mouseleave", restoreRouteFocus, vo);
+      b.addEventListener("focus", highlightPartner, vo);
+      b.addEventListener("blur", restoreRouteFocus, vo);
       b.addEventListener("click", () => {
         selectRoute(p.id, { fit: true });
       }, vo);
@@ -7067,7 +7128,7 @@
         const name = s ? s.name : STOPNAMES[sid] || sid;
         const isActive = activeRouteStop && (activeRouteStop.id === sid || activeRouteStop.key === (s?.key || sid));
         return `<li class="stop-item${isActive ? " is-active-departure" : ""}">
-          <button type="button" data-sid="${esc(sid)}" data-stop="${esc(s ? s.key : sid)}" class="stop-row-btn${isActive ? " is-active" : ""}${susp ? " is-suspended" : ""}" title="View next departures from this stop">
+          <button type="button" data-sid="${esc(sid)}" data-stop="${esc(s ? s.key : sid)}" class="stop-row-btn${isActive ? " is-active" : ""}${susp ? " is-suspended" : ""}" aria-pressed="${isActive ? "true" : "false"}" title="View next departures from this stop">
             <span class="stop-row-left">
               <span class="stop-name${susp ? " suspended-text" : ""}">${esc(name)}</span>
               ${susp ? `<span class="stop-susp-pill">${poiIconSVG("alert", 12)} Closed</span>` : ""}
@@ -7085,6 +7146,8 @@
       }
       const tabs = [...body().querySelectorAll(".segmented button")];
       tabs.forEach((t) => t.setAttribute("aria-selected", String(+t.dataset.i === i)));
+      const tabPanel = document.getElementById("stoplistPanel");
+      if (tabPanel) tabPanel.setAttribute("aria-labelledby", `dirTab-${i}`);
       const thumb = body().querySelector(".seg-thumb");
       if (thumb) {
         thumb.style.width = `calc(${100 / tabs.length}% - 4px)`;
@@ -7242,20 +7305,21 @@
         clearSelection({ push: false });
       }
     });
-    let html = `<div class="hero stop-hero press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Highlight stop on map">${glyphHtml}<div><h2>${esc(cleanName)}${bayBadge}</h2><p>${esc(kind)}</p>${elevatorHTML}</div></div>
+    let html = `<div class="hero stop-hero press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Highlight stop on map">${glyphHtml}<div><h2>${esc(cleanName)}${bayBadge}</h2><p>${esc(kind)}</p></div></div>
+      ${elevatorHTML}
       <div class="card-actions">
         <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="stopFavBtn" data-fav-stop="${esc(s.id)}" aria-label="${fav ? "Remove from saved" : "Save stop"}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span>${fav ? "Saved" : "Save"}</span>
         </button>
         <button type="button" class="action-btn share-btn press" id="stopShareBtn" aria-label="Share stop link">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
           <span>Share</span>
         </button>
       </div>
       ${suspBanner}
       <div id="stopAlerts"></div>${showFerryInfo(ferryTerminalIds(s))}
-      <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps">${stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`}</div>
+      <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps" aria-live="polite">${stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`}</div>
       ${directionsHTML(s.lat, s.lon, s.name)}
       <h3 class="section">${rs.length} route${rs.length === 1 ? "" : "s"} stop here</h3>${routeRows(rs)}`;
     if (s.kind !== "stop") {
@@ -7827,8 +7891,11 @@
 
     const el = document.createElement("div");
     el.className = "place-pin-marker";
+    el.setAttribute("role", "button");
+    el.tabIndex = 0;
+    el.setAttribute("aria-label", `${place.name} — show details`);
     const markerIcon = poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 12);
-    el.innerHTML = `<svg width="36" height="46" viewBox="0 0 24 32" fill="none"><filter id="pin-shd" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity="0.35"/></filter><path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20c0-6.627-5.373-12-12-12z" fill="${badge.bg}" filter="url(#pin-shd)"/><circle cx="12" cy="11" r="5.5" fill="#ffffff"/><foreignObject x="6" y="5" width="12" height="12"><div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;color:${badge.bg};width:12px;height:12px">${markerIcon}</div></foreignObject></svg>`;
+    el.innerHTML = `<svg aria-hidden="true" width="36" height="46" viewBox="0 0 24 32" fill="none"><filter id="pin-shd" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity="0.35"/></filter><path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20c0-6.627-5.373-12-12-12z" fill="${badge.bg}" filter="url(#pin-shd)"/><circle cx="12" cy="11" r="5.5" fill="#ffffff"/><foreignObject x="6" y="5" width="12" height="12"><div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;color:${badge.bg};width:12px;height:12px">${markerIcon}</div></foreignObject></svg>`;
     placeMarker = new maplibregl.Marker({ element: el, anchor: "bottom" })
       .setLngLat([place.lon, place.lat])
       .addTo(map);
@@ -7867,7 +7934,7 @@
       </div>
       <div class="card-actions">
         <button type="button" class="action-btn share-btn press" id="placeShareBtn" aria-label="Share location">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
           <span>Share</span>
         </button>
       </div>
@@ -7912,32 +7979,33 @@
 
     const rowHTML = (it, i, attr = "data-i") => {
       const isAct = attr === "data-i" && i === activeSearchIdx;
-      if (it.kind === "route") return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}">${badgeHTML(it.r)}<span class="txt"><span class="name">${esc(routeTitle(it.r))}</span><span class="desc">${esc(it.r.name)}</span></span></button>`;
+      const actAttrs = isAct ? ' active" aria-current="true' : "";
+      if (it.kind === "route") return `<button type="button" class="result${actAttrs}" ${attr}="${i}">${badgeHTML(it.r)}<span class="txt"><span class="name">${esc(routeTitle(it.r))}</span><span class="desc">${esc(it.r.name)}</span></span></button>`;
       if (it.kind === "trail") {
         const p = it.f.properties;
         const icon = bikeIcon(p.k, 17);
         const cat = bikeKindName(p.k, p);
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true">${icon}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(cat)}${p.length_mi ? ` · ${p.length_mi} mi` : ""}${p.surface === "unpaved" ? " · Gravel" : ""}${p.region ? ` (${esc(p.region)})` : ""}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true">${icon}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(cat)}${p.length_mi ? ` · ${p.length_mi} mi` : ""}${p.surface === "unpaved" ? " · Gravel" : ""}${p.region ? ` (${esc(p.region)})` : ""}</span></span></button>`;
       }
       if (it.kind === "guide") {
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#2563eb;color:#fff">${poiIconSVG(it.icon, 17)}</span><span class="txt"><span class="name">${esc(it.title)}</span><span class="desc">${esc(it.desc)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#2563eb;color:#fff">${poiIconSVG(it.icon, 17)}</span><span class="txt"><span class="name">${esc(it.title)}</span><span class="desc">${esc(it.desc)}</span></span></button>`;
       }
       if (it.kind === "dest") {
         const d = it.d;
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${poiColor(d.kind)};color:#fff">${poiIconSVG(d.kind, 17)}</span><span class="txt"><span class="name">${esc(d.name)}</span><span class="desc">${esc(poiKindTitle(d.kind))} · ${esc(d.short)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${poiColor(d.kind)};color:#fff">${poiIconSVG(d.kind, 17)}</span><span class="txt"><span class="name">${esc(d.name)}</span><span class="desc">${esc(poiKindTitle(d.kind))} · ${esc(d.short)}</span></span></button>`;
       }
       if (it.kind === "pr") {
         const pr = it.pr;
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#0284c7;color:#fff">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${nWord(pr.stalls, "stall")} · ${esc(pr.bikes)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#0284c7;color:#fff">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${nWord(pr.stalls, "stall")} · ${esc(pr.bikes)}</span></span></button>`;
       }
       if (it.kind === "hill") {
         const h = it.hill;
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#f59e0b;color:#1d1d1f">${poiIconSVG("alert", 17)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#f59e0b;color:#1d1d1f">${poiIconSVG("alert", 17)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
       }
       if (it.kind === "address") {
         const p = it.place;
         const badge = p.badge || getPlaceBadge(p);
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${badge.bg};color:#fff">${poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 17)}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(p.desc)}${p.desc ? " · " : ""}${esc(badge.label)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${badge.bg};color:#fff">${poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 17)}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(p.desc)}${p.desc ? " · " : ""}${esc(badge.label)}</span></span></button>`;
       }
       if (it.kind === "station") {
         const isFerry = it.s.kind === "ferry" || it.s.id.includes("wsf") || it.s.id.includes("ferry") || /ferry|water taxi|dock|pier 50|pier 52/i.test(it.s.name);
@@ -7945,15 +8013,15 @@
         const iconKind = isFerry ? "ferry_terminal" : isTc ? "transit_center" : "station";
         const bg = isFerry ? "#0d9488" : isTc ? "#7c3aed" : "#059669";
         const sub = isFerry ? "Ferry terminal" : isTc ? "Transit Center" : "Station";
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:${bg};color:#fff">${poiIconSVG(iconKind, 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:${bg};color:#fff">${poiIconSVG(iconKind, 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
       }
       if (it.kind === "stop") {
         const isTc = /transit center|transfer center/i.test(it.s.name);
         if (isTc) {
-          return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#7c3aed;color:#fff">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit center bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
+          return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#7c3aed;color:#fff">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit center bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
         }
         const sub = [it.s.code ? `Bus stop #${it.s.code}` : "Bus stop", it.agency].filter(Boolean).join(" · ");
-        return `<button type="button" class="result${isAct ? " active" : ""}" ${attr}="${i}"><span class="stop-glyph" aria-hidden="true"></span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="stop-glyph" aria-hidden="true"></span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
       }
       return "";
     };
@@ -7964,11 +8032,11 @@
       relatedSearchResults = relatedItems;
       if (!currentSearchResults.length && !relatedItems.length) {
         if (isGeocoding) {
-          box.innerHTML = `<div class="empty" style="color:var(--muted)">Searching transit &amp; addresses for “${esc(input.value.trim())}”…</div>`;
+          box.innerHTML = `<div class="empty" role="status" aria-live="polite" style="color:var(--muted)">Searching transit &amp; addresses for “${esc(input.value.trim())}”…</div>`;
         } else if (geoFailed) {
-          box.innerHTML = `<div class="empty">Address lookup unavailable right now — no local routes or stops match “${esc(input.value.trim())}”.</div>`;
+          box.innerHTML = `<div class="empty" role="status" aria-live="polite">Address lookup unavailable right now — no local routes or stops match “${esc(input.value.trim())}”.</div>`;
         } else {
-          box.innerHTML = `<div class="empty">No routes, stops, stations, or places match “${esc(input.value.trim())}”.</div>`;
+          box.innerHTML = `<div class="empty" role="status" aria-live="polite">No routes, stops, stations, or places match “${esc(input.value.trim())}”.</div>`;
         }
         box.hidden = false;
         return;
@@ -7979,7 +8047,7 @@
         html += `<details class="search-related-details"><summary>Related places (${relatedItems.length})</summary>${relatedItems.map((it, i) => rowHTML(it, i, "data-rel-i")).join("")}</details>`;
       }
       if (geoFailed) {
-        html += `<div class="empty" style="padding:8px 10px;font-size:var(--fs-caption)">Address lookup unavailable right now · showing local matches.</div>`;
+        html += `<div class="empty" role="status" aria-live="polite" style="padding:8px 10px;font-size:var(--fs-caption)">Address lookup unavailable right now · showing local matches.</div>`;
       }
       box.innerHTML = html;
       box.hidden = false;
@@ -8049,7 +8117,12 @@
         e.preventDefault();
         if (!currentSearchResults.length) return;
         activeSearchIdx = (activeSearchIdx + (e.key === "ArrowDown" ? 1 : currentSearchResults.length - 1)) % currentSearchResults.length;
-        box.querySelectorAll(".result").forEach((el, i) => el.classList.toggle("active", i === activeSearchIdx));
+        box.querySelectorAll(".result[data-i]").forEach((el, i) => {
+          const on = i === activeSearchIdx;
+          el.classList.toggle("active", on);
+          if (on) el.setAttribute("aria-current", "true");
+          else el.removeAttribute("aria-current");
+        });
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (currentSearchResults.length > 0) {
@@ -8065,6 +8138,7 @@
               input.value = "";
               input.blur();
               showPlaceCard(pois[0]);
+              focusPanelHeading();
             } else {
               showToast("No matching address found");
             }
@@ -8190,6 +8264,9 @@
     calViewYear = curDate.getFullYear();
     calViewMonth = curDate.getMonth();
     renderCustomDatePicker();
+    if (trigger && document.activeElement === trigger) {
+      picker.querySelector(".cal-preset-chip, button:not([disabled]), select")?.focus({ preventScroll: true });
+    }
     if (isNarrow()) openSheet("full");
     // on a phone it sits in the sheet's flow: ensure the top presets and picker stay in view
     requestAnimationFrame(() => {
@@ -8206,9 +8283,11 @@
     const picker = $("#dirCustomPicker");
     const trigger = $("#dirTimeTriggerBtn");
     if (!picker) return;
+    const hadFocusInside = document.activeElement && picker.contains(document.activeElement);
     picker.hidden = true;
     trigger?.classList.remove("is-open");
     trigger?.setAttribute("aria-expanded", "false");
+    if (hadFocusInside) trigger?.focus();
   }
 
   function toggleCustomDatePicker() {
@@ -8252,7 +8331,7 @@
       const dd = String(p.date.getDate()).padStart(2, "0");
       const pStr = `${yyyy}-${mm}-${dd}`;
       const isActive = curDate.toDateString() === p.date.toDateString();
-      presetsHtml += `<button type="button" class="cal-preset-chip ${isActive ? "is-active" : ""}" data-preset-date="${pStr}">${p.label}</button>`;
+      presetsHtml += `<button type="button" class="cal-preset-chip ${isActive ? "is-active" : ""}" data-preset-date="${pStr}" aria-pressed="${isActive}">${p.label}</button>`;
     }
     presetsHtml += '</div>';
 
@@ -8267,7 +8346,7 @@
     const monthNavHtml = `
       <div class="cal-month-nav">
         <button type="button" class="cal-nav-btn" id="calPrevMonth" ${canPrev ? "" : "disabled"} aria-label="Previous month">‹</button>
-        <span class="cal-month-title">${monthTitle}</span>
+        <span class="cal-month-title" aria-live="polite">${monthTitle}</span>
         <button type="button" class="cal-nav-btn" id="calNextMonth" ${canNext ? "" : "disabled"} aria-label="Next month">›</button>
       </div>
     `;
@@ -8282,10 +8361,11 @@
     // Days Grid
     const startDay = new Date(calViewYear, calViewMonth, 1).getDay();
     const daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
-    let gridHtml = '<div class="cal-grid" role="grid">';
+    let gridHtml = `<div class="cal-grid" role="group" aria-label="${esc(monthTitle)}">`;
     for (let i = 0; i < startDay; i++) {
       gridHtml += '<span class="cal-empty-cell" aria-hidden="true"></span>';
     }
+    const dayLabelFmt = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
     for (let d = 1; d <= daysInMonth; d++) {
       const cellDate = new Date(calViewYear, calViewMonth, d, 0, 0, 0);
       const isPast = cellDate < today;
@@ -8304,8 +8384,9 @@
       const mm = String(calViewMonth + 1).padStart(2, "0");
       const dd = String(d).padStart(2, "0");
       const dateVal = `${yyyy}-${mm}-${dd}`;
+      const dateLabel = dayLabelFmt.format(cellDate);
 
-      gridHtml += `<button type="button" class="${classes.join(" ")}" data-cal-date="${dateVal}" ${disabled ? "disabled" : ""} aria-label="${dateVal}">${d}</button>`;
+      gridHtml += `<button type="button" class="${classes.join(" ")}" data-cal-date="${dateVal}" ${disabled ? "disabled" : ""} aria-label="${esc(dateLabel)}" aria-pressed="${isSelected}"${isToday ? ' aria-current="date"' : ""}>${d}</button>`;
     }
     gridHtml += '</div>';
 
@@ -8337,8 +8418,8 @@
             <span class="cal-time-colon">:</span>
             <select class="cal-select" id="calMinuteSelect" aria-label="Minute">${minuteOptions}</select>
             <div class="cal-ampm-wrap" role="group" aria-label="AM or PM">
-              <button type="button" class="cal-ampm-btn ${ampm === "AM" ? "is-active" : ""}" data-ampm="AM">AM</button>
-              <button type="button" class="cal-ampm-btn ${ampm === "PM" ? "is-active" : ""}" data-ampm="PM">PM</button>
+              <button type="button" class="cal-ampm-btn ${ampm === "AM" ? "is-active" : ""}" data-ampm="AM" aria-pressed="${ampm === "AM"}">AM</button>
+              <button type="button" class="cal-ampm-btn ${ampm === "PM" ? "is-active" : ""}" data-ampm="PM" aria-pressed="${ampm === "PM"}">PM</button>
             </div>
           </div>
         </div>
@@ -8360,7 +8441,21 @@
       </div>
     `;
 
+    const activeEl = document.activeElement;
+    let refocusSel = null;
+    if (activeEl && picker.contains(activeEl)) {
+      if (activeEl.id) refocusSel = `#${CSS.escape(activeEl.id)}`;
+      else if (activeEl.dataset.presetDate) refocusSel = `[data-preset-date="${CSS.escape(activeEl.dataset.presetDate)}"]`;
+      else if (activeEl.dataset.calDate) refocusSel = `[data-cal-date="${CSS.escape(activeEl.dataset.calDate)}"]`;
+      else if (activeEl.dataset.ampm) refocusSel = `[data-ampm="${CSS.escape(activeEl.dataset.ampm)}"]`;
+      else if (activeEl.dataset.qtime) refocusSel = `[data-qtime="${CSS.escape(activeEl.dataset.qtime)}"]`;
+    }
     picker.innerHTML = `${presetsHtml}${monthNavHtml}${weekdaysHtml}${gridHtml}${timeSecHtml}${footerHtml}`;
+    if (refocusSel) {
+      const nextEl = picker.querySelector(refocusSel);
+      if (nextEl && !nextEl.disabled) nextEl.focus({ preventScroll: true });
+      else picker.querySelector("#calNextMonth:not([disabled]), #calPrevMonth:not([disabled]), .cal-day-cell:not([disabled])")?.focus({ preventScroll: true });
+    }
   }
 
   let _planTripDebounce = null;
@@ -9921,8 +10016,13 @@
     selectedItinerary = currentItineraries[0] || null;
     panelView = "directions";
     renderTripPlanView();
-    if (selectedItinerary) renderTripOnMap(selectedItinerary, { fit: true });
-    else clearTripMap();
+    if (selectedItinerary) {
+      renderTripOnMap(selectedItinerary, { fit: true });
+      announce(`${nWord(currentItineraries.length, "trip option")} found.`);
+    } else {
+      clearTripMap();
+      announce("No transit routes found.");
+    }
   }
 
   // Later departures of the same ride (same routes, boarding and getting off at the same stops) are
@@ -9971,7 +10071,7 @@
 
     if (samePlace()) {
       setView(`<div class="home-view">
-        <div class="planner-summary-card" aria-live="polite">
+        <div class="planner-summary-card" role="status">
           <div class="planner-summary-title">
             <span>${poiIconSVG("map", 17)} You're already there</span>
           </div>
@@ -9983,7 +10083,7 @@
 
     if (!currentItineraries.length) {
       const html = `<div class="home-view">
-        <div class="planner-summary-card">
+        <div class="planner-summary-card" role="status">
           <div class="planner-summary-title">
             <span>No transit routes found</span>
             <button class="planner-reverse-btn press" id="planEditBtn" type="button">Edit trip</button>
@@ -10023,7 +10123,7 @@
         badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.route.id)}">${badgeHTML(it.route)}</span>`;
         descHtml = `Board at <b>${esc(it.boardStop.name)}</b> → ${nWord(it.numStops, "stop")} → Get off at <b>${esc(it.alightStop.name)}</b>`;
       } else if (it.type === "transfer") {
-        badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.r1.id)}">${badgeHTML(it.r1)}</span> <span class="trip-arrow">➔</span> <span class="trip-leg-badge" data-plan-route="${esc(it.r2.id)}">${badgeHTML(it.r2)}</span>`;
+        badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.r1.id)}">${badgeHTML(it.r1)}</span> <span class="trip-arrow" aria-hidden="true">➔</span> <span class="trip-leg-badge" data-plan-route="${esc(it.r2.id)}">${badgeHTML(it.r2)}</span>`;
         const t1 = it.transferStop1 || it.transferStop;
         const t2 = it.transferStop2 || it.transferStop;
         const tName = (t1 && t2 && t1.id !== t2.id && t1.name !== t2.name) ? `${esc(t1.name)} / ${esc(t2.name)}` : esc(t1.name);
@@ -10032,14 +10132,14 @@
           ? `<span class="tr-stay-on-pill">${poiIconSVG("transfer", 13)} Stay on board</span> at <b>${tName}</b> · continues as Route ${esc(it.r2.short || it.r2.label)} · ${it.numStops1 + it.numStops2} total stops`
           : `Transfer at <b>${tName}</b> · ${it.numStops1 + it.numStops2} total stops`;
       } else if (it.type === "multi") {
-        badgeHtml = it.legs.map((leg) => `<span class="trip-leg-badge" data-plan-route="${esc(leg.route.id)}">${badgeHTML(leg.route)}</span>`).join(' <span class="trip-arrow">➔</span> ');
+        badgeHtml = it.legs.map((leg) => `<span class="trip-leg-badge" data-plan-route="${esc(leg.route.id)}">${badgeHTML(leg.route)}</span>`).join(' <span class="trip-arrow" aria-hidden="true">➔</span> ');
         const modes = [...new Set(it.legs.map((leg) => currentVehWord(leg.route)))];
         const stops = it.legs.reduce((total, leg) => total + leg.numStops, 0);
         descHtml = `${it.legs.length - 1} transfer${it.legs.length > 2 ? "s" : ""} · ${stops} total stops · ${modes.join(" + ")}`;
       }
 
       const soonestPillHtml = soonest ? `<span class="trip-soonest-pill${soonest.isLive ? " is-live" : ""}">
-        <span class="soonest-dot"></span>
+        <span class="soonest-dot" aria-hidden="true"></span>
         <span class="soonest-text">${soonest.text}${soonest.clock ? ` · ${soonest.clock}` : ""}</span>
       </span>` : "";
 
@@ -10051,7 +10151,7 @@
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${soonest.clock}</b>` : `<b>Walk anytime</b>`)
         : `<b>${soonest.text}</b>${soonest.clock ? ` (${soonest.clock})` : ""}`;
       const soonestFootHtml = soonest ? `<div class="trip-soonest-foot">
-        <span class="soonest-icon">${poiIconSVG(soonest.isLive ? "live" : soonest.type === "walk" ? "walk" : "clock", 14)}</span>
+        <span class="soonest-icon" aria-hidden="true">${poiIconSVG(soonest.isLive ? "live" : soonest.type === "walk" ? "walk" : "clock", 14)}</span>
         <span class="soonest-foot-label">${footLabel}</span>
         <span class="soonest-foot-val">${footVal}</span>
       </div>` : "";
@@ -10252,7 +10352,7 @@
           <span class="num">${cur.totalDuration} min · ${currentItineraries.length} option${currentItineraries.length > 1 ? "s" : ""}</span>
           <div style="display:flex; gap:6px; align-items:center;">
             <button class="planner-reverse-btn press" id="planEditBtn" type="button">Edit trip</button>
-            <button class="planner-fav-btn press${isSaved ? " is-fav" : ""}" id="planFavBtn" type="button">${poiIconSVG("star", 13)} ${isSaved ? "Saved" : "Save trip"}</button>
+            <button class="planner-fav-btn press${isSaved ? " is-fav" : ""}" id="planFavBtn" type="button" aria-pressed="${isSaved}">${poiIconSVG("star", 13)} ${isSaved ? "Saved" : "Save trip"}</button>
           </div>
         </div>
         <p class="planner-sub">From ${esc(origTitle)} to ${esc(destTitle)} · ${esc(plannerTimeLabel(cur.planningTime))} (Seattle time)</p>
@@ -10267,11 +10367,11 @@
         <span class="dir-label" style="font-size:var(--fs-caption2)">Open in maps app</span>
         <div class="dir-btns">
           <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
             <span>Apple Maps</span>
           </a>
           <a class="dir-btn google press" href="${googleUrl}" target="_blank" rel="noopener">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
             <span>Google Maps</span>
           </a>
         </div>
@@ -10288,8 +10388,10 @@
       target?.focus();
     });
     $("#planFavBtn")?.addEventListener("click", () => {
+      const hadFocus = document.activeElement?.id === "planFavBtn";
       toggleFavTrip(dirOrigin, dirDest, cur);
       renderTripPlanView();
+      if (hadFocus) $("#planFavBtn")?.focus();
     });
     let tripHoverTimer = null;
     for (const b of body().querySelectorAll(".trip-card[data-plan-idx]")) {
@@ -10316,6 +10418,7 @@
         const grp = currentItineraries[+b.dataset.planIdx];
         if (!grp) return;
         const chip = e.target.closest && e.target.closest("[data-run-idx]");
+        const focusCardBtn = !chip && document.activeElement?.closest(".trip-card-main") && b.contains(document.activeElement);
         const pick = chip ? (grp.runs || [grp])[+chip.dataset.runIdx] : runOf(grp);
         if (!pick) return;
         selectedItinerary = pick;
@@ -10323,6 +10426,7 @@
         renderTripOnMap(selectedItinerary, { fit: false });
         // a departure time was chosen: keep the keyboard where it was
         if (chip) body().querySelector(`.trip-card[data-plan-idx="${b.dataset.planIdx}"] [data-run-idx="${chip.dataset.runIdx}"]`)?.focus();
+        else if (focusCardBtn) body().querySelector(`.trip-card[data-plan-idx="${b.dataset.planIdx}"] .trip-card-main`)?.focus();
       });
       // pointing at another time shows that run on the map; leaving the card puts the chosen one back
       for (const chip of b.querySelectorAll("[data-run-idx]")) {
@@ -10392,6 +10496,7 @@
   }
 
   function swapDirections() {
+    const wasSwapFocus = document.activeElement?.id === "dirSwap";
     hideDirSuggestionsBox();
     dirActiveField = null;
     $("#dirOrig")?.blur();
@@ -10406,6 +10511,7 @@
     } else {
       renderTripPlanView();
     }
+    if (wasSwapFocus) $("#dirSwap")?.focus();
   }
 
   let mapPickField = null;
@@ -10421,6 +10527,8 @@
     if (banner) banner.hidden = false;
     $("#dirOrigPick")?.classList.toggle("is-active", f === "orig");
     $("#dirDestPick")?.classList.toggle("is-active", f === "dest");
+    $("#dirOrigPick")?.setAttribute("aria-pressed", String(f === "orig"));
+    $("#dirDestPick")?.setAttribute("aria-pressed", String(f === "dest"));
     try { map.getCanvas().style.cursor = "crosshair"; } catch {}
     if (isNarrow()) openSheet("peek");
   }
@@ -10428,11 +10536,15 @@
     const was = mapPickField;
     mapPickField = null;
     const banner = $("#dirPickBanner");
+    const hadFocusInside = !!(banner && document.activeElement && banner.contains(document.activeElement));
     if (banner) banner.hidden = true;
     $("#dirOrigPick")?.classList.remove("is-active");
     $("#dirDestPick")?.classList.remove("is-active");
+    $("#dirOrigPick")?.setAttribute("aria-pressed", "false");
+    $("#dirDestPick")?.setAttribute("aria-pressed", "false");
     try { map.getCanvas().style.cursor = ""; } catch {}
     if (!silent && was && isNarrow() && panelView === "directions") openSheet("half");
+    if (hadFocusInside && was) (was === "dest" ? $("#dirDestPick") : $("#dirOrigPick"))?.focus();
   }
 
   function openTripPlanner({ orig = null, dest = null }) {
@@ -10693,6 +10805,7 @@
   }
 
   let currentDirSuggestions = [];
+  let activeDirSugIdx = -1;
 
   function showDirSuggestionsBox() {
     const box = $("#dirSuggestions");
@@ -10703,17 +10816,24 @@
 
   function hideDirSuggestionsBox() {
     const box = $("#dirSuggestions");
-    if (box) box.hidden = true;
+    if (box) {
+      const inBox = document.activeElement && box.contains(document.activeElement);
+      box.hidden = true;
+      if (inBox) (dirActiveField === "dest" ? $("#dirDest") : $("#dirOrig"))?.focus();
+    }
     const body = $("#panelBody");
     if (body) body.style.visibility = "";
   }
 
   function paintDirSuggestions(box, items) {
     if (!items.length) {
-      box.innerHTML = `<div class="empty" style="padding:10px;font-size:var(--fs-footnote);color:var(--muted)">Type an address, landmark, or stop name…</div>`;
+      activeDirSugIdx = -1;
+      box.innerHTML = `<div class="empty" role="status" aria-live="polite" style="padding:10px;font-size:var(--fs-footnote);color:var(--muted)">Type an address, landmark, or stop name…</div>`;
       return;
     }
+    activeDirSugIdx = Math.max(0, Math.min(activeDirSugIdx, items.length - 1));
     box.innerHTML = items.map((it, idx) => {
+      const isAct = idx === activeDirSugIdx;
       let glyph = poiIconSVG("place", 16);
       let bg = "var(--accent,#007aff)";
       if (it.kind === "favtrip") { glyph = poiIconSVG("star", 16); bg = "#f59e0b"; }
@@ -10741,7 +10861,7 @@
         glyph = poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 16);
         bg = badge.bg;
       }
-      return `<button type="button" class="result" data-sug-idx="${idx}">
+      return `<button type="button" class="result${isAct ? " active" : ""}" data-sug-idx="${idx}"${isAct ? ' aria-current="true"' : ""}>
         <span class="trail-glyph${it.kind === "poi" ? " poi-search-glyph" : ""}" aria-hidden="true" style="background:${bg};color:#fff">${glyph}</span>
         <span class="txt"><span class="name">${esc(it.name)}</span><span class="desc">${esc(it.desc)}</span></span>
       </button>`;
@@ -10815,6 +10935,7 @@
     }
 
     currentDirSuggestions = items;
+    activeDirSugIdx = items.length ? 0 : -1;
     paintDirSuggestions(box, currentDirSuggestions);
     showDirSuggestionsBox();
 
@@ -10865,6 +10986,7 @@
             desc: "Choose a Puget Sound stop above or tap Choose on map",
             action: () => startMapPick(dirActiveField || "orig")
           });
+          announce("Address lookup unavailable right now.");
         } else if (q.length >= 2 && currentDirSuggestions.length === 0) {
           currentDirSuggestions.push({
             kind: "mapchoice",
@@ -10872,6 +10994,7 @@
             desc: "Choose on map instead: tap anywhere to set the point",
             action: () => startMapPick(dirActiveField || "orig")
           });
+          announce("No matching places found.");
         }
         paintDirSuggestions(box, currentDirSuggestions);
       }, 220);
@@ -10961,73 +11084,59 @@
       renderTripPlanView();
     });
 
-    const oInput = $("#dirOrig"), dInput = $("#dirDest");
-    if (oInput) {
-      oInput.addEventListener("focus", () => {
-        dirActiveField = "orig";
+    const bindDirFieldInput = (input, field, clearSelector) => {
+      if (!input) return;
+      input.addEventListener("focus", () => {
+        dirActiveField = field;
         openSheet("full");
-        renderDirSuggestions(oInput.value);
+        renderDirSuggestions(input.value);
       });
-      oInput.addEventListener("blur", () => {
+      input.addEventListener("blur", () => {
         setTimeout(() => {
           if (!document.activeElement?.closest(".dir-field, #dirSuggestions")) {
             hideDirSuggestionsBox();
           }
         }, 180);
       });
-      oInput.addEventListener("input", () => {
-        if (!oInput.value.trim()) {
-          dirOrigin = null;
-          $("#dirOrigClear") && ($("#dirOrigClear").hidden = true);
+      input.addEventListener("input", () => {
+        const clr = $(clearSelector);
+        if (!input.value.trim()) {
+          if (field === "orig") dirOrigin = null;
+          else dirDest = null;
+          if (clr) clr.hidden = true;
           clearTripMap();
           renderTripPlanView();
-        } else {
-          $("#dirOrigClear") && ($("#dirOrigClear").hidden = false);
+        } else if (clr) {
+          clr.hidden = false;
         }
-        renderDirSuggestions(oInput.value);
+        renderDirSuggestions(input.value);
       });
-      oInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (!currentDirSuggestions.length) return;
           e.preventDefault();
-          const first = currentDirSuggestions[0];
-          if (first) first.action();
-          else if (oInput.value.trim()) showToast(`No places match “${oInput.value.trim().slice(0, 40)}”`);
-        }
-      });
-    }
-    if (dInput) {
-      dInput.addEventListener("focus", () => {
-        dirActiveField = "dest";
-        openSheet("full");
-        renderDirSuggestions(dInput.value);
-      });
-      dInput.addEventListener("blur", () => {
-        setTimeout(() => {
-          if (!document.activeElement?.closest(".dir-field, #dirSuggestions")) {
-            hideDirSuggestionsBox();
-          }
-        }, 180);
-      });
-      dInput.addEventListener("input", () => {
-        if (!dInput.value.trim()) {
-          dirDest = null;
-          $("#dirDestClear") && ($("#dirDestClear").hidden = true);
-          clearTripMap();
-          renderTripPlanView();
-        } else {
-          $("#dirDestClear") && ($("#dirDestClear").hidden = false);
-        }
-        renderDirSuggestions(dInput.value);
-      });
-      dInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+          const base = activeDirSugIdx < 0 ? 0 : activeDirSugIdx;
+          activeDirSugIdx = (base + (e.key === "ArrowDown" ? 1 : currentDirSuggestions.length - 1)) % currentDirSuggestions.length;
+          $("#dirSuggestions")?.querySelectorAll(".result[data-sug-idx]").forEach((el, i) => {
+            const on = i === activeDirSugIdx;
+            el.classList.toggle("active", on);
+            if (on) {
+              el.setAttribute("aria-current", "true");
+              el.scrollIntoView({ block: "nearest" });
+            } else {
+              el.removeAttribute("aria-current");
+            }
+          });
+        } else if (e.key === "Enter") {
           e.preventDefault();
-          const first = currentDirSuggestions[0];
-          if (first) first.action();
-          else if (dInput.value.trim()) showToast(`No places match “${dInput.value.trim().slice(0, 40)}”`);
+          const pick = currentDirSuggestions[Math.max(0, activeDirSugIdx)] || currentDirSuggestions[0];
+          if (pick) pick.action();
+          else if (input.value.trim()) showToast(`No places match “${input.value.trim().slice(0, 40)}”`);
         }
       });
-    }
+    };
+    bindDirFieldInput($("#dirOrig"), "orig", "#dirOrigClear");
+    bindDirFieldInput($("#dirDest"), "dest", "#dirDestClear");
 
     const dirSugBox = $("#dirSuggestions");
     dirSugBox?.addEventListener("click", (e) => {
@@ -11294,8 +11403,14 @@
     if (sel >= 0 && idx.includes(sel) && feats.some((f) => f.properties.r === sel)) idx = [sel];
     return idx.map((i) => LINES[i]).sort(tagOrder);
   }
-  let popup = null;
-  function closePopup() { if (popup) { popup.remove(); popup = null; } }
+  let popup = null, popupOpener = null;
+  function closePopup(restoreFocus = false) {
+    const opener = popupOpener;
+    const hadFocus = !!(popup && document.activeElement && popup.getElement()?.contains(document.activeElement));
+    if (popup) { popup.remove(); popup = null; }
+    popupOpener = null;
+    if (restoreFocus && hadFocus && opener && opener.isConnected && opener !== document.body) opener.focus();
+  }
   // pointing at a route in a list shows it on the map
   function previewOnHover(b) {
     const preview = () => {
@@ -11320,16 +11435,18 @@
     b.addEventListener("mouseleave", revert, opts); b.addEventListener("blur", revert, opts);
   }
   function openPopup(lngLat, html, maxWidth = "300px") {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     closePopup();
+    popupOpener = opener;
     popup = new maplibregl.Popup({ maxWidth, className: "glass-pop" }).setLngLat(lngLat).setHTML(html).addTo(map);
     popup.getElement().querySelectorAll("[data-route]").forEach((b) => {
-      b.addEventListener("click", () => { closePopup(); selectRoute(b.dataset.route, { fit: true }); });
+      b.addEventListener("click", () => { closePopup(); selectRoute(b.dataset.route, { fit: true }); focusPanelHeading(); });
       previewOnHover(b);
     });
     popup.getElement().querySelectorAll("[data-dest-details]").forEach((b) => {
       b.addEventListener("click", () => {
         const d = KEY_DESTINATIONS.find((item) => item.id === b.dataset.destDetails);
-        if (d) showDestination(d);
+        if (d) { showDestination(d); focusPanelHeading(); }
       });
     });
   }
@@ -11678,7 +11795,7 @@
             } else {
               setHover(null);
             }
-            const badgeList = overflowRoutes.slice(0, 12).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("");
+            const badgeList = overflowRoutes.slice(0, 12).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" aria-label="Show ${esc(routeTitle(r))} on the map" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("");
             tipShow(
               "more:" + tg.item.more.join("."),
               `<div class="tip-more"><div class="tip-badges">${badgeList}</div>`
@@ -11877,6 +11994,7 @@
         const btn = $("#locateBtn");
         if (btn) {
           btn.classList.remove("active", "compass", "locating");
+          btn.setAttribute("aria-pressed", "false");
           btn.setAttribute("aria-label", "Find my location");
           btn.title = "Find my location";
         }
@@ -12006,7 +12124,7 @@
         return;
       }
       if (panelView === "directions") {
-        if (popup) closePopup();
+        if (popup) closePopup(true);
         return;
       }
       clearSelection();
@@ -12034,7 +12152,7 @@
       if (dsBox && !dsBox.hidden) { hideDirSuggestionsBox(); e.preventDefault(); return; }
       if (e.target.closest("input, textarea, select")) return;
       if (!$("#tip").hidden && tipLive) { tipHide(true); focusOff(); return; }
-      if (popup) closePopup();
+      if (popup) closePopup(true);
       else if (selected) clearSelection();
       else if (trailHlCat != null) setTrailSelection(null);
       // the trip planner closes as a whole: fields, trip line and pins with it
@@ -12436,7 +12554,9 @@
     clearTimeout(tipOut);
     if (tip.hidden) return;
     const gone = () => {
+      const tipHadFocus = document.activeElement && tip.contains(document.activeElement);
       tip.hidden = true; tipKey = ""; tip.classList.remove("tip-leaving");
+      if (tipHadFocus) (document.querySelector("#map .maplibregl-canvas") || $("#q"))?.focus();
       if (tipLive) { const bike = tipReach && /^bike:/.test(tipReach.key); clearTipLive(); highlightStop(null); setHover(null); showLens(null); if (bike) setBikeHover(null); }
     };
     if (now) { gone(); return; }
@@ -12842,14 +12962,14 @@
 
     const stopIds = topStops.flatMap((x) => stopIdsOf(x.s));
     ensureDepartures(stopIds, () => {
-      if (panelView === "nearby") renderNearbyDepartures(topStops);
+      if (panelView === "nearby") renderNearbyDepartures(topStops, true);
     });
     renderNearbyDepartures(topStops);
     openSheet("half");
   }
 
   let lastNearbyStops = null;
-  function renderNearbyDepartures(topStops) {
+  function renderNearbyDepartures(topStops, quiet = false) {
     lastNearbyStops = topStops;
     const cards = topStops.map(({ s, dist }) => {
       const m = Math.round(dist);
@@ -12870,25 +12990,28 @@
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
           const tText = d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
-          return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" title="Highlight route ${esc(shortLabel(d.r))}">
+          return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(routeTitle(d.r))}${to ? ` to ${esc(to)}` : ""}, ${esc(tText)}" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
             <span class="nearby-headsign">${esc(to)}</span>
             <span class="nearby-time${d.live ? " live" : ""}">${dot}${esc(tText)}</span>
           </div>`;
         }).join("")}</div>`;
       } else {
-        depsHTML = `<div class="sc-badges">${rs.slice(0, 6).map((r) => `<span class="press" data-route="${esc(r.id)}" style="cursor:pointer" title="Highlight ${esc(shortLabel(r))}">${badgeHTML(r)}</span>`).join("")}</div>`;
+        depsHTML = `<div class="sc-badges">${rs.slice(0, 6).map((r) => `<span class="press" data-route="${esc(r.id)}" style="cursor:pointer" role="button" tabindex="0" aria-label="Show ${esc(routeTitle(r))} on the map" title="Highlight ${esc(shortLabel(r))}">${badgeHTML(r)}</span>`).join("")}</div>`;
       }
 
       return `<div class="nearby-card">
         <div class="nearby-card-head">
-          <span class="nearby-stop-name press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Highlight stop on map">${esc(cleanName)}${bayBadge}</span>
+          <span class="nearby-stop-name press" data-stop="${esc(s.id)}" role="button" tabindex="0" aria-label="${esc(cleanName)}${bayBadge ? ` Bay ${esc(bayMatch[1])}` : ""} — show departures" title="Highlight stop on map">${esc(cleanName)}${bayBadge}</span>
           <span class="nearby-dist">${poiIconSVG("walk", 13)} ${walkMin} min · ${m} m</span>
         </div>
         ${depsHTML}
       </div>`;
     }).join("");
 
+    const ae = quiet && body().contains(document.activeElement) ? document.activeElement : null;
+    const focusSel = ae?.dataset?.stop ? `[data-stop="${CSS.escape(ae.dataset.stop)}"]`
+      : ae?.dataset?.route ? `[data-route="${CSS.escape(ae.dataset.route)}"]` : null;
     setPanelShell("nearby", "Departures near you", () => { closeAllToHome(); openSheet("peek"); });
     const html = `<div class="hero">
         <span class="stop-glyph big" aria-hidden="true"></span>
@@ -12898,6 +13021,7 @@
       <p class="foot">Live countdowns update automatically from agency tracking when available.</p>`;
 
     setView(html);
+    if (focusSel) body().querySelector(focusSel)?.focus({ preventScroll: true });
     for (const el of body().querySelectorAll("[data-stop]")) {
       el.addEventListener("click", () => selectStop(el.dataset.stop));
       previewStopOnHover(el);
@@ -13091,6 +13215,7 @@
         btn.classList.add("locating");
         btn.classList.add("active");
         btn.classList.remove("compass");
+        btn.setAttribute("aria-pressed", "true");
         btn.setAttribute("aria-label", "Location: following. Tap for compass heading");
         btn.title = "Location: following";
 
@@ -13104,6 +13229,9 @@
             },
             (err) => {
               btn.classList.remove("locating", "active", "compass");
+              btn.setAttribute("aria-pressed", "false");
+              btn.setAttribute("aria-label", "Find my location");
+              btn.title = "Find my location";
               locateMode = "idle";
               stopLocating();
               const msg = err.code === 1 ? "Location permission denied" : "Could not determine location";
@@ -13129,6 +13257,7 @@
         locateMode = "idle";
         stopLocating();
         btn.classList.remove("active", "compass", "locating");
+        btn.setAttribute("aria-pressed", "false");
         btn.setAttribute("aria-label", "Find my location");
         btn.title = "Find my location";
         if (map && map.getBearing() !== 0) {

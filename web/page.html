@@ -83,7 +83,7 @@
           </div>
           <div class="dir-field-actions">
             <button class="dir-mini-btn press" id="dirOrigLoc" type="button" title="Use your GPS location for starting point">Use my location</button>
-            <button class="dir-mini-btn press" id="dirOrigPick" type="button" data-pick-field="orig">Choose on map</button>
+            <button class="dir-mini-btn press" id="dirOrigPick" type="button" data-pick-field="orig" aria-pressed="false">Choose on map</button>
           </div>
           <div class="dir-field-row">
             <label class="dir-lbl" for="dirDest"><span class="dir-dot dest" aria-hidden="true"></span>To</label>
@@ -93,7 +93,7 @@
             </div>
           </div>
           <div class="dir-field-actions">
-            <button class="dir-mini-btn press" id="dirDestPick" type="button" data-pick-field="dest">Choose on map</button>
+            <button class="dir-mini-btn press" id="dirDestPick" type="button" data-pick-field="dest" aria-pressed="false">Choose on map</button>
             <button class="dir-mini-btn dir-swap-inline press" id="dirSwap" type="button" aria-label="Swap From and To">Swap ⇅</button>
           </div>
         </div>
@@ -162,7 +162,7 @@
     <span class="ctl-sep" aria-hidden="true"></span>
     <button class="ctl press" id="zoomOut" type="button" aria-label="Zoom out"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   </div>
-  <button class="ctl ctl-round glass press" id="locateBtn" type="button" aria-label="Find my location" title="Find my location">
+  <button class="ctl ctl-round glass press" id="locateBtn" type="button" aria-label="Find my location" aria-pressed="false" title="Find my location">
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5v2.2M9 14.3v2.2M1.5 9h2.2M14.3 9h2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="9" r="4.8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/></svg>
   </button>
   <button class="ctl ctl-round glass press" id="themeBtn" type="button" aria-label="Change appearance">
