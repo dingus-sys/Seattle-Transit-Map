@@ -22,7 +22,7 @@
 
 <aside class="sheet panel-surface" id="panel" data-view="home" aria-label="Transit explorer panel">
   <header class="sheet-head" id="sheetHead">
-    <button class="grabber" id="grabber" type="button" aria-expanded="true" aria-label="Expand panel"><span></span></button>
+    <button class="grabber" id="grabber" type="button" aria-expanded="true" aria-label="Shrink panel"><span></span></button>
     <div class="home-head" id="homeHead">
       <div class="title-row">
         <span class="app-icon" aria-hidden="true">
@@ -103,9 +103,9 @@
         </div>
         <div class="dir-time" id="dirTime">
           <div class="dir-time-modes" role="group" aria-label="Trip time">
-            <button class="dir-time-mode is-active" type="button" data-plan-time="leave-now">Leave now</button>
-            <button class="dir-time-mode" type="button" data-plan-time="depart-at">Depart at</button>
-            <button class="dir-time-mode" type="button" data-plan-time="arrive-by">Arrive by</button>
+            <button class="dir-time-mode is-active" type="button" data-plan-time="leave-now" aria-pressed="true">Leave now</button>
+            <button class="dir-time-mode" type="button" data-plan-time="depart-at" aria-pressed="false">Depart at</button>
+            <button class="dir-time-mode" type="button" data-plan-time="arrive-by" aria-pressed="false">Arrive by</button>
           </div>
           <div class="dir-time-picker-wrap" id="dirTimeInputWrap" hidden>
             <button class="dir-time-trigger-btn press" id="dirTimeTriggerBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose date and time in Seattle time">
@@ -148,14 +148,15 @@
     </div>
     <div class="live-hud-row">
       <span>Show on map</span>
-      <label class="switch"><input type="checkbox" id="hudLiveToggle" checked><span class="track"><span class="knob"></span></span></label>
+      <label class="switch"><input type="checkbox" id="hudLiveToggle" checked aria-label="Show live vehicles on map"><span class="track"><span class="knob"></span></span></label>
     </div>
   </div>
 </div>
 
 <div class="toast glass" id="toast" hidden role="status" aria-live="polite"></div>
+<div id="liveAnnounce" class="sr-only" role="status" aria-live="polite"></div>
 
-<div class="controls" aria-label="Map controls">
+<div class="controls" role="group" aria-label="Map controls">
   <div class="ctl-group glass">
     <button class="ctl press" id="zoomIn" type="button" aria-label="Zoom in"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <span class="ctl-sep" aria-hidden="true"></span>
@@ -171,7 +172,7 @@
 
 <div class="tip glass" id="tip" hidden></div>
 <div class="lens" id="lens" hidden aria-hidden="true"></div>
-<div class="loading" id="loading"><div class="pill glass"><span class="spinner" aria-hidden="true"></span>Loading the network…</div></div>
+<div class="loading" id="loading" role="status" aria-live="polite"><div class="pill glass"><span class="spinner" aria-hidden="true"></span>Loading the network…</div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
 <script>window.maplibregl || document.write('<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"><\/script>');</script>

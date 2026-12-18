@@ -5362,8 +5362,15 @@
     showToast("Saved trip removed");
   }
 
+  function announce(msg) {
+    const lr = $("#liveAnnounce");
+    if (!lr) return;
+    lr.textContent = "";
+    requestAnimationFrame(() => { if (lr) lr.textContent = msg || ""; });
+  }
   let toastTimer = null;
   function showToast(msg, duration = 2400) {
+    announce(msg);
     const t = $("#toast");
     if (!t) return;
     t.textContent = msg;
@@ -10408,7 +10415,9 @@
     dirActiveField = f;
     hideDirSuggestionsBox();
     const banner = $("#dirPickBanner"), txt = $("#dirPickText");
-    if (txt) txt.textContent = f === "orig" ? "Tap anywhere on the map to set From (starting point)" : "Tap anywhere on the map to set To (destination)";
+    const msg = f === "orig" ? "Tap anywhere on the map to set From (starting point)" : "Tap anywhere on the map to set To (destination)";
+    if (txt) txt.textContent = msg;
+    announce(msg);
     if (banner) banner.hidden = false;
     $("#dirOrigPick")?.classList.toggle("is-active", f === "orig");
     $("#dirDestPick")?.classList.toggle("is-active", f === "dest");
