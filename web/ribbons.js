@@ -27,7 +27,7 @@ const KCTMRibbons = (() => {
       const p = f.properties, pts = f.geometry.coordinates.map(project).filter((q, i, a) => !i || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 1e-13);
       if (pts.length < 2 || !(p.zu > 0)) continue;
       const overview = lowZoom != null ? lowZoom : p.zu >= 0.00040;
-      const capSteps = overview ? 3 : 8;
+      const capSteps = overview && !hover && !selected ? 0 : (overview ? 3 : 8);
       const skipShadow = noShadow != null ? noShadow : p.zu >= 0.00065;
       const stack = p.g === "rail" || /^link|sounder/.test(p.cat) ? 1 : 0;
       const c = rgb(p.c), ns = [], miters = [], ds = [0];

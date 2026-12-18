@@ -51,13 +51,10 @@ check('selection glows and hover widths are compiled once', () => {
   const body = r.compile([f], { hover: true, widthScale: 1.65 }).find((b) => b.role === 'body');
   assert(Math.abs(body.data[5] / (f.properties.wm * f.properties.zu / 1024) - 1.65) < 1e-6);
 });
-check('overview caps stay finite and cover both endpoints', () => {
-  const b = r.compile([feature()], { overview: true }).find((x) => x.role === 'body').data;
+check('overview mode keeps vertices finite and omits collinear zero-area cap triangles', () => {
+  const b = r.compile([feature()], { zoom: 10 }).find((x) => x.role === 'body').data;
   valid([{ data: b }]);
-  const end = r.project([-122.329, 47.61])[0];
-  let left = 0, right = 0;
-  for (let i = 0; i < b.length; i += r.STRIDE) { const x = b[i] + b[i + 2]; if (x < 0) left++; if (x > end) right++; }
-  assert(left >= 2 && right >= 2, `left=${left} right=${right}`);
+  assert.equal(b.length, r.STRIDE * 6, `expected 2 segment triangles at overview, got ${b.length / (r.STRIDE * 3)} tris`);
 });
 check('worker meshes transfer without copying or losing their vertices', () => {
   const mesh = r.compile([feature()]), length = mesh[0].data.length;

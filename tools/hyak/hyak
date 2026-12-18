@@ -52,7 +52,7 @@ def state():
     st["READY"] = st.get("READY", "").strip('"').split()
     # the bake-off winner answers when a request names no model, whatever order the job pulled them in
     # (Dec 17: a job that pulled Laguna first sent a queue to it: 97 GB, half on the CPU, hours an answer)
-    st["DEFAULT"] = DEFAULT_MODEL if DEFAULT_MODEL in st["READY"] else (st["READY"] or [None])[0]
+    st["DEFAULT"] = DEFAULT_MODEL if (not st["READY"] or DEFAULT_MODEL in st["READY"]) else st["READY"][0]
     if st.get("JOB"):
         q = ssh(f"squeue -h -j {st['JOB']} -o %T 2>/dev/null", check=False).strip()
         st["STATE"] = q or "ENDED"
