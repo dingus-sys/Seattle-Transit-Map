@@ -189,6 +189,11 @@
   };
 
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  // Apply saved theme before initial `theme` and map boot, otherwise CSS turns dark while JS/map stay light.
+  const savedInitTheme = store.get("theme", "");
+  if ((savedInitTheme === "dark" || savedInitTheme === "light") && !document.documentElement.getAttribute("data-theme")) {
+    document.documentElement.setAttribute("data-theme", savedInitTheme);
+  }
   const themeName = () => {
     const t = document.documentElement.getAttribute("data-theme");
     return t ? (t === "dark" ? "dark" : "light") : (mq.matches ? "dark" : "light");
@@ -199,6 +204,7 @@
   let LINES = [], LINEIDX = {};
   let stopIndex = {};
   let map, theme = themeName();
+  document.documentElement.setAttribute("data-dark", theme === "dark" ? "1" : "0");
   const enabled = new Set();
   const savedLayers = store.get("layers4", null) || store.get("layers3", null) || store.get("layers2", null);
   LAYERS.forEach((l) => {
@@ -1359,6 +1365,7 @@
     ];
   }
   function stopLayers(P, th = theme) {
+    const susp = th === "dark" ? "#ff6b7f" : "#d0213b";
     const k = THICK[settings.thickness]; // stops grow and shrink with the lines
     const zr = (stops) => ["interpolate", ["linear"], ["zoom"], ...stops.flatMap(([z, v]) => [z, typeof v === "number" ? v * k : ["*", v, k]])];
     // MapLibre allows exactly one camera (zoom) expression per paint value. Keep
@@ -1370,14 +1377,14 @@
       { id: "stops", type: "circle", source: "stops", minzoom: 14.6,
         paint: {
           "circle-radius": suspendedZr([[14.6, 2.8], [16, 4.4], [18, 6.8]], [[14.6, 2], [16, 3.4], [18, 5.5]]),
-          "circle-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.stopFill],
+          "circle-color": ["case", ["==", ["get", "suspended"], 1], susp, P.stopFill],
           "circle-stroke-color": ["case", ["==", ["get", "suspended"], 1], "#ffffff", P.stopStroke],
           "circle-stroke-width": suspendedZr([[14.6, 1.4], [17, 2.2]], [[14.6, 1], [17, 1.6]]),
         } },
       { id: "stop-name", type: "symbol", source: "stops", minzoom: 17.2,
         layout: { "text-field": ["get", "name"], "text-font": F_REG, "text-size": 11, "text-variable-anchor": ["left", "right"],
           "text-radial-offset": 0.8, "text-max-width": 9, "text-optional": true, "text-padding": 6 },
-        paint: { "text-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.label], "text-halo-color": P.halo, "text-halo-width": 1.4 } },
+        paint: { "text-color": ["case", ["==", ["get", "suspended"], 1], susp, P.label], "text-halo-color": P.halo, "text-halo-width": 1.4 } },
       { id: "stations", type: "circle", source: "stations",
         filter: ["any", ["==", ["get", "major"], 1], [">=", ["zoom"], 14], ["all", ["==", ["get", "late"], 0], [">=", ["zoom"], 12.5]]],
         paint: {
@@ -1385,7 +1392,7 @@
           // reads as a station without turning into a blob
           "circle-radius": zr([[9, ["*", ["get", "size"], 1.8]], [12, ["*", ["get", "size"], 2.9]], [14, ["*", ["get", "size"], 3.7]],
             [16, ["*", ["get", "size"], 4.9]], [18, ["*", ["get", "size"], 6.4]]]),
-          "circle-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.stationFill],
+          "circle-color": ["case", ["==", ["get", "suspended"], 1], susp, P.stationFill],
           "circle-stroke-color": ["case", ["==", ["get", "suspended"], 1], "#ffffff", ["get", "stroke"]],
           "circle-stroke-width": zr([[9, 1.1], [12, 1.5], [14, 1.9], [17, 2.4]]),
         } },
@@ -1395,7 +1402,7 @@
           "text-size": ["interpolate", ["linear"], ["zoom"], 11, 10.5, 15, 13],
           "text-variable-anchor": ["right", "left", "top", "bottom"], "text-radial-offset": 0.9, "text-justify": "auto",
           "text-max-width": 8, "text-padding": 2 },
-        paint: { "text-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.place], "text-halo-color": P.halo, "text-halo-width": 2 } },
+        paint: { "text-color": ["case", ["==", ["get", "suspended"], 1], susp, P.place], "text-halo-color": P.halo, "text-halo-width": 2 } },
       { id: "flex", type: "symbol", source: "flexlabels", minzoom: 10,
         layout: { "text-field": ["concat", "Metro Flex\n", ["get", "name"]], "text-font": F_BOLD,
           "text-size": ["interpolate", ["linear"], ["zoom"], 10, 10.5, 14, 12.5], "text-max-width": 10, "text-padding": 4 },
@@ -3760,14 +3767,15 @@
   const stopStroke = (mult, sc = 1) => { const k = THICK[settings.thickness] * Math.sqrt(mult) * sc;
     return ["interpolate", ["linear"], ["zoom"], 9, 1.2 * k, 14, 2.2 * k, 18, 3 * k]; };
   function stopGroup(prefix, src, P, mult = 1) {
+    const susp = theme === "dark" ? "#ff6b7f" : "#d0213b";
     return [
       { id: `${prefix}-stops-halo`, type: "circle", source: src,
         paint: { "circle-radius": stopRadius(mult * 2.5),
-          "circle-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", ["get", "c"]],
+          "circle-color": ["case", ["==", ["get", "suspended"], 1], susp, ["get", "c"]],
           "circle-opacity": prefix === "hl" ? 0.42 : 0.2, "circle-blur": 0.85 } },
       { id: `${prefix}-stops`, type: "circle", source: src,
         paint: { "circle-radius": stopRadius(mult),
-          "circle-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.stopFill],
+          "circle-color": ["case", ["==", ["get", "suspended"], 1], susp, P.stopFill],
           "circle-stroke-color": ["case", ["==", ["get", "suspended"], 1], "#ffffff", ["get", "c"]],
           "circle-stroke-width": stopStroke(mult), "circle-pitch-alignment": "map" } },
     ];
@@ -5706,7 +5714,7 @@
     if (panelView === "legend") return showLegendGuide(quiet);
     if (panelView === "about") return showAbout();
     if (panelView === "corridor") return showCorridor(null, quiet);
-    if (panelView === "nearby") return;
+    if (panelView === "nearby") return lastNearbyStops && renderNearbyDepartures(lastNearbyStops);
 
     if (specialFilter === "favs") {
       const favs = getFavs();
@@ -6132,11 +6140,11 @@
               <div><strong>Peak-only bus</strong><br><span class="muted">Weekday commute hours only</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch" style="background:repeating-linear-gradient(45deg, #b83280, #b83280 4px, transparent 4px, transparent 8px);height:14px;border-radius:4px"></span>
+              <span class="legend-swatch" style="background:repeating-linear-gradient(45deg, ${LINE[theme].dart}, ${LINE[theme].dart} 4px, transparent 4px, transparent 8px);height:14px;border-radius:4px"></span>
               <div><strong>DART / Metro Flex service</strong><br><span class="muted">Request pick-up/drop-off anywhere within the service zone</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch dashed" style="color:#0d768a;height:4px"></span>
+              <span class="legend-swatch dashed" style="color:${LINE[theme].ferry};height:4px"></span>
               <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
             </div>
             <div class="legend-row">
@@ -6144,7 +6152,7 @@
               <div><strong>Seattle Streetcar</strong><br><span class="muted">First Hill (FH) & South Lake Union (SL) lines</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch" style="background:#8a8f98;height:4px"></span>
+              <span class="legend-swatch" style="background:${LINE[theme].monorail};height:4px"></span>
               <div><strong>Seattle Center Monorail</strong><br><span class="muted">Westlake Center to Seattle Center</span></div>
             </div>
           </div>
@@ -7096,7 +7104,7 @@
   }
   function showCorridor(routes = null, quiet = false) {
     if (routes) corridorRoutes = [...new Set(routes.map((r) => r.id))];
-    if (quiet && body().querySelector(".corridor-picker")) return;
+    if (quiet && body().querySelector(".corridor-picker")) { $("#corridorQuery")?._rerender?.(); return; }
     selected = null;
     if (!quiet) {
       setHash("", false);
@@ -7126,6 +7134,7 @@
         b.addEventListener("click", () => { focusOff(); selectRoute(b.dataset.route, { fit: true }); }, vo); previewOnHover(b);
       }
     };
+    input._rerender = render;
     input.addEventListener("input", () => { focusOff(); render(); }, vo); render();
     if (!quiet) openSheet("half");
   }
@@ -7560,7 +7569,8 @@
   }
   function bikeCard(b, here, at) {
     const r = (BIKES && BIKES.routes[b]) || {}, f = bikeRouteFeature(b), p = f.properties, k = r.k || "trail";
-    const [kindName, col] = [bikeKindName(k, p), (BIKE_KIND[k] || BIKE_KIND.trail)[1]];
+    const [kindName, col] = [bikeKindName(k, p), bikeTextCol(k)];
+    const pillText = lum(col) > 0.36 ? "#1d1d1f" : "#ffffff";
     const icon = bikeIcon(k, 17);
     const statusBadge = p.status === "UNDERCONS" ? ` · <span class="incline-badge" style="background:#fbbf24;color:#78350f">Under construction</span>` : "";
     const title = bikeTitle(b, here) || p.name || "Bike route", net = bikeNetLine(b, title, true);
@@ -7568,7 +7578,7 @@
       : here && here.name && here.one !== false && here.name !== r.n ? `<p class="trail-meta">Here: <strong>${esc(here.name)}</strong></p>` : "";
     return `<div class="pop">
       <div style="display:flex;align-items:center;gap:6px;margin:2px 0 6px">
-        <span style="font-size:var(--fs-caption2);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;background:${col};color:#fff;padding:2px 8px;border-radius:6px">${esc(kindName)}</span>
+        <span style="font-size:var(--fs-caption2);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;background:${col};color:${pillText};padding:2px 8px;border-radius:6px">${esc(kindName)}</span>
         ${statusBadge}
       </div>
       <h3 style="margin:0 0 4px">${icon} ${esc(title)}</h3>
@@ -11204,15 +11214,16 @@
     // out: pixels outside the line's stroke (0 on it)
     return { b, k: best.properties.k, route, np: best.properties.np || 1, p: (BIKES && BIKES.props[best.properties.p]) || {}, out: Math.max(0, bd) / (MPP0 / 2 ** map.getZoom()) };
   }
-  // a kind's name and the color its name is written in on a card (the light theme's, readable on both)
+  // a kind's name and readable foreground color for the active theme
   const BIKE_KIND = Object.fromEntries(BIKE_KINDS.map((d) => [d.k, [d.name, d.k === "sharrow" ? "#a16207" : d.c[0]]]));
+  const bikeTextCol = (k, th = theme) => th === "dark" ? bikeCol(k, "dark") : (k === "sharrow" ? "#a16207" : bikeCol(k, "light"));
   const bikeKindName = (k, p) => (p && k === "trail" && p.cat_name && p.cat_name !== "Multi-Use Trail" ? p.cat_name : (BIKE_KIND[k] || BIKE_KIND.trail)[0]);
   // the little picture on a bike card: a shield for a lane kept apart from traffic, a park for a
   // greenway, a bike for the rest
   const bikeIcon = (k, size) => poiIconSVG(k === "greenway" ? "park" : k === "pbl" ? "shield" : "bike", size);
   const bikeMiles = (route) => (route && route.km ? `${(route.km / 1.609).toFixed(route.km < 16 ? 1 : 0)} mi` : "");
   function bikeTip(bk) {
-    const k = bk.k, col = (BIKE_KIND[k] || BIKE_KIND.trail)[1];
+    const k = bk.k, col = bikeTextCol(k);
     const icon = bikeIcon(k, 16);
     // (a line along several streets carries the details of its longest one: name it only when it is the one street)
     const name = bikeTitle(bk.b, bk.p) || bk.p.name || "Bike route", net = bikeNetLine(bk.b, name, false);
@@ -12828,7 +12839,9 @@
     openSheet("half");
   }
 
+  let lastNearbyStops = null;
   function renderNearbyDepartures(topStops) {
+    lastNearbyStops = topStops;
     const cards = topStops.map(({ s, dist }) => {
       const m = Math.round(dist);
       const walkMin = Math.max(1, Math.round(m / 75));
@@ -13261,6 +13274,7 @@
         }).catch(() => {});
       });
     }
+    theme = themeName();
     document.documentElement.setAttribute("data-dark", theme === "dark" ? "1" : "0");
   }
 
