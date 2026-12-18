@@ -3125,7 +3125,7 @@
               }
             }
             let b = prev.b;
-            if (v.bearing != null && v.bearing >= 0) {
+            if (Number.isFinite(v.bearing) && v.bearing > 0) {
               // A reported heading that flatly contradicts where the vehicle actually moved (or
               // the track it's on) isn't trustworthy; fall back to the computed one instead.
               b = (moveB != null && Math.abs(((v.bearing - moveB + 540) % 360) - 180) > 100) ? moveB : v.bearing;
@@ -3138,7 +3138,7 @@
             Object.assign(prev, { from, to: targetTo, t0: now, dur, r, b0, b, ts: v.ts, label: v.label || prev.label, vid: v.id, name, head: v.head || prev.head,
               occ: occ != null ? occ : prev.occ, occPct: v.occPct != null ? v.occPct : prev.occPct, snap: false });
           } else {
-            const bInit = v.bearing != null && v.bearing >= 0 ? v.bearing : -1;
+            const bInit = Number.isFinite(v.bearing) && v.bearing > 0 ? v.bearing : -1;
             live.vehicles.set(id, { id, agency: a, born: now, from: to, to, t0: now, dur: POLL_MS, r, b0: bInit, b: bInit, ts: v.ts, label: v.label, vid: v.id, name, head: v.head,
               occ: occCode(v.occ), occPct: v.occPct, snap: false });
           }
@@ -11730,7 +11730,12 @@
             if (!pl.ln && (!pl.bk || headingToTip(prev, px, py))) tipFreeze();
           }
         }
-        if (!rest && inTipBridge(px, py)) {
+        const rTip = tipLive && !tipEntered && tipAnchor && !$("#tip").hidden ? $("#tip").getBoundingClientRect() : null;
+        const inTipCard = rTip && px >= Math.min(rTip.left, tipPos.tx) - 2 && px <= Math.max(rTip.right, tipPos.tx + $("#tip").offsetWidth) + 2
+          && py >= Math.min(rTip.top, tipPos.ty) - 2 && py <= Math.max(rTip.bottom, tipPos.ty + $("#tip").offsetHeight) + 2;
+        const pastLiveCard = rTip && !tipReach && !inTipCard && prev && !headingToTip(prev, px, py)
+          && !(tipLiveFeat ? pickStop(e.point)?.properties?.id === tipLiveFeat.properties.id : tagAt(e.point)?.item?.more);
+        if (!rest && !pastLiveCard && inTipBridge(px, py)) {
           clearTimeout(tipOut);
           $("#tip").classList.remove("tip-leaving");
           // stopped over something else on the way to a route's card: after a moment that thing
@@ -11856,8 +11861,9 @@
           } else {
             highlightStop(st);
             const end = lid === "sel-stops" || lid === "hov-stops" ? p.end : 0;
+            const keepHover = (lid === "hov-stops" || keepRoute) && hoverRoutes.length ? hoverRoutes.slice() : null;
             tipShow(`stop:${p.id}:${end}`, stopCard(p.id, end, p.ids), "tip-card tip-live", ev(e));
-            tipLiveFeat = st; tipGroup = null; tipClick = () => selectStop(p.id, { fly: false });
+            tipLiveFeat = st; tipGroup = null; tipBaseRoutes = keepHover; tipClick = () => selectStop(p.id, { fly: false });
           }
           return;
         }
@@ -12368,7 +12374,7 @@
   // pointer: it stays where it appeared instead of following, waits a moment before closing,
   // and its route numbers light their route on the map when pointed at. tipLiveFeat is the stop
   // kept lit while the card is open; tipGroup the routes kept lit for a "+N" card.
-  let tipLive = false, tipLiveFeat = null, tipGroup = null, tipClick = null, tipLock = false, tipInside = false, tipEntered = false, tipChip = null, tipAnchor = null, tipRestore = 0, tipWired = false;
+  let tipLive = false, tipLiveFeat = null, tipGroup = null, tipBaseRoutes = null, tipClick = null, tipLock = false, tipInside = false, tipEntered = false, tipChip = null, tipAnchor = null, tipRestore = 0, tipWired = false;
   // A card that follows the pointer along what it describes (a route, a tag, a bus, a bike route,
   // a place) can be reached too: { key, on(pt): still on it, click(), anchor }. While the pointer
   // is on the thing the card glides after it; once it leaves toward the card, the card stops and
@@ -12379,7 +12385,7 @@
   const calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function clearTipLive() {
     clearTimeout(tipRestore); clearTimeout(tipRest);
-    tipLive = false; tipLiveFeat = null; tipGroup = null; tipClick = null;
+    tipLive = false; tipLiveFeat = null; tipGroup = null; tipBaseRoutes = null; tipClick = null;
     tipLock = false; tipInside = false; tipEntered = false; tipChip = null; tipAnchor = null;
     tipReach = null;
   }
@@ -12388,7 +12394,7 @@
   function tipFreeze() {
     const tip = $("#tip");
     tipLive = true; tipLock = true; tipEntered = false; tipInside = false; tipChip = null;
-    tipAnchor = tipReach.anchor; tipClick = tipReach.click; tipGroup = null; tipLiveFeat = null;
+    tipAnchor = tipReach.anchor; tipClick = tipReach.click; tipGroup = null; tipLiveFeat = null; tipBaseRoutes = null;
     clearTimeout(tipOut);
     tip.classList.remove("tip-leaving");
     tip.classList.add("tip-live", "tip-reach");
@@ -12432,8 +12438,14 @@
   function tipAim(ev, off = 16) {
     const tip = $("#tip");
     if (tipLock) return;
-    tipPos.tx = Math.max(8, Math.min(ev.clientX + off, window.innerWidth - tip.offsetWidth - 8));
-    tipPos.ty = Math.max(8, Math.min(ev.clientY + off, window.innerHeight - tip.offsetHeight - 8));
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    tipPos.tx = ev.clientX + off + w <= vw - 8 ? ev.clientX + off
+      : ev.clientX - off - w >= 8 ? ev.clientX - off - w
+      : Math.max(8, vw - w - 8);
+    tipPos.ty = ev.clientY + off + h <= vh - 8 ? ev.clientY + off
+      : ev.clientY - off - h >= 8 ? ev.clientY - off - h
+      : Math.max(8, vh - h - 8);
     if (!tipPos.on || calm()) { tipPos.x = tipPos.tx; tipPos.y = tipPos.ty; }
     tipPos.on = true;
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
@@ -12481,7 +12493,7 @@
       clearTimeout(tipRestore); clearTimeout(hoverTimer);
       if (el) { focusChip(el); return; }
       // off the numbers: back to the whole group (or nothing, for a stop)
-      tipRestore = setTimeout(() => { if (tipGroup) focusRoutes(tipGroup, false, { glow: true, widthScale: 1.65 }); else if (tipReach) { if (tipReach.restore) tipReach.restore(); } else if (hoverKey) setHover(null); }, 90);
+      tipRestore = setTimeout(() => { if (tipGroup) focusRoutes(tipGroup, false, { glow: true, widthScale: 1.65 }); else if (tipReach) { if (tipReach.restore) tipReach.restore(); } else if (tipBaseRoutes) focusRoutes(tipBaseRoutes, false); else if (hoverKey) setHover(null); }, 90);
     });
     tip.addEventListener("mouseleave", (e) => {
       tipInside = false; tipChip = null;
@@ -12519,7 +12531,7 @@
     clearTimeout(tipRestore);
     if (tipLive && !live) { clearTipLive(); highlightStop(null); }
     tipReach = !live && reach ? { ...reach, key, anchor: at } : null;
-    tipLive = live; tipChip = null; tipEntered = false;
+    tipLive = live; tipChip = null; tipEntered = false; tipBaseRoutes = null;
     tipAnchor = live ? { x: ev.ax ?? ev.clientX, y: ev.ay ?? ev.clientY } : null;
     tipLock = false;
     const aimNew = () => { tipAim(ev, live ? 8 : 16); tipLock = live; };
