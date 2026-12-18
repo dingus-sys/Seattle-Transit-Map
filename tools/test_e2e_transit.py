@@ -463,8 +463,8 @@ class TestTier1FeatureCoverage(E2EBaseTestCase):
         self.assertIn('partnerIds = ["metro-14"]', self.app_js)
 
     def test_t1_f8_04_through_route_ui_guidance_strings(self):
-        """F8: Through-route UI displays 'Stay on the bus' guidance."""
-        self.assertIn("Stay on the bus", self.app_js)
+        """F8: Through-route UI displays 'Stay on board' guidance."""
+        self.assertIn("Stay on board", self.app_js)
         self.assertIn("data-tr-route", self.app_js)
 
     def test_t1_f8_05_non_metro_routes_rejected(self):
@@ -1254,7 +1254,7 @@ class TestTier4RealWorldScenarios(E2EBaseTestCase):
         r14 = self.routes_by_id["metro-14"]
         self.assertEqual(r1.get("agencyShort"), "Metro")
         self.assertEqual(r14.get("agencyShort"), "Metro")
-        self.assertIn("Stay on the bus", self.app_js)
+        self.assertIn("Stay on board", self.app_js)
 
     def test_t4_06_regional_multiscale_cartography_compilation(self):
         """T4 Scenario 6: Full Regional Network Multiscale Cartography Workflow."""

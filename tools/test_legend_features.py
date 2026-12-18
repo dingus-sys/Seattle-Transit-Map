@@ -102,9 +102,10 @@ class LegendFeaturesTest(unittest.TestCase):
     def test_stop_suspended_canvas_rendering(self):
         """Stops and stopGroup layers must render suspended stops with high-visibility styling."""
         app_js = (WEB / "app.js").read_text()
-        self.assertIn('"circle-color": ["case", ["==", ["get", "suspended"], 1], "#d0213b", P.stopFill]', app_js)
+        self.assertIn('const susp = th === "dark" ? "#ff6b7f" : "#d0213b";', app_js)
+        self.assertIn('"circle-color": ["case", ["==", ["get", "suspended"], 1], susp, P.stopFill]', app_js)
         self.assertIn('paint: { "circle-radius": stopRadius(mult),', app_js)
-        self.assertIn('["==", ["get", "suspended"], 1], "#d0213b"', app_js)
+        self.assertIn('const susp = theme === "dark" ? "#ff6b7f" : "#d0213b";', app_js)
         # stopFeatures must calculate suspended status
         self.assertIn('const susp = stopIsSuspended(st.id);', app_js)
         self.assertIn('suspended: susp ? 1 : 0', app_js)

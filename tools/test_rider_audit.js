@@ -157,13 +157,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     await page.click('#dirClose');
     await page.waitForTimeout(250);
 
-    // ---- station line grouping & WSF ferry terminal
-    await page.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
-    await page.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
-    await page.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 1, null, { timeout: 10000 }).catch(() => {});
-    const stGroups = await page.$$eval('#stopPanelDeps .dep-group-head', (els) => els.map((e) => e.textContent.trim()));
-    check('Westlake Station groups departures cleanly by line/direction', stGroups.length >= 2, stGroups.slice(0, 4).join(' | '));
-
+    // ---- WSF ferry terminal
     await page.evaluate(() => { location.hash = 'station-seattle-wsf-7'; });
     await page.waitForFunction(() => /Colman Dock/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
     const ferryText = await page.$eval('#panelBody', (el) => el.textContent || '');
@@ -298,6 +292,14 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await fp.waitForTimeout(400);
       const err429 = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
       check('HTTP 429 falls back cleanly to scheduled timetable with a too-many-requests notice', /too many requests/i.test(err429), err429.slice(0, 180));
+
+      obaMode = 'mixed';
+      await fp.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
+      await fp.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
+      await fp.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 2, null, { timeout: 10000 }).catch(() => {});
+      const stGroups = await fp.$$eval('#stopPanelDeps .dep-group-head', (els) => els.map((e) => e.textContent.trim()));
+      check('Westlake Station groups departures cleanly by line/direction', stGroups.length >= 2, stGroups.slice(0, 4).join(' | '));
+
       check('Fixed-clock dark suite has zero page errors', fErr.length === 0, fErr.join(' | '));
       await fixedCtx.close();
     }

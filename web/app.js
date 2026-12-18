@@ -6825,7 +6825,7 @@
       ids: ["metro-1", "metro-14"],
       shorts: ["1", "14"],
       time: "all-day",
-      desc: "Stay on the bus through Downtown Seattle to travel between Kinnear (Queen Anne) and Mount Baker. No transfer or extra fare required.",
+      desc: "Stay on board through Downtown Seattle to travel between Kinnear (Queen Anne) and Mount Baker. No transfer or extra fare required.",
     },
     {
       ids: ["metro-2", "metro-13"],
@@ -6837,7 +6837,7 @@
       ids: ["metro-5", "metro-21"],
       shorts: ["5", "21"],
       time: "all-day",
-      desc: "Stay on the bus through Downtown Seattle to travel between Shoreline CC / Greenwood and Westwood Village / Arbor Heights without transferring.",
+      desc: "Stay on board through Downtown Seattle to travel between Shoreline CC / Greenwood and Westwood Village / Arbor Heights without transferring.",
     },
     {
       ids: ["metro-24", "metro-33", "metro-124"],
@@ -6854,7 +6854,7 @@
     {
       ids: ["metro-33", "metro-27"],
       shorts: ["33", "27"],
-      time: "early AM & weekends",
+      time: "Early morning and weekends",
       desc: "During early morning hours and weekends, Route 33 (Discovery Park) continues through Downtown Seattle as Route 27 to Colman Park / Leschi.",
     },
   ];
@@ -6891,7 +6891,7 @@
 
   function showRoute(r) {
     const w = depTimeSummary(r);
-    const freq = !w || !w.active ? "No service" : (w.mid_n >= 3 && w.mid) ? `${w.mid}<small> min</small>` : (w.eve_n >= 3 && w.eve) ? `${w.eve}<small> min</small>` : (w.am_n || w.pm_n) ? "Rush hour" : `${w.trips}<small> trips</small>`;
+    const freq = !w || !w.active ? "No service" : (w.mid_n >= 3 && w.mid) ? `${w.mid}<small> min</small>` : (w.eve_n >= 3 && w.eve) ? `${w.eve}<small> min</small>` : (w.am_n || w.pm_n) ? "Rush hour" : `${w.trips}<small> ${w.trips === 1 ? "trip" : "trips"}</small>`;
     const span = (!w || !w.active || !w.first) ? "—" : w.span_h >= 22 ? "24 hours" : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
     const tileFreqLabel = w ? `${w.dayName} frequency` : "Frequency";
     const tileHoursLabel = w ? `${w.dayName} hours` : "Service hours";
@@ -6901,17 +6901,17 @@
     const steepHill = STEEP_HILLS.find((h) => h.routes.includes(r.short) || h.routes.includes(r.label) || h.routes.includes(r.id) || (r.short === "G" && h.id === "hill-madison"));
     const showHillNotice = steepHill && (specialFilter === "snow" || enabled.has("trails"));
     const isSnow = specialFilter === "snow";
-    const hillNotice = showHillNotice ? `<div class="hill-note"><span class="hill-icon">${poiIconSVG(isSnow ? "snow" : "bike", 16)}</span><span><strong>${isSnow ? "Winter Snow Bypass" : "Steep Incline Corridor"} (${steepHill.grade}):</strong> ${esc(isSnow ? steepHill.snowBypass : `Traverses ${steepHill.location}. ${steepHill.snowBypass}`)}</span></div>` : "";
-    const snowBanner = specialFilter === "snow" ? `<div class="snow-banner"><span class="snow-icon">${poiIconSVG(isSnowRoute(r) ? "snow" : "alert", 16)}</span><span>${isSnowRoute(r) ? "<strong>Active Winter Snow Route:</strong> Operates on plowed arterials during winter storms. Avoids steep hills and non-essential branches." : "<strong>Suspended during Snow Emergencies:</strong> This route is not part of the Emergency Snow Network and pauses during severe winter conditions."}</span></div>` : "";
+    const hillNotice = showHillNotice ? `<div class="hill-note"><span class="hill-icon">${poiIconSVG(isSnow ? "snow" : "bike", 16)}</span><span><strong>${isSnow ? "Winter snow bypass" : "Steep incline corridor"} (${steepHill.grade}):</strong> ${esc(isSnow ? steepHill.snowBypass : `Traverses ${steepHill.location}. ${steepHill.snowBypass}`)}</span></div>` : "";
+    const snowBanner = specialFilter === "snow" ? `<div class="snow-banner"><span class="snow-icon">${poiIconSVG(isSnowRoute(r) ? "snow" : "alert", 16)}</span><span>${isSnowRoute(r) ? "<strong>Active winter snow route:</strong> Operates on plowed arterials during winter storms. Avoids steep hills and non-essential branches." : "<strong>Suspended during snow emergencies:</strong> This route is not part of the Emergency Snow Network and pauses during severe winter conditions."}</span></div>` : "";
     const trInfo = getThroughRouteInfo(r);
     const throughRouteHTML = trInfo && trInfo.partners.length ? `
       <div class="through-route-card">
         <div class="tr-badge-row">
           <div class="tr-header-left">
             <span class="tr-icon">${poiIconSVG("transfer", 17)}</span>
-            <span class="tr-title">Stay on the bus to transfer</span>
+            <span class="tr-title">Stay on board</span>
           </div>
-          <span class="tr-time-tag">${esc(trInfo.time === "all-day" ? "All Day" : trInfo.time)}</span>
+          <span class="tr-time-tag">${esc(trInfo.time === "all-day" ? "All day" : trInfo.time)}</span>
         </div>
         <div class="tr-continuation">
           <span class="tr-from">${badgeHTML(r)}</span>
@@ -6923,7 +6923,7 @@
         <p class="tr-desc">${esc(trInfo.desc)}</p>
       </div>` : "";
     const isSusp = isRouteSuspended(r);
-    const suspBanner = isSusp ? `<div class="route-susp-banner"><span class="susp-icon">${poiIconSVG("alert", 16)}</span><span><strong>Route Temporarily Suspended:</strong> Trips on this route are currently not operating due to an active service disruption or seasonal suspension.</span></div>` : "";
+    const suspBanner = isSusp ? `<div class="route-susp-banner"><span class="susp-icon">${poiIconSVG("alert", 16)}</span><span><strong>Route temporarily suspended:</strong> Trips on this route are currently not operating due to an active service disruption or seasonal suspension.</span></div>` : "";
     const initialHead = (pats[0]?.headsign || r.name || "").replace(/^to\s+/i, "");
     let html = `${suspBanner}
       <div class="hero">${badgeHTML(r, "xl")}<div><h2>${esc(routeTitle(r))}${initialHead ? ` · To ${esc(initialHead)}` : ""}</h2><p>${esc(r.name)}</p><div class="hero-agency">${esc(r.agency)}${CAT_NAME[r.cat] ? ` · ${esc(CAT_NAME[r.cat])}` : ""}</div></div></div>
@@ -7582,7 +7582,7 @@
         ${statusBadge}
       </div>
       <h3 style="margin:0 0 4px">${icon} ${esc(title)}</h3>
-      <p class="trail-meta"><strong>${k === "unpaved" ? "Gravel / Unpaved Surface" : "Paved Surface"}</strong>${bikeMiles(r) ? ` · ${bikeMiles(r)}${net ? " in all" : ""}` : ""}${p.region ? ` · ${esc(p.region)}` : ""}</p>
+      <p class="trail-meta"><strong>${k === "unpaved" ? "Gravel / unpaved surface" : "Paved surface"}</strong>${bikeMiles(r) ? ` · ${bikeMiles(r)}${net ? " in all" : ""}` : ""}${p.region ? ` · ${esc(p.region)}` : ""}</p>
       ${herePart}
       <p>${esc((BIKE_BY[k] && k !== "unpaved" && k !== "trail" ? BIKE_BY[k].desc : "") || (here && here.desc) || p.desc || (BIKE_BY[k] || BIKE_BY.trail).desc)}</p>
       ${at ? `<div style="margin-top:10px">${directionsHTML(at[1], at[0], title)}</div>` : ""}
@@ -7616,8 +7616,8 @@
     map.flyTo({ center: [pr.lon, pr.lat], zoom: 16, padding: fitPadding(), duration: 800 });
     const html = `<div class="pop">
       <h3>${poiIconSVG("pr", 18)} ${esc(pr.name)}</h3>
-      <p class="trail-meta"><strong>${pr.stalls} Parking Stalls</strong> · ${esc(pr.agency)}</p>
-      <p>${poiIconSVG("bike", 14)} <strong>Bicycle Parking:</strong> ${esc(pr.bikes)}</p>
+      <p class="trail-meta"><strong>${nWord(pr.stalls, "parking stall")}</strong> · ${esc(pr.agency)}</p>
+      <p>${poiIconSVG("bike", 14)} <strong>Bicycle parking:</strong> ${esc(pr.bikes)}</p>
       <p>${poiIconSVG("bus", 14)} <strong>Transit connections:</strong> ${esc(pr.transit)}</p>
       <div style="margin-top:10px">${directionsHTML(pr.lat, pr.lon, pr.name)}</div>
       <p class="foot" style="margin-top:6px">Regional commuter park & ride. BikeLink lockers offer secure on-demand bike parking via app or smartcard.</p>
@@ -7631,8 +7631,8 @@
       <h3>${poiIconSVG("alert", 17)} ${esc(h.name)}</h3>
       <p class="trail-meta"><span class="incline-badge">${h.grade} grade</span> · ${esc(h.location)}</p>
       <p>${esc(h.desc)}</p>
-      <p>${poiIconSVG("bus", 14)} <strong>Traversing Routes:</strong> ${h.routes.join(", ")}</p>
-      <p class="foot" style="color:var(--accent);margin-top:6px">${poiIconSVG("snow", 14)} <strong>Snow Bypass:</strong> ${esc(h.snowBypass)}</p>
+      <p>${poiIconSVG("bus", 14)} <strong>Traversing routes:</strong> ${h.routes.join(", ")}</p>
+      <p class="foot" style="color:var(--accent);margin-top:6px">${poiIconSVG("snow", 14)} <strong>Snow bypass:</strong> ${esc(h.snowBypass)}</p>
     </div>`;
     openPopup({ lng: h.lon, lat: h.lat }, html, "320px");
   }
@@ -7695,7 +7695,7 @@
     }
     // 9. Lakes, Rivers, Bays & Water Bodies
     if (k === "water" || k === "waterway" || v === "lake" || v === "water" || v === "river" || v === "bay" || /\b(lake|pond|river|canal|creek|sound|bay\b|reservoir|lake washington|lake union|green lake|puget sound|elliott bay)\b/i.test(str)) {
-      return { iconKind: "water", bg: "#0891b2", label: "Lake / Water" };
+      return { iconKind: "water", bg: "#0891b2", label: "Lake / water" };
     }
     // 10. Hospitals & Medical Centers
     if (v === "hospital" || v === "clinic" || v === "doctors" || v === "urgent_care" || /\b(hospital|medical center|medical centre|clinic|urgent care|emergency room|swedish|harborview|virginia mason|kaiser permanente|children\x27s hospital|uw medical|polyclinic)\b/i.test(str)) {
@@ -7797,7 +7797,7 @@
       return { iconKind: "pr", bg: "#0284c7", label: "Park & Ride" };
     }
     if (p.kind === "trail") {
-      return { iconKind: "bike", bg: "#059669", label: "Trail / Bike" };
+      return { iconKind: "bike", bg: "#059669", label: "Trail / bike" };
     }
     // 31. Residential / Street Address
     if (v === "house" || v === "building" || k === "building" || /\b\d+\s+[A-Za-z0-9\s]+(st|ave|blvd|rd|way|dr|ct|pl|lane|street|avenue|boulevard|road|drive)\b/i.test(str)) {
@@ -7869,7 +7869,7 @@
     if (routes.length) {
       html += `<h3 class="section" style="margin-top:16px">${routes.length} transit route${routes.length === 1 ? "" : "s"} within walking distance</h3>${routeRows(routes)}`;
     } else {
-      html += `<div class="empty" style="padding:16px;font-size:var(--fs-footnote)">No frequent transit stops within 500 meters of this address. Tap “Plan Trip Here” above to find transit connections across Puget Sound.</div>`;
+      html += `<div class="empty" style="padding:16px;font-size:var(--fs-footnote)">No frequent transit stops within 500 meters of this address. Tap “Plan trip here” above to find transit connections across Puget Sound.</div>`;
     }
 
     setView(html);
@@ -10183,8 +10183,8 @@
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("transfer", 16)}</span>
           <div class="step-content">
-            <div class="step-main">${cur.stayOn ? `<span class="stay-on-word">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(cur.r2))}` : cur.transferStop1 && cur.transferStop2 && cur.transferStop1.id !== cur.transferStop2.id && cur.transferStop1.name !== cur.transferStop2.name ? `Transfer: Walk ${cur.transferWalkTime || 1} min from ${esc(cur.transferStop1.name)} to ${esc(cur.transferStop2.name)}` : `Transfer at ${esc((cur.transferStop1 || cur.transferStop).name)}`}</div>
-            <div class="step-meta">${cur.stayOn ? "Through-route transition · No transfer needed" : `Connection buffer ~${cur.wait2} min`}</div>
+            <div class="step-main">${cur.stayOn ? `<span class="stay-on-word">Stay on board:</span> the same bus continues as ${esc(routeTitle(cur.r2))}` : cur.transferStop1 && cur.transferStop2 && cur.transferStop1.id !== cur.transferStop2.id && cur.transferStop1.name !== cur.transferStop2.name ? `Transfer: Walk ${cur.transferWalkTime || 1} min from ${esc(cur.transferStop1.name)} to ${esc(cur.transferStop2.name)}` : `Transfer at ${esc((cur.transferStop1 || cur.transferStop).name)}`}</div>
+            <div class="step-meta">${cur.stayOn ? "Stay on board · No transfer needed" : `Wait about ${cur.wait2} min`}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10221,11 +10221,11 @@
           const next = cur.legs[index + 1];
           const isThrough = !!next.stayOn;
           const transferName = isThrough
-            ? `<span class="stay-on-word">Stay on the bus:</span> the same bus continues as ${esc(routeTitle(next.route))}`
+            ? `<span class="stay-on-word">Stay on board:</span> the same bus continues as ${esc(routeTitle(next.route))}`
             : leg.alightStop.id !== next.boardStop.id && leg.alightStop.name !== next.boardStop.name
               ? `Walk ${next.transferWalkTime} min from ${esc(leg.alightStop.name)} to ${esc(next.boardStop.name)}`
               : `Transfer at ${esc(leg.alightStop.name)}`;
-          const bufferText = isThrough ? "Through-route transition · No transfer needed" : `Connection buffer ~${next.waitTime} min`;
+          const bufferText = isThrough ? "Stay on board · No transfer needed" : `Wait about ${next.waitTime} min`;
           rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("transfer", 16)}</span><div class="step-content"><div class="step-main">${transferName}</div><div class="step-meta">${bufferText}</div></div></div>`);
         }
       });
@@ -10654,14 +10654,14 @@
       if (it.kind === "station") {
         const isFerry = it.s.kind === "ferry" || it.s.id.includes("wsf") || it.s.id.includes("ferry") || /ferry|water taxi|dock|pier 50|pier 52/i.test(it.s.name);
         const isTc = /transit center|transfer/i.test(it.s.name);
-        const desc = isFerry ? "Ferry terminal" : isTc ? "Transit Center" : "Light rail / rail station";
+        const desc = isFerry ? "Ferry terminal" : isTc ? "Transit center" : "Light rail / rail station";
         results.push({ kind: "station", name: it.s.name, desc, lat: it.s.lat, lon: it.s.lon, isFerry, isTc });
       } else if (it.kind === "stop") {
         const isTc = /transit center|transfer center/i.test(it.s.name);
-        const desc = isTc ? "Transit Center Bay" : `Bus stop ${it.s.code ? "#" + it.s.code : ""}`;
+        const desc = isTc ? "Transit center bay" : `Bus stop ${it.s.code ? "#" + it.s.code : ""}`;
         results.push({ kind: "stop", name: it.s.name, desc, lat: it.s.lat, lon: it.s.lon, isTc });
       } else if (it.kind === "pr") {
-        results.push({ kind: "pr", name: it.pr.name, desc: `Park & Ride (${it.pr.stalls} stalls)`, lat: it.pr.lat, lon: it.pr.lon });
+        results.push({ kind: "pr", name: it.pr.name, desc: `Park & Ride (${nWord(it.pr.stalls, "stall")})`, lat: it.pr.lat, lon: it.pr.lon });
       } else if (it.kind === "dest") {
         results.push({ kind: "poi", name: it.d.name, desc: poiKindTitle(it.d.kind), lat: it.d.coords[1], lon: it.d.coords[0], badge: { iconKind: it.d.kind, bg: poiColor(it.d.kind), label: poiKindTitle(it.d.kind) } });
       } else if (it.kind === "trail") {
@@ -10712,7 +10712,7 @@
       else if (it.kind === "mapchoice") { glyph = poiIconSVG("map", 16); bg = "#0891b2"; }
       else if (it.kind === "station") {
         const isFerry = it.isFerry || it.desc === "Ferry terminal";
-        const isTc = it.isTc || it.desc === "Transit Center";
+        const isTc = it.isTc || it.desc === "Transit center";
         glyph = poiIconSVG(isFerry ? "ferry_terminal" : isTc ? "transit_center" : "station", 16);
         bg = isFerry ? "#0d9488" : isTc ? "#7c3aed" : "#059669";
       }
@@ -11491,21 +11491,21 @@
       const w = depTimeSummary(r);
       const midMin = w && w.active && w.mid_n >= 3 ? w.mid : null;
       if (r.cat === "frequent") {
-        catText = midMin ? `Frequent Bus · Every ${midMin} min all day` : "Frequent Bus · Every 10–15 min all day";
+        catText = midMin ? `Frequent bus · Every ${midMin} min all day` : "Frequent bus · Every 10–15 min all day";
       } else if (r.cat === "rapidride") {
-        catText = midMin ? `RapidRide BRT · Every ${midMin} min all day` : "RapidRide BRT · Frequent arterial service";
+        catText = midMin ? `RapidRide · Every ${midMin} min all day` : "RapidRide · Frequent arterial service";
       } else if (r.cat === "swift") {
         catText = midMin ? `Swift · Every ${midMin} min all day` : "Swift · Frequent arterial service";
       } else if (r.cat === "peak") {
-        catText = "Peak Commute Only · Weekday rush hours (dashed line)";
+        catText = "Peak commute only · Weekday rush hours (dashed line)";
       } else if (r.cat === "dart") {
         catText = "Dial-a-Ride (DART) · Flexible on-demand zone (dashed line)";
       } else if (r.cat === "local") {
-        catText = midMin ? `All-Day Bus · Every ${midMin} min midday` : "All-Day Bus · Regular 20–60 min service";
+        catText = midMin ? `All-day bus · Every ${midMin} min midday` : "All-day bus · Regular 20–60 min service";
       } else if (r.cat === "link") {
-        catText = "Link Light Rail · Frequent rapid transit";
+        catText = "Link light rail · Frequent rapid transit";
       } else if (r.cat === "sounder") {
-        catText = "Sounder Commuter Train · Peak regional rail";
+        catText = "Sounder commuter train · Peak regional rail";
       } else if (r.cat === "streetcar") {
         catText = "Seattle Streetcar · Neighborhood connector";
       } else if (r.cat === "monorail") {
@@ -11654,7 +11654,7 @@
             const schedInfo = routeServiceDesc(r);
             const tr = getThroughRouteInfo(r);
             const trInfo = tr && tr.partners.length
-              ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on bus: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
+              ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on board: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
               : "";
             const tagR = tg.item.r;
             tipShow("tag:" + tg.item.r, `${badgeHTML(r)}<span class="tt"><b>${esc(routeTitle(r))}</b><br>${esc(r.name)}${schedInfo}${trInfo}</span>`, "", ev(e, 14),
@@ -11755,7 +11755,7 @@
               const schedInfo = routeServiceDesc(r);
               const tr = getThroughRouteInfo(r);
               const trInfo = tr && tr.partners.length
-                ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on bus: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
+                ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on board: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
                 : "";
               tipShow("line:" + (r ? r.id : ""), `${badgeHTML(r)}<span class="tt"><b>${esc(routeTitle(r))}</b><br>${esc(r.name)}${schedInfo}${trInfo}${more}</span>`, "", ev(e), r ? routeReach(r) : null);
               return;
@@ -11795,7 +11795,7 @@
             const schedInfo = routeServiceDesc(r);
             const tr = getThroughRouteInfo(r);
             const trInfo = tr && tr.partners.length
-              ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on bus: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
+              ? `<span class="tt-tr">${poiIconSVG("transfer", 14)} Stay on board: continues as ${tr.partners.map((p) => routeTitle(p)).join("/")} through Downtown</span>`
               : "";
             tipShow("line:" + (r ? r.id : "") + ":" + rs.map((x) => x.id).join(","), `${badgeHTML(r)}<span class="tt"><b>${esc(routeTitle(r))}</b><br>${esc(r.name)}${schedInfo}${trInfo}${more}</span>`, "", ev(e),
               r ? routeReach(r, strandRoute ? () => focusRoute(strandRoute) : null) : null);
@@ -11830,7 +11830,7 @@
               tipShow(
                 "dart:" + (rSlug || dp.route),
                 (r ? badgeHTML(r) : "") +
-                `<span class="tt"><b>Dial-a-Ride (DART) Area · Route ${esc(dp.route)}</b>${r ? `<br>${esc(r.name)}` : ""}<br><span style="color:var(--accent);font-weight:600">Flexible on-demand service area · Tap to explore</span></span>`,
+                `<span class="tt"><b>Dial-a-Ride (DART) area · route ${esc(dp.route)}</b>${r ? `<br>${esc(r.name)}` : ""}<br><span style="color:var(--accent);font-weight:600">Flexible on-demand service area · Tap to explore</span></span>`,
                 "",
                 ev(e),
                 { on: (pt) => map.queryRenderedFeatures(pt, { layers: ["dart-fill"] }).some((f) => (f.properties.slug || f.properties.route) === (rSlug || dp.route)), click: (at) => openAreaPopup(df, anchorLL(at, e.lngLat)) }
@@ -12860,7 +12860,7 @@
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
-          const tText = d.t < 60 ? "now" : `${minsUntil(d.t)} min`;
+          const tText = d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
           return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
             <span class="nearby-headsign">${esc(to)}</span>
@@ -12947,9 +12947,9 @@
       }
     }
     const statOn = $("#statOnTime"), statDl = $("#statDelayed"), statLt = $("#statLate");
-    if (statOn) statOn.textContent = onTime ? `${onTime} on schedule (< 3m)` : "Fleet active (< 3m)";
-    if (statDl) statDl.textContent = delayed ? `${delayed} delayed (3–7m)` : "0 delayed (3–7m)";
-    if (statLt) statLt.textContent = late ? `${late} late (> 7m)` : "0 major delay (> 7m)";
+    if (statOn) statOn.textContent = onTime ? `${onTime} on schedule (< 3 min)` : "Fleet active (< 3 min)";
+    if (statDl) statDl.textContent = delayed ? `${delayed} delayed (3–7 min)` : "0 delayed (3–7 min)";
+    if (statLt) statLt.textContent = late ? `${late} late (> 7 min)` : "0 major delay (> 7 min)";
   }
 
   function updateLiveHud() {
@@ -13082,8 +13082,8 @@
         btn.classList.add("locating");
         btn.classList.add("active");
         btn.classList.remove("compass");
-        btn.setAttribute("aria-label", "Location: Following. Tap for compass heading");
-        btn.title = "Location: Following";
+        btn.setAttribute("aria-label", "Location: following. Tap for compass heading");
+        btn.title = "Location: following";
 
         startOrientation();
 
@@ -13110,8 +13110,8 @@
       } else if (locateMode === "follow") {
         locateMode = "compass";
         btn.classList.add("compass");
-        btn.setAttribute("aria-label", "Location: Compass lock. Tap to stop tracking");
-        btn.title = "Location: Compass lock";
+        btn.setAttribute("aria-label", "Location: compass lock. Tap to stop tracking");
+        btn.title = "Location: compass lock";
         startOrientation();
         if (currentHeading != null && map) {
           map.setBearing(currentHeading);
