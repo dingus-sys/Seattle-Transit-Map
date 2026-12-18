@@ -14,7 +14,8 @@ console.log("=== DARK MODE TOGGLE & BASEMAP THEME SYNC TEST ===");
 // 1. Verify applyTheme does NOT bail out silently on !map.isStyleLoaded()
 const applyThemeStart = appCode.indexOf("function applyTheme()");
 assert(applyThemeStart !== -1, "applyTheme function must exist in web/app.js");
-const applyThemeBody = appCode.substring(applyThemeStart, applyThemeStart + 2500);
+const applyThemeEnd = appCode.indexOf("\n  }\n", applyThemeStart);
+const applyThemeBody = appCode.substring(applyThemeStart, applyThemeEnd !== -1 ? applyThemeEnd + 4 : applyThemeStart + 4000);
 
 assert(!applyThemeBody.includes("if (!map || !map.isStyleLoaded()) return;"),
   "applyTheme must NOT silently abort when !map.isStyleLoaded() — causes desync where UI/lines change but basemap does not");

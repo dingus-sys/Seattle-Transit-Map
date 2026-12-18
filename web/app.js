@@ -2052,6 +2052,7 @@
   function applyTheme() {
     theme = themeName();
     document.documentElement.setAttribute("data-dark", theme === "dark" ? "1" : "0");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#15171c" : "#f2f2ef");
     if (!map || !map.style) return;
     const P = BASE[theme];
     // undo a hover fade first: the loop below only resets the paint values the layers define,
@@ -2153,7 +2154,7 @@
             return false;
           });
           if (f3 === 2 && wt3 === 2) return sub((f4, wt4) => {   // position
-            if (wt4 === 5 && f4 <= 3) { const x = dv.getFloat32(r.p, true); r.p += 4; if (f4 === 1) v.lat = x; else if (f4 === 2) v.lon = x; else v.bearing = x; return true; }
+            if (wt4 === 5 && f4 <= 3) { if (r.p + 4 > u8.length) return false; const x = dv.getFloat32(r.p, true); r.p += 4; if (f4 === 1) v.lat = x; else if (f4 === 2) v.lon = x; else v.bearing = x; return true; }
             return false;
           });
           if (f3 === 5 && wt3 === 0) { v.ts = varint(r); return true; } // timestamp
@@ -2179,11 +2180,14 @@
     const data = d && d.data, out = [];
     if (!data) return out;
     const trips = new Map(((data.references && data.references.trips) || []).map((t) => [t.id, t]));
-    for (const x of data.list || []) {
+    for (const x of Array.isArray(data.list) ? data.list : []) {
+      if (!x || typeof x !== "object") continue;
       const t = trips.get(x.tripId), ts = x.tripStatus || {}, loc = x.location || ts.position;
       if (!t || !loc) continue;
+      const lat = Number(loc.lat), lon = Number(loc.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
       const o = ts.orientation; // degrees counterclockwise from east
-      out.push({ route: plainId(t.routeId), trip: plainId(x.tripId), lat: loc.lat, lon: loc.lon, id: plainId(x.vehicleId), head: tidyHeadsign(t.tripHeadsign),
+      out.push({ route: plainId(t.routeId), trip: plainId(x.tripId), lat, lon, id: plainId(x.vehicleId), head: tidyHeadsign(t.tripHeadsign),
         bearing: o != null && isFinite(o) ? ((90 - o) % 360 + 360) % 360 || 0.01 : undefined, ts: x.lastUpdateTime ? Math.round(x.lastUpdateTime / 1000) : 0,
         occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : ts.occupancyStatus) });
       live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
@@ -2692,7 +2696,7 @@
     return `<li class="alert al-${LEVEL[a.level][0]}"><details><summary>${alertIcon(a.level)}<span class="al-body"><span class="al-kind">${esc((a.scope && a.scope.label) || LEVEL[a.level][1])}</span>
       <span class="al-title">${esc(a.title)}</span>${rs.length ? `<span class="al-routes">${rs.slice(0, 8).map((r) => `<button type="button" class="al-r" data-route="${esc(r.id)}">${badgeHTML(r)}</button>`).join("")}${rs.length > 8 ? `<span class="sc-more">+${rs.length - 8}</span>` : ""}</span>` : ""}</span>
       <svg class="al-chev" width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="m1.5 1.5 4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
-      <div class="al-more">${a.desc ? `<p>${esc(a.desc).replace(/\n/g, "<br>")}</p>` : ""}${meta ? `<p class="al-meta">${esc(meta)}</p>` : ""}${a.url ? `<a class="al-link" href="${esc(a.url)}" target="_blank" rel="noopener">More from ${esc(agencyName(a.agency) || "the agency")}${poiIconSVG("external", 12)}</a>` : ""}</div></details></li>`;
+      <div class="al-more">${a.desc ? `<p>${esc(a.desc).replace(/\n/g, "<br>")}</p>` : ""}${meta ? `<p class="al-meta">${esc(meta)}</p>` : ""}${/^https?:\/\//i.test(a.url || "") ? `<a class="al-link" href="${esc(a.url)}" target="_blank" rel="noopener">More from ${esc(agencyName(a.agency) || "the agency")}${poiIconSVG("external", 12)}</a>` : ""}</div></details></li>`;
   }
   function bindAlertList(root) {
     const sig = viewSignal();
@@ -3417,7 +3421,7 @@
   // Live positions are GPS fixes on the street; the map draws lines in lanes and simplified, so a
   // vehicle is moved onto its own route's line (the nearest point of that line, if it's close)
   // and turned to follow it.
-  let vehIx = null, vehIxSel = null;
+  let vehIx = null, vehIxSel = null, hitIx = null;
   // A vehicle moves a fraction of a pixel per frame, so its snapped spot is remembered and reused
   // until it has moved half a pixel (or the layout, selection or zoom step changes).
   const snapMemo = new Map();
@@ -3764,12 +3768,14 @@
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
+      if (themeName() !== theme) applyTheme();
       onTabResumed();
     } else {
       lastActiveTime = Date.now();
       stopAnim();
     }
   });
+  window.addEventListener("pageshow", () => { if (themeName() !== theme) applyTheme(); });
   window.addEventListener("focus", () => {
     if (!document.hidden) onTabResumed();
   });
@@ -4163,14 +4169,18 @@
     for (const k of keys) {
       for (const [pi, i] of DEP.get(k) || []) {
         const p = SCHED.patterns[pi];
-        if (!p.f || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue; // the end of the line, or no pickup here
+        if (!p || !p.f || !p.s || !p.s.length || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue; // the end of the line, or no pickup here
         const isTp = isPatTimepoint(p, i);
-        for (const [day, off] of [[now.day, 0], [now.prev, 86400]]) {
+        const days = [[now.day, 0], [now.prev, 86400]];
+        if (now.secs + windowS > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
+        for (const [day, off] of days) {
           for (const [s0, du] of (SCHED.byPat[day] && SCHED.byPat[day].get(pi)) || []) {
             const absSec = exactSchedSec(p, i, s0, du, off);
             const t = absSec - now.secs;
-            if (t < -20 || t > windowS) continue;
-            const r = ROUTES[p.r], to = p.s[p.s.length - 1], toName = patternDest(p);
+            if (!(t >= -20 && t <= windowS)) continue;
+            const r = ROUTES[p.r];
+            if (!r) continue;
+            const to = p.s[p.s.length - 1], toName = patternDest(p);
             const dt = schedInstant(now, absSec);
             out.push({ t, r, to, toName, isTp, absSec, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName });
           }
@@ -4195,7 +4205,7 @@
   // agencies capitalise every word of a headsign ("Madrona Park Via E Union St", "University Of
   // Washington Medical Center"): "via", "of" and "and" inside one are lower case, as in a sentence
   const tidyHeadsign = (s) => String(s || "").replace(/\s+/g, " ").trim().replace(/(?<=\S )(Via|Of|And)(?= \S)/g, (w) => w.toLowerCase());
-  const patternDest = (p) => (p && (p.h ? tidyHeadsign(p.h) : placeName(p.s[p.s.length - 1]))) || "";
+  const patternDest = (p) => (p && (p.h ? tidyHeadsign(p.h) : (p.s && p.s.length ? placeName(p.s[p.s.length - 1]) : ""))) || "";
 
   // ---------------------------------------------------------------- real departures
   // The timetable above answers the moment a rider points at a stop and is always there.
@@ -4560,11 +4570,13 @@
           if (!patternGoesTheWay(p, i, pat, stopIds)) continue;
           const toName = patternDest(p);
           const isTp = isPatTimepoint(p, i);
-          for (const [day, off] of [[now.day, 0], [now.prev, 86400]]) {
+          const days = [[now.day, 0], [now.prev, 86400]];
+          if (nowSecs + 7200 > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
+          for (const [day, off] of days) {
             for (const [s0, du] of (SCHED.byPat[day] && SCHED.byPat[day].get(pi)) || []) {
               const absSec = exactSchedSec(p, i, s0, du, off);
               const t = absSec - nowSecs;
-              if (t < -20 || t > 7200) continue; // within 2 hours
+              if (!(t >= -20 && t <= 7200)) continue; // within 2 hours
               const dt = schedInstant(now, absSec);
               const secsDay = ((Math.round(absSec) % 86400) + 86400) % 86400;
               const cancelAlert = cancelledAt(r, stName, secsDay);
@@ -5008,11 +5020,11 @@
     for (const id of TRAIL_LINE_LAYERS) {
       if (!map.getLayer(id)) continue;
       const base = trailBase(id, "line-opacity");
-      map.setPaintProperty(id, "line-opacity", level === 1 ? base : base * level);
+      map.setPaintProperty(id, "line-opacity", level === 1 ? base : (typeof base === "number" ? base * level : base));
     }
     if (map.getLayer("trail-labels")) {
       const baseTO = trailBase("trail-labels", "text-opacity");
-      map.setPaintProperty("trail-labels", "text-opacity", level === 1 ? baseTO : baseTO * level);
+      map.setPaintProperty("trail-labels", "text-opacity", level === 1 ? baseTO : (typeof baseTO === "number" ? baseTO * level : baseTO));
     }
     if (trailHlCat != null || trailHoverCat != null) refreshTrailPaint(); // the bike refinement on top of the generic fade
     syncHoverDim(); // a hover fade only applies on top of the full-strength map
@@ -7022,7 +7034,7 @@
         `<button role="tab" type="button" id="dirTab-${i}" aria-controls="stoplistPanel" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
         <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-0"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.36 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
     }
-    if (r.url) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
+    if (/^https?:\/\//i.test(r.url || "")) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);
     setPanelShell("route", `${routeTitle(r)}${initialHead ? ` · To ${initialHead}` : ""}`, () => {
       if (corridorRoutes.length) { showCorridor(null); return; }
@@ -7258,7 +7270,7 @@
     return `${groupsHTML}<div class="sc-foot">${esc(liveStatusLineHTML(status))}</div>`;
   }
   function showStop(s) {
-    const rs = s.routes.map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
+    const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
     const isFerry = s.kind === "ferry" || s.id.includes("wsf") || s.id.includes("ferry") || /ferry|water taxi|colman dock|pier 50|pier 52/i.test(s.name);
     const isTc = /transit center|transfer center|transfer station/i.test(s.name);
     const isRail = s.kind === "station" || rs.some((r) => ["link", "sounder", "amtrak"].includes(r.cat));
@@ -7479,7 +7491,7 @@
     for (const it of searchIndex) {
       if (!words.every((w) => has(it.key, w) || implied(it, w))) continue;
       if (it.kind === "route") {
-        const exact = it.label === q || it.r.short.toLowerCase() === q;
+        const exact = it.label === q || String(it.r?.short || "").toLowerCase() === q;
         let score = exact ? -120 : 0;
         if (it.r.name.toLowerCase().startsWith(q)) score -= 12;
         scored.push([score, it]);
@@ -8117,7 +8129,10 @@
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (!currentSearchResults.length) return;
-        activeSearchIdx = (activeSearchIdx + (e.key === "ArrowDown" ? 1 : currentSearchResults.length - 1)) % currentSearchResults.length;
+        const n = currentSearchResults.length;
+        activeSearchIdx = activeSearchIdx < 0
+          ? (e.key === "ArrowDown" ? 0 : n - 1)
+          : (activeSearchIdx + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
         box.querySelectorAll(".result[data-i]").forEach((el, i) => {
           const on = i === activeSearchIdx;
           el.classList.toggle("active", on);
@@ -9240,10 +9255,10 @@
       }
       // the destination: walk there from a stop a vehicle reached in this round
       let bestStop = -1;
-      for (const s of rideMarked) {
-        const e = egress.get(s);
-        if (!e || kd[s] !== 1) continue;
-        const a = cur[s] + e[0];
+      for (let i = 0; i < rideMarked.length; i++) {
+        const s = rideMarked[i], e = egress.get(s);
+        if (!e) continue;
+        const a = rideArr[i] + e[0];
         if (a < target) { target = a; bestStop = s; }
       }
       if (bestStop >= 0) results.push({ k, stop: bestStop, arrival: target });
@@ -9256,7 +9271,7 @@
       for (let guard = 0; guard < 4 * R + 4; guard++) {
         const r0 = setIn[r][s], how = kind[r][s];
         if (how === 3 || r0 <= 0) { accessStop = s; break; }
-        if (how === 2) {
+        if (how === 2 && guard > 0) {
           // a walk, and before it the ride (same round) that reached the stop it starts from
           const from = pFrom[r0][s];
           legs.unshift({ walk: true, from, to: s, metres: pDist[r0][s], sec: pWalk[r0][s] });
@@ -9965,8 +9980,7 @@
       // the timetable is still on its way: say so, and plan as soon as it lands
       setView(`<div class="home-view"><div class="planner-summary-card" aria-live="polite"><div class="planner-summary-title"><span>${poiIconSVG("clock", 17)} Loading timetables…</span></div><p class="planner-sub">Trips are planned from every agency's published schedule. This takes a moment the first time.</p></div></div>`);
       setPanelShell("directions", "Trip planner", closeTripPlanner);
-      loadSchedule().then(() => {
-        if (SCHED && dirOrigin && dirDest) { executeTripPlan(); return; }
+      const showSchedError = () => {
         if (!SCHED && $(".planner-summary-title")) {
           $(".planner-summary-title").innerHTML = `<span>${poiIconSVG("alert", 17)} Couldn't load the timetables</span>`;
           const sub = $(".planner-sub");
@@ -9975,7 +9989,11 @@
             $("#retrySched")?.addEventListener("click", () => { loadSchedule(true); executeTripPlan(); });
           }
         }
-      });
+      };
+      loadSchedule().then(() => {
+        if (SCHED && dirOrigin && dirDest) { executeTripPlan(); return; }
+        showSchedError();
+      }).catch(showSchedError);
       return;
     }
     const sug = $("#dirSuggestions");
@@ -10127,7 +10145,7 @@
         badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.r1.id)}">${badgeHTML(it.r1)}</span> <span class="trip-arrow" aria-hidden="true">➔</span> <span class="trip-leg-badge" data-plan-route="${esc(it.r2.id)}">${badgeHTML(it.r2)}</span>`;
         const t1 = it.transferStop1 || it.transferStop;
         const t2 = it.transferStop2 || it.transferStop;
-        const tName = (t1 && t2 && t1.id !== t2.id && t1.name !== t2.name) ? `${esc(t1.name)} / ${esc(t2.name)}` : esc(t1.name);
+        const tName = (t1 && t2 && t1.id !== t2.id && t1.name !== t2.name) ? `${esc(t1.name)} / ${esc(t2.name)}` : esc((t1 || t2 || {}).name || "");
         const isThrough = !!it.stayOn;
         descHtml = isThrough
           ? `<span class="tr-stay-on-pill">${poiIconSVG("transfer", 13)} Stay on board</span> at <b>${tName}</b> · continues as Route ${esc(it.r2.short || it.r2.label)} · ${it.numStops1 + it.numStops2} total stops`
@@ -10141,16 +10159,16 @@
 
       const soonestPillHtml = soonest ? `<span class="trip-soonest-pill${soonest.isLive ? " is-live" : ""}">
         <span class="soonest-dot" aria-hidden="true"></span>
-        <span class="soonest-text">${soonest.text}${soonest.clock ? ` · ${soonest.clock}` : ""}</span>
+        <span class="soonest-text">${esc(soonest.text)}${soonest.clock ? ` · ${esc(soonest.clock)}` : ""}</span>
       </span>` : "";
 
       const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `${vw}${(it.type === "transfer" || it.type === "multi") && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
+        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
       const footVal = it.type === "walk"
-        ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${soonest.clock}</b>` : `<b>Walk anytime</b>`)
-        : `<b>${soonest.text}</b>${soonest.clock ? ` (${soonest.clock})` : ""}`;
+        ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
+        : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonest.clock)})` : ""}` : "");
       const soonestFootHtml = soonest ? `<div class="trip-soonest-foot">
         <span class="soonest-icon" aria-hidden="true">${poiIconSVG(soonest.isLive ? "live" : soonest.type === "walk" ? "walk" : "clock", 14)}</span>
         <span class="soonest-foot-label">${footLabel}</span>
@@ -10231,7 +10249,7 @@
             <div class="step-main">Start at ${esc(origTitle)}</div>
           </div>
         </div>
-        ${(cur.walk1Dist ?? 99) >= 25 ? `        <div class="step-row">
+        ${(cur.walk1Dist ?? 0) >= 25 ? `        <div class="step-row">
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
@@ -10244,7 +10262,7 @@
           <span class="step-icon transit">${modeIcon(cur.route)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.route)} towards ${esc(String(cur.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10252,7 +10270,7 @@
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
             <div class="step-main">Get off at ${esc(cur.alightStop.name)}</div>
-            <div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div>
+            <div class="step-meta">${(cur.walk2Dist ?? 0) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10271,7 +10289,7 @@
             <div class="step-main">Start at ${esc(origTitle)}</div>
           </div>
         </div>
-        ${(cur.walk1Dist ?? 99) >= 25 ? `        <div class="step-row">
+        ${(cur.walk1Dist ?? 0) >= 25 ? `        <div class="step-row">
           <span class="step-line"></span>
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
@@ -10284,7 +10302,7 @@
           <span class="step-icon transit">${modeIcon(cur.r1)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.r1)} towards ${esc(String(cur.p1.headsign || "Transfer").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : ""}${cur.ride1} min · ${nWord(cur.numStops1, "stop")}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : ""}${cur.ride1} min · ${nWord(cur.numStops1, "stop")}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10308,7 +10326,7 @@
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
             <div class="step-main">Get off at ${esc(cur.alightStop.name)}</div>
-            <div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min to destination` : "Your destination is at the stop"}</div>
+            <div class="step-meta">${(cur.walk2Dist ?? 0) >= 25 ? `Walk ${cur.walk2Time} min to destination` : "Your destination is at the stop"}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10321,9 +10339,9 @@
     } else if (cur.type === "multi") {
       const rows = [];
       rows.push(`<div class="step-row"><span class="step-line"></span>${origIconHtml}<div class="step-content"><div class="step-main">Start at ${esc(origTitle)}</div></div></div>`);
-      if ((cur.walk1Dist ?? 99) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
+      if ((cur.walk1Dist ?? 0) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
       cur.legs.forEach((leg, index) => {
-        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${curSoonest.text}</b>${curSoonest.clock ? ` (${curSoonest.clock})` : ""}</span> · ` : "";
+        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : "";
         rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon transit">${modeIcon(leg.route)}</span><div class="step-content"><div class="step-main">Board ${badgeHTML(leg.route)} towards ${esc(String(leg.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div><div class="step-meta">${firstDeparture}${leg.rideTime} min · ${leg.numStops} stop${leg.numStops === 1 ? "" : "s"}</div></div></div>`);
         if (index < cur.legs.length - 1) {
           const next = cur.legs[index + 1];
@@ -10337,7 +10355,7 @@
           rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("transfer", 16)}</span><div class="step-content"><div class="step-main">${transferName}</div><div class="step-meta">${bufferText}</div></div></div>`);
         }
       });
-      rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Get off at ${esc(cur.alightStop.name)}</div><div class="step-meta">${(cur.walk2Dist ?? 99) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div></div></div>`);
+      rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Get off at ${esc(cur.alightStop.name)}</div><div class="step-meta">${(cur.walk2Dist ?? 0) >= 25 ? `Walk ${cur.walk2Time} min · ${Math.round(cur.walk2Dist)} m to destination` : "Your destination is at the stop"}</div></div></div>`);
       rows.push(`<div class="step-row">${destIconHtml}<div class="step-content"><div class="step-main">Arrive at ${esc(destTitle)}</div></div></div>`);
       stepsHtml = `<div class="trip-steps">${rows.join("")}</div>`;
     }
@@ -10705,7 +10723,9 @@
       // only places on this map (Olympia to Bellingham): Photon's bbox keeps its six answers in the region
       const R = (META && META.region) || { west: -123.5, south: 46.8, east: -121.6, north: 48.85 };
       const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=47.6062&lon=-122.3321&limit=6&bbox=${R.west},${R.south},${R.east},${R.north}`;
-      const res = await fetch(url, { signal: geoAbort.signal });
+      const geoSig = typeof AbortSignal.timeout === "function" && typeof AbortSignal.any === "function"
+        ? AbortSignal.any([geoAbort.signal, AbortSignal.timeout(6000)]) : geoAbort.signal;
+      const res = await fetch(url, { signal: geoSig });
       if (!res.ok) {
         searchAddressesAndPois.lastFailed = true;
         return [];
@@ -10716,8 +10736,8 @@
         const p = f.properties || {};
         const coords = f.geometry?.coordinates;
         if (!coords || coords.length < 2) continue;
-        const lon = coords[0], lat = coords[1];
-        if (lat < R.south || lat > R.north || lon < R.west || lon > R.east) continue;
+        const lon = Number(coords[0]), lat = Number(coords[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < R.south || lat > R.north || lon < R.west || lon > R.east) continue;
 
         const addr = [p.housenumber, p.street].filter(Boolean).join(" ");
         let title = p.name || addr || p.city || q;
@@ -11306,7 +11326,7 @@
     trailHoverCat = cat;
     // Dim transit (and its vehicle badges) so the hovered kind reads clearly against the rest of the
     // map, without hiding the streets it runs alongside.
-    setNetDim(cat ? 0.55 : (trailHlCat != null ? 0.38 : 1));
+    setNetDim(cat ? 0.55 : ((trailHlCat != null || (selected && selected.type === "route")) ? 0.38 : 1));
     refreshTrailPaint();
   }
   // Choose a bike route (its id in data/bikes.json), or none. Clears any route/stop selection first
@@ -11353,14 +11373,19 @@
 
   // ---------------------------------------------------------------- interaction
   const LINE_LAYERS = GROUPS.flatMap((g) => [`line-${g}`, `dash-${g}`]).concat(["sel-line", "sel-dash"]);
-  let hitIx = null;
+  hitIx = null;
   function lineFeaturesAt(point, radius) {
     if (!ribbons) return qrf([[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]], { layers: LINE_LAYERS.filter((l) => map.getLayer(l)) });
     if (!hitIx) {
       const feats = lastFeats.concat(lastSelFeats);
       hitIx = segIndex(feats);
       hitIx.features = new Map(feats.map((f) => [f.properties, f]));
-      hitIx.half = Math.max(0, ...feats.map((f) => (f.properties.ws || f.properties.wm * f.properties.zu * MPP0) / 2));
+      let maxHalf = 0;
+      for (const f of feats) {
+        const h = (f.properties.ws || f.properties.wm * f.properties.zu * MPP0) / 2;
+        if (h > maxHalf) maxHalf = h;
+      }
+      hitIx.half = maxHalf;
     }
     const ll = map.unproject(point), p = toM(ll.lng, ll.lat), mpp = MPP0 / 2 ** map.getZoom();
     const reach = hitIx.half + radius * mpp, cell = hitIx.cell;
@@ -11586,7 +11611,7 @@
       if (strands && strands.length) {
         // the compiled offset strand under the pointer; the route being followed keeps it while
         // the pointer is within its strand or just beside it, so resting on a lane edge doesn't flicker
-        const shalf = (pr.ws || 0) / 2 / strands.length;
+        const shalf = (pr.ws || (pr.zu ? pr.wm * pr.zu * MPP0 : 0) || 0) / 2 / strands.length;
         const mine = strands.find(([i]) => i === one);
         const pick = mine && offsetStrandDist(f.geometry.coordinates, p, mine[1]) <= shalf + 0.75 * mpp ? mine : best.pickStrand;
         return { f, r: pick[0], routes: [LINES[pick[0]]].filter(Boolean), n: strands.length, one: true, all: strands.map(([i]) => LINES[i]).filter(Boolean), out: best.out };
@@ -11780,7 +11805,7 @@
               document.querySelectorAll(".route-row.is-hovered").forEach((el) => {
                 if (el.dataset.route !== r.id) el.classList.remove("is-hovered");
               });
-              const row = document.querySelector(`.corridor-picker .route-row[data-route="${r.id}"]`);
+              const row = document.querySelector(`.corridor-picker .route-row[data-route="${CSS.escape(String(r.id))}"]`);
               if (row && !row.classList.contains("is-hovered")) row.classList.add("is-hovered");
             }
             const schedInfo = routeServiceDesc(r);
@@ -11803,7 +11828,7 @@
             }
             const badgeList = overflowRoutes.slice(0, 12).map((r) => `<span class="tip-r" data-route="${esc(r.id)}" role="button" tabindex="0" aria-label="Show ${esc(routeTitle(r))} on the map" title="Show ${esc(routeTitle(r))} on the map">${badgeHTML(r)}</span>`).join("");
             tipShow(
-              "more:" + tg.item.more.join("."),
+              "more:" + (tg.item.more || []).join("."),
               `<div class="tip-more"><div class="tip-badges">${badgeList}</div>`
               + `<span class="tt-more">${allRoutes.length} routes share this street · Click to view all</span></div>`,
               "tip-live",
