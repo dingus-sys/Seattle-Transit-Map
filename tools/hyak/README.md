@@ -39,3 +39,9 @@ SSH keys for login, so this step is always yours.
 - Login nodes are for Slurm and file copies only: nothing heavy runs there.
 
 Bake-off results and the chosen model: `BAKEOFF.md`.
+
+## Waiting for answers
+
+Use `hyak wait 'words-app-*' 27` to wait for a batch. It checks the shared connection before every
+poll and stops when it is gone. Never poll with a loop of plain `ssh klone ...`: when the connection
+drops, each call is a failed login, and enough of them get logins refused for a while.

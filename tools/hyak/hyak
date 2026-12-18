@@ -7,6 +7,7 @@
   hyak models
   hyak queue SPEC.jsonl     queue many requests; `hyak runner` answers them on the node, unattended
   hyak fetch               copy answers to tools/hyak/results/
+  hyak wait PATTERN COUNT  wait for COUNT answers (stops if the connection drops; never poll with plain ssh)
   hyak down
 
 Needs the shared SSH connection: run `ssh klone` once (password + Duo); it lasts 8 hours.
@@ -195,6 +196,21 @@ def cmd_down(a):
     print("cancelled", " ".join(jobs))
 
 
+def cmd_wait(a):
+    """Wait until COUNT answers matching PATTERN exist. Every poll checks the shared connection
+    first and stops at once without it: a polling loop of plain `ssh` calls kept trying to log in
+    after the connection dropped (Dec 17, ~40 refused logins)."""
+    import time
+    while True:
+        if not connected():
+            sys.exit("hyak wait: the shared connection is gone; stopping (no login attempts)")
+        n = int(ssh(f"ls ~/llm/results/{a.pattern}.md 2>/dev/null | wc -l", check=False).strip() or 0)
+        print(f"{time.strftime('%H:%M')} {n}/{a.count}", flush=True)
+        if n >= a.count:
+            return
+        time.sleep(a.every)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -207,6 +223,8 @@ def main():
     qq = sub.add_parser("queue"); qq.set_defaults(f=cmd_queue); qq.add_argument("spec"); qq.add_argument("-m", "--model")
     sub.add_parser("runner").set_defaults(f=cmd_runner)
     sub.add_parser("fetch").set_defaults(f=cmd_fetch)
+    w = sub.add_parser("wait"); w.set_defaults(f=cmd_wait)
+    w.add_argument("pattern"); w.add_argument("count", type=int); w.add_argument("--every", type=int, default=120)
     k = sub.add_parser("ask"); k.set_defaults(f=cmd_ask)
     k.add_argument("-m", "--model"); k.add_argument("-s", "--system")
     k.add_argument("-p", "--prompt"); k.add_argument("--ctx", type=int, default=65536)
