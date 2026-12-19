@@ -95,6 +95,7 @@ export default {
     try {
       res = await fetch(`${up.host}${path}?${q}`, {
         headers: { "Accept": request.headers.get("Accept") || "*/*" },
+        signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(10000) : undefined,
         cf: q.has("callback") ? {} : { cacheTtl: up.cacheTtl, cacheEverything: true },
       });
     } catch {

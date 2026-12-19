@@ -83,13 +83,13 @@
     light: {
       link: "#173d7a", link1: "#28813f", link2: "#007cad", linkT: "#f18b21", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
       swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
-      dart: "#b83280", watertaxi: "#1690ad", ferry: "#0d768a", wsf: "#007b5f",
+      dart: "#b83280", watertaxi: "#0d768a", ferry: "#007b5f", wsf: "#007b5f",
       soundtransit: "#173d7a",
     },
     dark: {
       link: "#86a8f2", link1: "#3fa35a", link2: "#1f9bd1", linkT: "#f18b21", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
       swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
-      dart: "#f472b6", watertaxi: "#45c1e3", ferry: "#38bdf8", wsf: "#2fb38c",
+      dart: "#f472b6", watertaxi: "#2bb0c9", ferry: "#26a880", wsf: "#26a880",
       soundtransit: "#86a8f2",
     },
   };
@@ -320,7 +320,7 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   // "1 stop", "2 stops": every count in a sentence goes through this
   const nWord = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.36 ? "#1d1d1f" : "#ffffff");
+  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
   const isRound = (r) => r.cat === "link" || r.cat === "streetcar";
@@ -814,9 +814,9 @@
     theatre: "sight", castle: "sight", monument: "sight", town_hall: "civic", courthouse: "civic", ferry_terminal: "ferry",
   };
   const POI_COLOR = { park: "#3f8f43", school: "#a5672a", museum: "#8a4fb5", zoo: "#2f8f6b", hospital: "#d0213b", stadium: "#3c6fb5",
-    library: "#7a5a2f", sight: "#c2571a", civic: "#5b6475", ferry: "#0d9488", ferry_terminal: "#0d9488", pr: "#0284c7", transit_center: "#7c3aed", station: "#059669", restaurant: "#c2410c", coffee: "#b45309", market: "#db2777", hotel: "#3b82f6" };
+    library: "#7a5a2f", sight: "#c2571a", civic: "#5b6475", ferry: "#007b5f", ferry_terminal: "#007b5f", pr: "#0284c7", transit_center: "#7c3aed", station: "#059669", restaurant: "#c2410c", coffee: "#b45309", market: "#db2777", hotel: "#3b82f6" };
   const POI_COLOR_D = { park: "#7fcf7f", school: "#e0a462", museum: "#c89af0", zoo: "#68d3a6", hospital: "#ff6b7f", stadium: "#7fa9ef",
-    library: "#d0ac74", sight: "#f39a5c", civic: "#aab3c4", ferry: "#2dd4bf", ferry_terminal: "#2dd4bf", pr: "#38bdf8", transit_center: "#a78bfa", station: "#34d399", restaurant: "#ea580c", coffee: "#d97706", market: "#f472b6", hotel: "#60a5fa" };
+    library: "#d0ac74", sight: "#f39a5c", civic: "#aab3c4", ferry: "#26a880", ferry_terminal: "#26a880", pr: "#38bdf8", transit_center: "#a78bfa", station: "#34d399", restaurant: "#ea580c", coffee: "#d97706", market: "#f472b6", hotel: "#60a5fa" };
   function poiLayers(P, th = theme) {
     const dark = th === "dark", col = dark ? POI_COLOR_D : POI_COLOR;
     const kind = ["match", ["get", "subclass"], ...Object.entries(POI_KIND).flat(), ["match", ["get", "class"], ...Object.entries(POI_KIND).flat(), ""]];
@@ -948,7 +948,7 @@
   function poiIconSVG(kind, size = 18) {
     const shapes = {
       school: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9 12 4.2 21.5 9 12 13.8 2.5 9z"/><path d="M6 11.2V16.5c2 1.8 6.5 1.8 12 0V11.2M21.5 9.5v6.5"/></g>',
-      hospital: '<g fill="currentColor" stroke="none"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z"/></g>',
+      hospital: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5h5v5h5v5h-5v5h-5v-5h-5v-5h5v-5z"/></g>',
       stadium: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="10.5" rx="9" ry="6"/><path d="M3 10.5v3c0 3.3 4 6 9 6s9-2.7 9-6v-3"/><ellipse cx="12" cy="10.5" rx="4.2" ry="2.2"/><path d="M12 4.5v3.8M12 12.7v3.8M5.5 7.7l2.8 1.8M15.7 11.5l2.8 1.8M18.5 7.7l-2.8 1.8M8.3 11.5l-2.8 1.8"/></g>',
       sight: '<g fill="currentColor" stroke="none"><path d="m12 2.5 2.8 5.6 6.2.9-4.5 4.4 1.1 6.1L12 16.6l-5.6 2.9 1.1-6.1-4.5-4.4 6.2-.9L12 2.5z"/></g>',
       park: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 7.5 9h2.8L6 15h4.5v6h3v-6H18l-4.3-6h2.8L12 3z"/></g>',
@@ -979,14 +979,14 @@
       market: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h17l-1.8 5H5.3L3.5 6.5z"/><path d="M5.3 11.5a1.8 1.8 0 0 0 3.4 0 1.8 1.8 0 0 0 3.4 0 1.8 1.8 0 0 0 3.4 0 1.8 1.8 0 0 0 3.2 0"/><path d="M5.5 12v8.5h13V12M10 20.5v-4.5h4v4.5"/></g>',
       hotel: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19.5V7m0 8h18v4.5m0-7v7M3 13.5h18v-2a3 3 0 0 0-3-3H9a3 3 0 0 0-3 3v2z"/><circle cx="7.5" cy="10.5" r="1.5"/></g>',
       coffee: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9h11.5v5.5a4 4 0 0 1-4 4H8.5a4 4 0 0 1-4-4V9z"/><path d="M16 10h1.8a2.2 2.2 0 0 1 0 4.4H16M3 20.5h16.5"/><path d="M7.5 3.5c-.4.9.4 1.7 0 2.5m3.5-2.5c-.4.9.4 1.7 0 2.5m3.5-2.5c-.4.9.4 1.7 0 2.5"/></g>',
-      restaurant: '<path d="M5.5 2.5a.75.75 0 0 0-.75.75v5.5c0 1.6 1.2 2.9 2.75 3.2v7.3a1.25 1.25 0 0 0 2.5 0v-7.3c1.55-.3 2.75-1.6 2.75-3.2V3.25a.75.75 0 0 0-1.5 0V8a.25.25 0 0 1-.25.25h-.75a.25.25 0 0 1-.25-.25V3.25a.75.75 0 0 0-1.5 0V8a.25.25 0 0 1-.25.25h-.75a.25.25 0 0 1-.25-.25V3.25a.75.75 0 0 0-.75-.75Zm11.5 0a.75.75 0 0 0-.75.75v8.5a.75.75 0 0 0 .75.75h.25v6.75a1.25 1.25 0 0 0 2.5 0V3.75a1.25 1.25 0 0 0-1.25-1.25h-1.5Z"/>',
+      restaurant: '<g fill="currentColor" stroke="none"><path d="M5.5 2.5a.75.75 0 0 0-.75.75v5.5c0 1.6 1.2 2.9 2.75 3.2v7.3a1.25 1.25 0 0 0 2.5 0v-7.3c1.55-.3 2.75-1.6 2.75-3.2V3.25a.75.75 0 0 0-1.5 0V8a.25.25 0 0 1-.25.25h-.75a.25.25 0 0 1-.25-.25V3.25a.75.75 0 0 0-1.5 0V8a.25.25 0 0 1-.25.25h-.75a.25.25 0 0 1-.25-.25V3.25a.75.75 0 0 0-.75-.75Zm11.5 0a.75.75 0 0 0-.75.75v8.5a.75.75 0 0 0 .75.75h.25v6.75a1.25 1.25 0 0 0 2.5 0V3.75a1.25 1.25 0 0 0-1.25-1.25h-1.5Z"/></g>',
       post: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m3.5 7.5 8.5 6 8.5-6"/></g>',
       worship: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4m-2-2h4"/><path d="M12 6 7 10.5V21h10V10.5L12 6z"/><path d="M10 21v-4a2 2 0 0 1 4 0v4"/><circle cx="12" cy="12" r="1.5"/></g>',
       pharmacy: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5h5v5h5v5h-5v5h-5v-5h-5v-5h5v-5z"/></g>',
       bank: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5H3z"/><path d="M2 20h20v1.5H2z"/><path d="M5 8.5v11.5m4.7-11.5v11.5m4.6-11.5v11.5m4.7-11.5v11.5"/></g>',
       train: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="13.5" rx="3.5"/><path d="M7.5 7.5h9v3.8h-9z"/><path d="M9.5 4L12 1.8l2.5 2.2"/><circle cx="8" cy="14.5" r="1" fill="currentColor"/><circle cx="16" cy="14.5" r="1" fill="currentColor"/><path d="M11 14.5h2"/><path d="M3.5 21h17"/><path d="M7 17.5l-2 3.5M17 17.5l2 3.5"/></g>',
       streetcar: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="13" rx="2.5"/><path d="M7 8h10v3.5H7z"/><circle cx="12" cy="14.5" r="1.2" fill="currentColor" stroke="none"/><path d="M12 4.5V2m-3 0h6M4 20.5h16M7 17.5l-1.5 3M17 17.5l1.5 3"/></g>',
-      bus: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3.5" width="15" height="14.5" rx="3"/><rect x="7" y="5.5" width="10" height="2" rx="0.5"/><path d="M6.5 9.5h11v4h-11z"/><circle cx="7.8" cy="15.5" r="1" fill="currentColor" stroke="none"/><circle cx="16.2" cy="15.5" r="1" fill="currentColor" stroke="none"/><path d="M6 18v2.5M18 18v2.5"/></g>',
+      bus: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3.5" width="15" height="14.5" rx="3"/><path d="M4.5 9.5h15M8.5 6.5h7"/><circle cx="8" cy="14.2" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14.2" r="1" fill="currentColor" stroke="none"/><path d="M6.5 18v2.5M17.5 18v2.5"/></g>',
       parking: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="3.5"/><path d="M9.5 16V8h3.8a2.8 2.8 0 0 1 0 5.6H9.5"/></g>',
       bike: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16h6l4.2-6.5h-5.5L8 16M11.5 16l-2-6.5h-2M18.5 16l-3-6.5m0 0l-1-2h3"/><circle cx="11.5" cy="16" r="1" fill="currentColor" stroke="none"/></g>',
       home: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 10.5 8.5-7.5 8.5 7.5V20a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 20v-9.5z"/><path d="M9.5 21.5v-5.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v5.5"/></g>',
@@ -996,12 +996,12 @@
       calendar: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><line x1="8" y1="2.5" x2="8" y2="6"/><line x1="16" y1="2.5" x2="16" y2="6"/><line x1="3.5" y1="9.5" x2="20.5" y2="9.5"/><circle cx="8" cy="13.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="12" cy="13.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="16" cy="13.5" r="0.8" fill="currentColor" stroke="none"/><circle cx="8" cy="16.8" r="0.8" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="0.8" fill="currentColor" stroke="none"/><circle cx="16" cy="16.8" r="0.8" fill="currentColor" stroke="none"/></g>',
       clock: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v4.8l3.2 2"/></g>',
       night: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 15.2A8 8 0 0 1 8.8 4.5 8.5 8.5 0 1 0 19.5 15.2z"/><path d="M16 4v3M14.5 5.5h3"/></g>',
-      transfer: '<g fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3 3 7l4 4M3 7h12a4 4 0 0 1 4 4v1M17 21l4-4-4-4m4 4H9a4 4 0 0 1-4-4v-1"/></g>',
+      transfer: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3 3 7l4 4M3 7h12a4 4 0 0 1 4 4v1M17 21l4-4-4-4m4 4H9a4 4 0 0 1-4-4v-1"/></g>',
       book: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5z"/><path d="M8 7h8M8 11h8M8 15h5"/></g>',
-      legend: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5l5.5-2.5 7 2.5L21 3v15.5l-5.5 2.5-7-2.5L3 21V5.5z"/><path d="M8.5 3v15.5M15.5 5.5V21"/></g>',
-      guide: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5l5.5-2.5 7 2.5L21 3v15.5l-5.5 2.5-7-2.5L3 21V5.5z"/><path d="M8.5 3v15.5M15.5 5.5V21"/></g>',
+      legend: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5l5.5-2.5 7 2.5L21 3v15.5l-5.5 2.5-7-2.5L3 21V5.5z"/><path d="M8.5 3v15.5M15.5 5.5V21"/></g>',
+      guide: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5l5.5-2.5 7 2.5L21 3v15.5l-5.5 2.5-7-2.5L3 21V5.5z"/><path d="M8.5 3v15.5M15.5 5.5V21"/></g>',
       shield: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 19.5 5.5v5.5c0 5-3.2 9-7.5 10.5C7.7 20 4.5 16 4.5 11V5.5L12 2.5z"/><path d="M12 7.5v7.5M8.5 11.2h7"/></g>',
-      map: '<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15m6-12v15"/></g>',
+      map: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15m6-12v15"/></g>',
       star: '<g fill="currentColor" stroke="none"><path d="m12 2.5 2.8 5.6 6.2.9-4.5 4.4 1.1 6.1L12 16.6l-5.6 2.9 1.1-6.1-4.5-4.4 6.2-.9L12 2.5z"/></g>',
       signal: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><path d="M4.5 10.5a10.6 10.6 0 0 1 15 0M7.5 13.5a6.4 6.4 0 0 1 9 0M10.5 16.5a2.1 2.1 0 0 1 3 0"/><circle cx="12" cy="19.5" r="1.1" fill="currentColor" stroke="none"/></g>',
       close: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></g>',
@@ -1295,7 +1295,7 @@
     let html = `
       <div class="destination-view">
         <div class="hero">
-          <span class="poi-icon-badge ${esc(d.kind)}">${poiIconSVG(d.kind, 25)}</span>
+          <span class="poi-icon-badge ${esc(d.kind)}">${poiIconSVG(d.kind, 20)}</span>
           <div>
             <h2>${esc(d.name)}</h2>
             <p>${esc(poiKindTitle(d.kind))}</p>
@@ -1304,11 +1304,11 @@
         <p class="desc">${esc(d.desc)}</p>
         <div class="card-actions">
           <button type="button" class="action-btn dir-inapp-btn dest press" data-dir-dest-lat="${d.coords[1]}" data-dir-dest-lon="${d.coords[0]}" data-dir-dest-name="${esc(d.name)}">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            ${poiIconSVG("directions", 16)}
             <span>Plan trip here</span>
           </button>
           <button type="button" class="action-btn dir-inapp-btn orig press" data-dir-orig-lat="${d.coords[1]}" data-dir-orig-lon="${d.coords[0]}" data-dir-orig-name="${esc(d.name)}">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            ${poiIconSVG("clock", 16)}
             <span>Trip from here</span>
           </button>
         </div>
@@ -5654,7 +5654,7 @@
   const isDefaultLayers = () => LAYERS.every((l) => enabled.has(l.key) === l.on)
     && Object.keys(SETTINGS_DEFAULT).every((k) => settings[k] === SETTINGS_DEFAULT[k]);
   const SETTING_ROWS = [
-    { key: "busDetail", name: "Bus lines when zoomed out", opts: [["less", "Fewer"], ["normal", "Some"], ["more", "All"]] },
+    { key: "busDetail", name: "Bus routes when zoomed out", opts: [["less", "Fewer"], ["normal", "Some"], ["more", "All"]] },
     { key: "tags", name: "Route numbers", opts: [["fewer", "Fewer"], ["normal", "Normal"], ["more", "More"]] },
     { key: "thickness", name: "Line thickness", opts: [["thin", "Thin"], ["normal", "Normal"], ["bold", "Bold"]] },
     { key: "theme", name: "Appearance", opts: [["", "Auto"], ["light", "Light"], ["dark", "Dark"]] },
@@ -5671,7 +5671,7 @@
   }
   function renderFavTripRow(t) {
     return `<li><div class="row trip-fav-row">
-      <span class="icon" style="color:#ffcc00; display:inline-flex; align-items:center; justify-content:center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg></span>
+      <span class="icon tint is-fav">${poiIconSVG("star", 18)}</span>
       <button type="button" class="txt trip-fav-open" data-fav-trip-plan="${esc(t.id)}" title="Plan this trip again">
         <span class="name">${esc(t.name)}</span>
         <span class="desc">${t.duration ? `${t.duration} min · ` : ""}${esc(t.summary || "Saved trip")}</span>
@@ -5760,7 +5760,7 @@
     const staleWarn = age != null && age > STALE_DAYS;
     const html = `<div class="about-view">
       <div class="hero">
-        <span class="hero-icon-badge" style="background:var(--accent);color:#fff" aria-hidden="true">${poiIconSVG("legend", 22)}</span>
+        <span class="hero-icon-badge is-accent" aria-hidden="true">${poiIconSVG("legend", 20)}</span>
         <div><h2>About Puget Sound Transit Map</h2><p>Independent open-data transit explorer</p></div>
       </div>
       ${staleWarn ? `<div class="stop-susp-banner is-moved"><span class="susp-icon">${poiIconSVG("alert", 16)}</span><div><strong>Timetable data may be out of date</strong><p>Last built ${esc(built)}. Verify critical departures directly with your agency.</p></div></div>` : ""}
@@ -5770,9 +5770,9 @@
       </div>
       <h3 class="section">Data &amp; freshness</h3>
       <ul class="group" role="list">
-        <li class="row"><span class="icon">${poiIconSVG("clock", 18)}</span><span class="txt"><span class="name">Published schedules</span><span class="desc">${built ? `Updated ${esc(built)} (${age} day${age === 1 ? "" : "s"} ago)` : "Regional GTFS bundles"}</span></span></li>
-        <li class="row"><span class="icon">${poiIconSVG("bus", 18)}</span><span class="txt"><span class="name">Agencies included</span><span class="desc">${esc(feedText())}</span></span></li>
-        <li class="row"><span class="icon">${poiIconSVG("map", 18)}</span><span class="txt"><span class="name">Map, trails &amp; addresses</span><span class="desc">King County GIS, SDOT, OpenFreeMap, OpenMapTiles &amp; Photon (OSM)</span></span></li>
+        <li class="row"><span class="icon tint">${poiIconSVG("clock", 18)}</span><span class="txt"><span class="name">Published schedules</span><span class="desc">${built ? `Updated ${esc(built)} (${age} day${age === 1 ? "" : "s"} ago)` : "Regional GTFS bundles"}</span></span></li>
+        <li class="row"><span class="icon tint">${poiIconSVG("bus", 18)}</span><span class="txt"><span class="name">Agencies included</span><span class="desc">${esc(feedText())}</span></span></li>
+        <li class="row"><span class="icon tint">${poiIconSVG("map", 18)}</span><span class="txt"><span class="name">Map, trails &amp; addresses</span><span class="desc">King County GIS, SDOT, OpenFreeMap, OpenMapTiles &amp; Photon (OSM)</span></span></li>
       </ul>
       <h3 class="section">Privacy &amp; licence</h3>
       <div class="home-empty-card">
@@ -5800,7 +5800,7 @@
       const totalSaved = favRoutes.length + favStops.length + favTrips.length;
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#ffcc00; color:#1a1a1a"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg></span>
+          <span class="hero-icon-badge is-fav" aria-hidden="true">${poiIconSVG("star", 20)}</span>
           <div><h2>Saved routes, stops &amp; trips</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
         </div>
         <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved routes</b>.</p>
@@ -5820,7 +5820,7 @@
       const allNightRoutes = owlRoutes.filter((r) => nightTrips(r) >= ALL_NIGHT_TRIPS || !NIGHT), fewNightRoutes = owlRoutes.filter((r) => NIGHT && nightTrips(r) < ALL_NIGHT_TRIPS);
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#5e5ce6; color:#fff"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg></span>
+          <span class="hero-icon-badge is-night" aria-hidden="true">${poiIconSVG("night", 20)}</span>
           <div><h2>Night Owl Network</h2><p>Service from midnight to 5:00 AM</p></div>
         </div>
         <p class="hint">Routes with a trip running between midnight and 5:00 AM on the timetable${NIGHT ? "" : " (loading the timetable…)"}.</p>
@@ -5841,7 +5841,7 @@
       const snowRoutes = ROUTES.filter((r) => isSnowRoute(r) && LINEIDX[r.id] != null).sort(tagOrder);
       const html = `<div class="home-view">
         <div class="hero">
-          <span class="icon" style="background:#00c7be; color:#1d1d1f"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
+          <span class="hero-icon-badge is-snow" aria-hidden="true">${poiIconSVG("snow", 20)}</span>
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
@@ -5903,7 +5903,7 @@
 
     const throughRoutePreview = [RBY["metro-1"], RBY["metro-14"]].filter(Boolean);
     const throughRoutesHomeHTML = `<li><button type="button" class="row nav-row" id="openThroughRoutes">
-          <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3 3 7l4 4M3 7h12a4 4 0 0 1 4 4v1M17 21l4-4-4-4m4 4H9a4 4 0 0 1-4-4v-1"/></g></svg></span>
+          <span class="icon">${poiIconSVG("transfer", 18)}</span>
           <span class="txt"><span class="name">Stay on board through Downtown</span><span class="desc">Buses that continue as another route</span></span>
           <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button></li>`;
@@ -6034,7 +6034,7 @@
     const html = `${backBtn}
       <div class="through-routes-view">
         <div class="hero">
-          <span class="icon" style="background:#059669;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:12px">${poiIconSVG("transfer", 20)}</span>
+          <span class="hero-icon-badge is-rail" aria-hidden="true">${poiIconSVG("transfer", 20)}</span>
           <div>
             <h2>Stay on board</h2>
             <p>Direct downtown transfer pairs</p>
@@ -6164,7 +6164,7 @@
     const html = `${backBtn}
       <div class="legend-guide-view">
         <div class="hero">
-          <span class="icon guide-hero-ic">${poiIconSVG("legend", 26)}</span>
+          <span class="hero-icon-badge guide-hero-ic is-accent" aria-hidden="true">${poiIconSVG("legend", 20)}</span>
           <div>
             <h2>Transit guide & legend</h2>
             <p>Service types, service levels and the symbols on the map</p>
@@ -6220,7 +6220,7 @@
               <div><strong>DART / Metro Flex service</strong><br><span class="muted">Request pick-up/drop-off anywhere within the service zone</span></div>
             </div>
             <div class="legend-row">
-              <span class="legend-swatch dashed" style="color:${LINE[theme].ferry};height:4px"></span>
+              <span class="legend-swatch dashed" style="color:${LINE[theme].wsf};height:4px"></span>
               <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
             </div>
             <div class="legend-row">
@@ -6237,15 +6237,15 @@
             <h3 class="legend-sec-title">Bus runs & badge types</h3>
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge" style="background:${busBlue};color:${lum(busBlue) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">128</span></span>
-                <span class="badge" style="background:${freqColor};color:${lum(freqColor) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">44</span></span>
+                <span class="badge" style="background:${busBlue};color:${lum(busBlue) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">128</span></span>
+                <span class="badge" style="background:${freqColor};color:${lum(freqColor) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">44</span></span>
               </div>
               <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
             </div>
 
             <div class="legend-row">
               <div class="legend-badge-sample">
-                <span class="badge suspended" style="background:${busBlue};color:${lum(busBlue) > 0.36 ? "#1d1d1f" : "#ffffff"}"><span class="bt">111</span></span>
+                <span class="badge suspended" style="background:${busBlue};color:${lum(busBlue) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">111</span></span>
               </div>
               <div><strong>Suspended service</strong><br><span class="muted">Line through badge or red stop circle indicates closed/suspended service</span></div>
             </div>
@@ -6518,21 +6518,21 @@
       rapid: [P.rapidride, 5.4, "dots"], frequent: [P.frequent, 5, "glass"], local: [P.local, 3.8, "glass"], peak: [P.peak, 3.2, "dash"],
       water: [P.wsf, 3.2, "dash"], dart: [P.dart, 3, "dash"],
     }[l.key];
-    if (one) return `<svg viewBox="0 0 30 30" aria-hidden="true">${tube(one[0], one[1], 15, one[2])}</svg>`;
-    if (l.key === "flex") return `<svg viewBox="0 0 30 30" aria-hidden="true"><rect x="5" y="7" width="20" height="16" rx="4" fill="${FLEX[theme]}" fill-opacity="0.18" stroke="${FLEX[theme]}" stroke-width="2"/></svg>`;
+    if (one) return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true">${tube(one[0], one[1], 15, one[2])}</svg>`;
+    if (l.key === "flex") return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true"><rect x="5" y="7" width="20" height="16" rx="4" fill="${FLEX[theme]}" fill-opacity="0.18" stroke="${FLEX[theme]}" stroke-width="2"/></svg>`;
     if (l.key === "trails") {
       const c = theme === "dark" ? "#2dd4bf" : "#059669";
-      return `<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="8" cy="19" r="4.2" stroke="${c}" stroke-width="1.8" fill="none"/><circle cx="22" cy="19" r="4.2" stroke="${c}" stroke-width="1.8" fill="none"/><path d="M8 19 L13.5 12.5 L19.5 12.5 L22 19 M13.5 12.5 L11.5 8.5 M19.5 12.5 L15 19 M15 19 L15 11" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+      return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true"><circle cx="8" cy="19" r="4.2" stroke="${c}" stroke-width="1.8" fill="none"/><circle cx="22" cy="19" r="4.2" stroke="${c}" stroke-width="1.8" fill="none"/><path d="M8 19 L13.5 12.5 L19.5 12.5 L22 19 M13.5 12.5 L11.5 8.5 M19.5 12.5 L15 19 M15 19 L15 11" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
     }
-    if (l.key === "access") return `<svg viewBox="0 0 30 30" aria-hidden="true"><rect x="6" y="8" width="18" height="14" rx="4" fill="#7b5cc4" fill-opacity=".18" stroke="#7b5cc4" stroke-width="1.4" stroke-dasharray="3 2"/></svg>`;
-    if (l.key === "live") return `<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="9" fill="${P.frequent}" opacity=".18"/><path d="M15 7.5 L20.5 19.5 L15 16.8 L9.5 19.5 Z" fill="${P.frequent}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
-    if (l.key === "stops") return `<svg viewBox="0 0 30 30" aria-hidden="true">${tube(P.frequent, 4, 15, "glass")}<circle cx="11" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/><circle cx="20" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/></svg>`;
+    if (l.key === "access") return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true"><rect x="6" y="8" width="18" height="14" rx="4" fill="#7b5cc4" fill-opacity=".18" stroke="#7b5cc4" stroke-width="1.4" stroke-dasharray="3 2"/></svg>`;
+    if (l.key === "live") return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="9" fill="${P.frequent}" opacity=".18"/><path d="M15 7.5 L20.5 19.5 L15 16.8 L9.5 19.5 Z" fill="${P.frequent}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+    if (l.key === "stops") return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true">${tube(P.frequent, 4, 15, "glass")}<circle cx="11" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/><circle cx="20" cy="15" r="3.2" fill="#fff" stroke="#8e8e93" stroke-width="1.5"/></svg>`;
     if (l.key === "pois") { // two of the map's own place markers: a park behind a museum
       const pin = (cx, cy, kind) => `<circle cx="${cx}" cy="${cy}" r="8.4" fill="${poiColor(kind)}" stroke="${theme === "dark" ? "#1c1c1e" : "#fff"}" stroke-width="1.4"/>`
         + `<g transform="translate(${cx - 5.3} ${cy - 5.3})" style="color:#fff">${poiIconSVG(kind, 10.6)}</g>`;
-      return `<svg viewBox="0 0 30 30" aria-hidden="true">${pin(10.5, 11.5, "park")}${pin(19.5, 18.5, "museum")}</svg>`;
+      return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true">${pin(10.5, 11.5, "park")}${pin(19.5, 18.5, "museum")}</svg>`;
     }
-    return `<svg viewBox="0 0 30 30" aria-hidden="true"></svg>`;
+    return `<svg class="swatch-svg" viewBox="0 0 30 30" aria-hidden="true"></svg>`;
   }
 
   const fmtH = (h) => { const hh = h % 24; return `${hh % 12 || 12}${hh < 12 ? "a" : "p"}`; };
@@ -7032,7 +7032,7 @@
     if (pats.length) {
       html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist" aria-label="Direction">${pats.map((p, i) =>
         `<button role="tab" type="button" id="dirTab-${i}" aria-controls="stoplistPanel" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
-        <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-0"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.36 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
+        <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-0"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.206 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
     }
     if (/^https?:\/\//i.test(r.url || "")) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);
@@ -7202,7 +7202,7 @@
     const rs = corridorRoutes.map((id) => RBY[id]).filter(Boolean).sort((a, b) =>
       a.label.localeCompare(b.label, undefined, { numeric: true }) || tagOrder(a, b));
     setView(`<div class="corridor-picker"><h2 class="view-title">Choose a route</h2>
-      <p class="hint">${rs.length} routes here. Choose a route to follow its full path.</p>
+      <p class="hint">${nWord(rs.length, "route")} here. Choose a route to follow its full path.</p>
       <label class="corridor-filter"><span class="sr-only">Filter routes here</span><input id="corridorQuery" type="search" placeholder="Route number or destination" autocomplete="off"></label>
       <p class="corridor-count" id="corridorCount" aria-live="polite"></p><div id="corridorList"></div></div>`);
     setPanelShell("corridor", "Choose a route", () => { focusOff(); clearSelection({ push: false }); });
@@ -7281,7 +7281,7 @@
     const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
     const bayBadge = bayMatch ? `<span class="bay-pill">Bay ${esc(bayMatch[1])}</span>` : "";
     const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
-    const elevatorHTML = isRail ? `<a class="elevator-link press" href="https://www.soundtransit.org/ride-with-us/service-alerts" target="_blank" rel="noopener">Live station elevators &amp; escalators status ${poiIconSVG("external", 12)}</a>` : "";
+    const elevatorHTML = isRail ? `<a class="elevator-link press" href="https://www.soundtransit.org/ride-with-us/service-alerts" target="_blank" rel="noopener">Live station elevator &amp; escalator status ${poiIconSVG("external", 12)}</a>` : "";
     const isSusp = stopIsSuspended(s.id), isMoved = !isSusp && stopIsMoved(s.id);
     const suspBanner = isMoved ? `
       <div class="stop-susp-banner is-moved">
@@ -7300,11 +7300,11 @@
       </div>` : "";
     let glyphHtml = `<span class="stop-glyph${s.kind === "stop" ? "" : " big"}" aria-hidden="true"></span>`;
     if (isFerry) {
-      glyphHtml = `<span class="hero-icon-badge" style="background:#0d9488;color:#fff" aria-hidden="true">${poiIconSVG("ferry_terminal", 22)}</span>`;
+      glyphHtml = `<span class="hero-icon-badge is-ferry" aria-hidden="true">${poiIconSVG("ferry_terminal", 22)}</span>`;
     } else if (isTc) {
-      glyphHtml = `<span class="hero-icon-badge" style="background:#7c3aed;color:#fff" aria-hidden="true">${poiIconSVG("transit_center", 22)}</span>`;
+      glyphHtml = `<span class="hero-icon-badge is-tc" aria-hidden="true">${poiIconSVG("transit_center", 22)}</span>`;
     } else if (isRail) {
-      glyphHtml = `<span class="hero-icon-badge" style="background:#059669;color:#fff" aria-hidden="true">${poiIconSVG("station", 22)}</span>`;
+      glyphHtml = `<span class="hero-icon-badge is-rail" aria-hidden="true">${poiIconSVG("station", 22)}</span>`;
     }
     setPanelShell("stop", cleanName, () => {
       if (corridorRoutes.length) {
@@ -7654,7 +7654,7 @@
   function bikeCard(b, here, at) {
     const r = (BIKES && BIKES.routes[b]) || {}, f = bikeRouteFeature(b), p = f.properties, k = r.k || "trail";
     const [kindName, col] = [bikeKindName(k, p), bikeTextCol(k)];
-    const pillText = lum(col) > 0.36 ? "#1d1d1f" : "#ffffff";
+    const pillText = lum(col) > 0.206 ? "#1d1d1f" : "#ffffff";
     const icon = bikeIcon(k, 17);
     const statusBadge = p.status === "UNDERCONS" ? ` · <span class="incline-badge" style="background:#fbbf24;color:#78350f">Under construction</span>` : "";
     const title = bikeTitle(b, here) || p.name || "Bike route", net = bikeNetLine(b, title, true);
@@ -7736,7 +7736,7 @@
     // "Station Garage Park & Ride" is not a park).
     if (p.kind === "pr") return { iconKind: "pr", bg: "#0284c7", label: "Park & Ride" };
     if (p.kind === "stop") return p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit center" } : { iconKind: "bus", bg: "#2563eb", label: "Bus stop" };
-    if (p.kind === "station") return p.isFerry ? { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry terminal" }
+    if (p.kind === "station") return p.isFerry ? { iconKind: "ferry_terminal", bg: "#007b5f", label: "Ferry terminal" }
       : p.isTc ? { iconKind: "transit_center", bg: "#7c3aed", label: "Transit center" } : { iconKind: "station", bg: "#059669", label: "Rail station" };
     if (p.kind === "trail") return { iconKind: "bike", bg: "#059669", label: "Trail" };
     const k = (p.osm_key || p.class || "").toLowerCase();
@@ -7751,7 +7751,7 @@
     }
     // 2. Ferry Terminals & Marine Docks
     if (v === "ferry_terminal" || k === "ferry" || /\b(ferry|colman dock|water taxi|pier 50|pier 52|fauntleroy|bainbridge ferry|bremerton ferry|kingston ferry|edmonds ferry|mukilteo ferry)\b/i.test(str)) {
-      return { iconKind: "ferry_terminal", bg: "#0d9488", label: "Ferry terminal" };
+      return { iconKind: "ferry_terminal", bg: "#007b5f", label: "Ferry terminal" };
     }
     // 3. Marinas & Boat Launches
     if (v === "marina" || /\b(marina|boat launch|yacht club|boat ramp)\b/i.test(str)) {
@@ -7783,7 +7783,7 @@
     }
     // 10. Hospitals & Medical Centers
     if (v === "hospital" || v === "clinic" || v === "doctors" || v === "urgent_care" || /\b(hospital|medical center|medical centre|clinic|urgent care|emergency room|swedish|harborview|virginia mason|kaiser permanente|children\x27s hospital|uw medical|polyclinic)\b/i.test(str)) {
-      return { iconKind: "hospital", bg: "#e11d48", label: "Hospital / Medical" };
+      return { iconKind: "hospital", bg: "#e11d48", label: "Hospital / medical" };
     }
     // 11. Universities & Colleges
     if (v === "university" || v === "college" || /\b(university|college|campus|uw\b|u-district|seattle university|seattle u\b|spu\b|seattle pacific|bellevue college)\b/i.test(str)) {
@@ -7795,7 +7795,7 @@
     }
     // 13. Stadiums & Arenas
     if (v === "stadium" || v === "arena" || v === "sports_centre" || /\b(stadium|arena|ballpark|coliseum|lumen field|t-mobile park|climate pledge|husky stadium)\b/i.test(str)) {
-      return { iconKind: "stadium", bg: "#ea580c", label: "Stadium / Arena" };
+      return { iconKind: "stadium", bg: "#ea580c", label: "Stadium / arena" };
     }
     // 14. Parks, Gardens & Nature
     if (v === "park" || v === "garden" || v === "nature_reserve" || v === "playground" || /\b(park|parks|garden|gardens|arboretum|preserve|greenbelt|cemetery|shelterhouse|gatehouse|cal anderson|discovery park|volunteer park|seward park|gas works)\b/i.test(str)) {
@@ -7815,7 +7815,7 @@
     }
     // 18. Theaters & Performance Arts
     if (v === "theatre" || v === "cinema" || /\b(theater|theatre|cinema|playhouse|opera|symphony|benaroya|paramount|5th avenue|cinerama|siff\b)\b/i.test(str)) {
-      return { iconKind: "theater", bg: "#9333ea", label: "Theater / Arts" };
+      return { iconKind: "theater", bg: "#9333ea", label: "Theater / arts" };
     }
     // 19. Music Venues
     if (v === "nightclub" || /\b(music hall|showbox|neumos|jazz alley|ballroom)\b/i.test(str)) {
@@ -7823,7 +7823,7 @@
     }
     // 20. Observation Towers, Bridges & Peaks
     if (/\b(space needle|smith tower|columbia center|tower)\b/i.test(str) || v === "tower") {
-      return { iconKind: "tower", bg: "#d97706", label: "Landmark / Tower" };
+      return { iconKind: "tower", bg: "#d97706", label: "Landmark / tower" };
     }
     if (/\b(bridge|viaduct)\b/i.test(str) || v === "bridge") {
       return { iconKind: "bridge", bg: "#0284c7", label: "Bridge" };
@@ -7833,7 +7833,7 @@
     }
     // 21. Markets & Shopping
     if (k === "shop" || v === "marketplace" || v === "mall" || v === "supermarket" || v === "convenience" || /\b(market|marketplace|pike place|mall|grocery|safeway|qfc|trader joe|whole foods|costco|target|h mart|uwajimaya)\b/i.test(str)) {
-      return { iconKind: "market", bg: "#db2777", label: "Market / Shopping" };
+      return { iconKind: "market", bg: "#db2777", label: "Market / shopping" };
     }
     // 22. Hotels & Lodging
     if (v === "hotel" || v === "motel" || v === "hostel" || v === "guest_house" || /\b(hotel|motel|inn\b|hostel|resort|lodging|marriott|hilton|hyatt|sheraton|westin)\b/i.test(str)) {
@@ -7841,7 +7841,7 @@
     }
     // 23. Coffee & Bakeries
     if (v === "cafe" || v === "bakery" || /\b(coffee|cafe|café|espresso|roaster|roastery|bakery|bakehouse|starbucks)\b/i.test(str)) {
-      return { iconKind: "coffee", bg: "#b45309", label: "Coffee / Cafe" };
+      return { iconKind: "coffee", bg: "#b45309", label: "Coffee / cafe" };
     }
     // 24. Restaurants & Dining
     if (v === "restaurant" || v === "bar" || v === "pub" || v === "fast_food" || v === "food_court" || v === "ice_cream" || /\b(restaurant|grill|bistro|brewery|pub\b|tavern|pizzeria|sushi|diner|food|kitchen|eatery|tacos|burger|ramen|noodle|bbq|cantina|dining|delicatessen|deli)\b/i.test(str)) {
@@ -7857,7 +7857,7 @@
     }
     // 27. Civic / Government
     if (v === "townhall" || v === "courthouse" || v === "police" || v === "fire_station" || /\b(city hall|courthouse|justice center|convention center|police|fire station)\b/i.test(str)) {
-      return { iconKind: "civic", bg: "#475569", label: "Civic / Government" };
+      return { iconKind: "civic", bg: "#475569", label: "Civic / government" };
     }
     // 28. Pharmacy
     if (v === "pharmacy" || /\b(pharmacy|drugstore|walgreens|cvs|bartell)\b/i.test(str)) {
@@ -8001,37 +8001,39 @@
         return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true">${icon}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(cat)}${p.length_mi ? ` · ${p.length_mi} mi` : ""}${p.surface === "unpaved" ? " · Gravel" : ""}${p.region ? ` (${esc(p.region)})` : ""}</span></span></button>`;
       }
       if (it.kind === "guide") {
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#2563eb;color:#fff">${poiIconSVG(it.icon, 17)}</span><span class="txt"><span class="name">${esc(it.title)}</span><span class="desc">${esc(it.desc)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph is-accent" aria-hidden="true">${poiIconSVG(it.icon, 18)}</span><span class="txt"><span class="name">${esc(it.title)}</span><span class="desc">${esc(it.desc)}</span></span></button>`;
       }
       if (it.kind === "dest") {
         const d = it.d;
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${poiColor(d.kind)};color:#fff">${poiIconSVG(d.kind, 17)}</span><span class="txt"><span class="name">${esc(d.name)}</span><span class="desc">${esc(poiKindTitle(d.kind))} · ${esc(d.short)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="--tile-c:${poiColor(d.kind)}">${poiIconSVG(d.kind, 18)}</span><span class="txt"><span class="name">${esc(d.name)}</span><span class="desc">${esc(poiKindTitle(d.kind))} · ${esc(d.short)}</span></span></button>`;
       }
       if (it.kind === "pr") {
         const pr = it.pr;
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#0284c7;color:#fff">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${nWord(pr.stalls, "stall")} · ${esc(pr.bikes)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph is-pr" aria-hidden="true">${poiIconSVG("pr", 18)}</span><span class="txt"><span class="name">${esc(pr.name)}</span><span class="desc">${nWord(pr.stalls, "stall")} · ${esc(pr.bikes)}</span></span></button>`;
       }
       if (it.kind === "hill") {
         const h = it.hill;
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#f59e0b;color:#1d1d1f">${poiIconSVG("alert", 17)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph is-warn" aria-hidden="true">${poiIconSVG("alert", 18)}</span><span class="txt"><span class="name">${esc(h.short)} <span class="incline-badge">${h.grade}</span></span><span class="desc">${esc(h.location)}</span></span></button>`;
       }
       if (it.kind === "address") {
         const p = it.place;
         const badge = p.badge || getPlaceBadge(p);
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph" aria-hidden="true" style="background:${badge.bg};color:#fff">${poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 17)}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(p.desc)}${p.desc ? " · " : ""}${esc(badge.label)}</span></span></button>`;
+        const iconKind = badge.iconKind || poiKindFromBadge(badge);
+        const tint = iconKind === "ferry_terminal" ? " is-ferry" : iconKind === "transit_center" ? " is-tc" : iconKind === "station" ? " is-rail" : iconKind === "pr" ? " is-pr" : "";
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph poi-search-glyph${tint}" aria-hidden="true"${tint ? "" : ` style="--tile-c:${poiColor(iconKind)}"`}>${poiIconSVG(iconKind, 18)}</span><span class="txt"><span class="name">${esc(p.name)}</span><span class="desc">${esc(p.desc)}${p.desc ? " · " : ""}${esc(badge.label)}</span></span></button>`;
       }
       if (it.kind === "station") {
         const isFerry = it.s.kind === "ferry" || it.s.id.includes("wsf") || it.s.id.includes("ferry") || /ferry|water taxi|dock|pier 50|pier 52/i.test(it.s.name);
         const isTc = /transit center|transfer center|transfer station/i.test(it.s.name);
         const iconKind = isFerry ? "ferry_terminal" : isTc ? "transit_center" : "station";
-        const bg = isFerry ? "#0d9488" : isTc ? "#7c3aed" : "#059669";
-        const sub = isFerry ? "Ferry terminal" : isTc ? "Transit Center" : "Station";
-        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:${bg};color:#fff">${poiIconSVG(iconKind, 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
+        const cls = isFerry ? "is-ferry" : isTc ? "is-tc" : "is-rail";
+        const sub = isFerry ? "Ferry terminal" : isTc ? "Transit center" : "Station";
+        return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph ${cls}" aria-hidden="true">${poiIconSVG(iconKind, 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
       }
       if (it.kind === "stop") {
         const isTc = /transit center|transfer center/i.test(it.s.name);
         if (isTc) {
-          return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph" aria-hidden="true" style="background:#7c3aed;color:#fff">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit center bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
+          return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="trail-glyph is-tc" aria-hidden="true">${poiIconSVG("transit_center", 18)}</span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc([it.s.code ? `Stop #${it.s.code}` : "Transit center bay", it.agency].filter(Boolean).join(" · "))}</span></span></button>`;
         }
         const sub = [it.s.code ? `Bus stop #${it.s.code}` : "Bus stop", it.agency].filter(Boolean).join(" · ");
         return `<button type="button" class="result${actAttrs}" ${attr}="${i}"><span class="stop-glyph" aria-hidden="true"></span><span class="txt"><span class="name">${esc(it.s.name)}</span><span class="desc">${esc(sub)}</span></span></button>`;
@@ -10855,35 +10857,38 @@
     activeDirSugIdx = Math.max(0, Math.min(activeDirSugIdx, items.length - 1));
     box.innerHTML = items.map((it, idx) => {
       const isAct = idx === activeDirSugIdx;
-      let glyph = poiIconSVG("place", 16);
-      let bg = "var(--accent,#007aff)";
-      if (it.kind === "favtrip") { glyph = poiIconSVG("star", 16); bg = "#f59e0b"; }
-      else if (it.kind === "currloc") { glyph = poiIconSVG("place", 16); bg = "#2563eb"; }
-      else if (it.kind === "mapchoice") { glyph = poiIconSVG("map", 16); bg = "#0891b2"; }
+      let glyph = poiIconSVG("place", 18);
+      let cls = "is-accent";
+      let tileStyle = "";
+      if (it.kind === "favtrip") { glyph = poiIconSVG("star", 18); cls = "is-fav"; }
+      else if (it.kind === "currloc") { glyph = poiIconSVG("place", 18); cls = "is-accent"; }
+      else if (it.kind === "mapchoice") { glyph = poiIconSVG("map", 18); cls = "is-accent"; }
       else if (it.kind === "station") {
         const isFerry = it.isFerry || it.desc === "Ferry terminal";
         const isTc = it.isTc || it.desc === "Transit center";
-        glyph = poiIconSVG(isFerry ? "ferry_terminal" : isTc ? "transit_center" : "station", 16);
-        bg = isFerry ? "#0d9488" : isTc ? "#7c3aed" : "#059669";
+        glyph = poiIconSVG(isFerry ? "ferry_terminal" : isTc ? "transit_center" : "station", 18);
+        cls = isFerry ? "is-ferry" : isTc ? "is-tc" : "is-rail";
       }
       else if (it.kind === "stop") {
         if (it.isTc || /transit center/i.test(it.name || "")) {
-          glyph = poiIconSVG("transit_center", 16);
-          bg = "#7c3aed";
+          glyph = poiIconSVG("transit_center", 18);
+          cls = "is-tc";
         } else {
-          glyph = poiIconSVG("bus", 16);
-          bg = "#2563eb";
+          glyph = poiIconSVG("bus", 18);
+          cls = "is-accent";
         }
       }
-      else if (it.kind === "pr") { glyph = poiIconSVG("pr", 16); bg = "#0284c7"; }
-      else if (it.kind === "trail") { glyph = poiIconSVG("bike", 16); bg = "#059669"; }
+      else if (it.kind === "pr") { glyph = poiIconSVG("pr", 18); cls = "is-pr"; }
+      else if (it.kind === "trail") { glyph = poiIconSVG("bike", 18); cls = "is-bike"; }
       else {
         const badge = it.badge || getPlaceBadge(it);
-        glyph = poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 16);
-        bg = badge.bg;
+        const iconKind = badge.iconKind || poiKindFromBadge(badge);
+        glyph = poiIconSVG(iconKind, 18);
+        cls = iconKind === "ferry_terminal" ? "is-ferry" : iconKind === "transit_center" ? "is-tc" : iconKind === "station" ? "is-rail" : iconKind === "pr" ? "is-pr" : "";
+        if (!cls) tileStyle = ` style="--tile-c:${poiColor(iconKind)}"`;
       }
       return `<button type="button" class="result${isAct ? " active" : ""}" data-sug-idx="${idx}"${isAct ? ' aria-current="true"' : ""}>
-        <span class="trail-glyph${it.kind === "poi" ? " poi-search-glyph" : ""}" aria-hidden="true" style="background:${bg};color:#fff">${glyph}</span>
+        <span class="trail-glyph${it.kind === "poi" ? " poi-search-glyph" : ""}${cls ? ` ${cls}` : ""}" aria-hidden="true"${tileStyle}>${glyph}</span>
         <span class="txt"><span class="name">${esc(it.name)}</span><span class="desc">${esc(it.desc)}</span></span>
       </button>`;
     }).join("") + `<div class="dir-provider-note" style="padding:6px 12px;font-size:var(--fs-caption2);color:var(--muted);border-top:1px solid var(--hairline);text-align:center">Address suggestions via Photon · OpenStreetMap data</div>`;
@@ -11081,6 +11086,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("#dirCustomPicker")?.hidden) {
         closeCustomDatePicker();
+        $("#dirTimeTriggerBtn")?.focus();
         e.preventDefault(); // this Escape only closes the picker
       }
     });
@@ -11927,7 +11933,7 @@
                 document.querySelectorAll(".route-row.is-hovered").forEach((el) => {
                   if (el.dataset.route !== strandRoute.id) el.classList.remove("is-hovered");
                 });
-                const row = document.querySelector(`.corridor-picker .route-row[data-route="${strandRoute.id}"]`);
+                const row = document.querySelector(`.corridor-picker .route-row[data-route="${CSS.escape(String(strandRoute.id))}"]`);
                 if (row && !row.classList.contains("is-hovered")) row.classList.add("is-hovered");
               }
             } else if (ln.routes.length && ln.routes.length <= 6) {
@@ -12642,15 +12648,22 @@
       else if ((dy > 30 || (fast && dy > 10)) && i > 0) setSheet(DETENTS[i - 1]);
       y0 = null;
     });
-    window.addEventListener("resize", () => { if (!isNarrow()) setSheet("full"); });
+    let wasNarrow = isNarrow();
+    window.addEventListener("resize", () => {
+      const nowNarrow = isNarrow();
+      if (nowNarrow !== wasNarrow) {
+        wasNarrow = nowNarrow;
+        setSheet(nowNarrow ? "peek" : "full");
+      }
+    });
   }
 
   // ---------------------------------------------------------------- hash routing
   function applyHash(fromPop = false) {
     let h;
     try { h = decodeURIComponent((location.hash || "").slice(1)); } catch { return; }
-    if (h.startsWith("route-") && RBY[h.slice(6)]) selectRoute(h.slice(6), { push: false });
-    else if (/^(stop|station)-/.test(h) && stopIndex[h.replace(/^(stop|station)-/, "")]) selectStop(h.replace(/^(stop|station)-/, ""), { push: false });
+    if (h.startsWith("route-") && Object.hasOwn(RBY, h.slice(6))) selectRoute(h.slice(6), { push: false });
+    else if (/^(stop|station)-/.test(h) && Object.hasOwn(stopIndex, h.replace(/^(stop|station)-/, ""))) selectStop(h.replace(/^(stop|station)-/, ""), { push: false });
     else if (h === "layers") { showLayers(); openSheet("half"); }
     else if (h === "alerts") { showAlerts(); openSheet("half"); }
     else if (h === "legend") { showLegendGuide(); openSheet("half"); }
@@ -13062,10 +13075,12 @@
     if (focusSel) body().querySelector(focusSel)?.focus({ preventScroll: true });
     for (const el of body().querySelectorAll("[data-stop]")) {
       el.addEventListener("click", () => selectStop(el.dataset.stop));
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
       previewStopOnHover(el);
     }
     for (const el of body().querySelectorAll("[data-route]")) {
       el.addEventListener("click", () => selectRoute(el.dataset.route));
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
       previewOnHover(el);
     }
   }
