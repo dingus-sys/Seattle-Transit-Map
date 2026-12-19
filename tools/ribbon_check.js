@@ -10,7 +10,7 @@ const feature = (properties = {}, coordinates = [[-122.33, 47.61], [-122.329, 47
 });
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log('PASS', name); };
-const valid = (mesh) => { for (const b of mesh) { assert.equal(b.data.length % (r.STRIDE * 3), 0); assert(b.data.every(Number.isFinite)); } };
+const valid = (mesh) => { assert(mesh.length > 0); for (const b of mesh) { assert(b.data.length > 0); assert.equal(b.data.length % (r.STRIDE * 3), 0); assert(b.data.every(Number.isFinite)); } };
 check('empty views contain no GPU work', () => assert.deepEqual(r.compile([]), []));
 check('duplicate points and tight reversals produce bounded, finite ribbons', () => {
   const mesh = r.compile([feature({}, [[-122.33, 47.61], [-122.33, 47.61], [-122.329, 47.61], [-122.33, 47.61]])]);
