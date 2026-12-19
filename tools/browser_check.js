@@ -32,9 +32,9 @@
     await click('.layer[data-key="peak"]');
     check('rush-hour routes appear', document.querySelector('#lyr-peak').checked && a.lastFeats().some((f) => f.properties.cat === 'peak'));
     await click('.layer[data-key="peak"]');
-    check('rush-hour routes hide again', !document.querySelector('#lyr-peak').checked && !a.lastFeats().some((f) => f.properties.cat === 'peak'));
+    check('rush-hour routes hide again', !document.querySelector('#lyr-peak').checked && a.lastFeats().length > 0 && !a.lastFeats().some((f) => f.properties.cat === 'peak'));
     await click('.layer[data-key="frequent"]');
-    check('frequent layer hides its geometry', !a.lastFeats().some((f) => f.properties.cat === 'frequent'));
+    check('frequent layer hides its geometry', a.lastFeats().length > 0 && !a.lastFeats().some((f) => f.properties.cat === 'frequent'));
     await click('.layer[data-key="frequent"]');
     const q = document.querySelector('#q');
     q.value = '49'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(200);
@@ -47,7 +47,7 @@
     check('direction switches', document.querySelector('.segmented button[data-i="1"]').getAttribute('aria-selected') === 'true');
     await click('#stoplist button');
     if (document.querySelector('#rdAllDepsBtn')) await click('#rdAllDepsBtn');
-    check('stop opens its serving routes', /stop here/i.test(text('.view')) || document.querySelectorAll('#scDeps, .nearby-card, .sc-sub, .sc-name').length > 0 || /Stop/i.test(text('.hero')));
+    check('stop opens its serving routes', /stop here/i.test(text('.view')) || document.querySelectorAll('#scDeps .row, #scDeps [data-route], .nearby-card, .sc-sub, .sc-name').length > 0);
     if (document.querySelector('#back')) await click('#back');
     hash(''); await idle();
     check('back clears selection', !location.hash);
@@ -57,7 +57,7 @@
     }
     await route('wsf-seattle-bainbridge-island');
     check('ferry route has directions and stops', /Bainbridge/i.test(text('.hero')) && document.querySelectorAll('#stoplist li').length === 2, text('.hero p'));
-    check('direction labels avoid a repeated To', !/To To /.test(text('.segmented')));
+    check('direction labels avoid a repeated To', text('.segmented').trim().length > 0 && !/To To /.test(text('.segmented')));
     hash(''); await idle();
     check('clearing a shared link clears selection', !document.querySelector('.hero') && !m.getSource('sel')._data.features.length);
     hash('%E0%A4%A'); await idle();

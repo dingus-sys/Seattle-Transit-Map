@@ -39,7 +39,7 @@ async function precache() {
         if (/^(https?:)?\/\//.test(u) && !/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(u)) continue;
         if (/^(data:|blob:|mailto:|javascript:)/.test(u)) continue;
         if (/(^|\/)data\//.test(u)) continue; // data is saved as one complete set after boot (warmOfflineCache)
-        if (/\.(js|css|json|svg|png|webp|ico|webmanifest)(\?|$)/.test(u)) urls.add(u);
+        if (/\.(js|css|json|svg|png|webp|ico|woff2?|webmanifest)(\?|$)/.test(u)) urls.add(u);
       }
     }
   } catch (e) { /* offline during install: the static list below still gets tried */ }
@@ -85,7 +85,7 @@ self.addEventListener("message", (event) => {
 
 // The newest complete data set has the answer; a set still being written has no marker yet.
 async function fromDataSets(req) {
-  const names = (await caches.keys()).filter((k) => k.startsWith(DATA_PREFIX)).reverse();
+  const names = (await caches.keys()).filter((k) => k.startsWith(DATA_PREFIX)).sort().reverse();
   for (const n of names) {
     const c = await caches.open(n);
     if (!(await c.match("offline-set-complete"))) continue;
@@ -163,7 +163,7 @@ self.addEventListener("fetch", (event) => {
         if (response.type !== "basic" && response.type !== "cors") {
           return response;
         }
-        if (/\.(js|css|json|svg|png|webp|ico|webmanifest)(\?|$)/.test(url.pathname)
+        if (/\.(js|css|json|svg|png|webp|ico|woff2?|webmanifest)(\?|$)/.test(url.pathname)
             || /(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(url.hostname)) {
           event.waitUntil(safePut(CACHE_NAME, req, response.clone()));
         }

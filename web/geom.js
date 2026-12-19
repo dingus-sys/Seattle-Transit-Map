@@ -1455,23 +1455,34 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
   let engine = null, buildId = 0, lastZoom = null;
   self.onmessage = (e) => {
     const m = e.data;
-    if (m.type === "init") {
-      if (m.ribbonsURL && typeof KCTMRibbons === "undefined") importScripts(m.ribbonsURL);
-      engine = KCTMGeom.createEngine(m.init);
-      self.postMessage({ type: "ready" });
-    } else if (m.type === "route" && engine) {
-      const feats = engine.routePaths(m.idxs);
-      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(feats, { hover: true, widthScale: 1.65, zoom: lastZoom }) : null;
-      self.postMessage({ type: "route", id: m.id, buildId, feats, mesh }, mesh ? mesh.map((b) => b.data.buffer) : []);
-    } else if (m.type === "build" && engine) {
-      const t = Date.now();
-      lastZoom = m.p.zNow;
-      const out = engine.build(m.p);
-      buildId = m.id;
-      const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.feats, { zoom: m.p.zNow }) : null;
-      const selMesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.selFeats, { selected: true, zoom: m.p.zNow }) : null;
-      const transfer = [...(mesh || []), ...(selMesh || [])].map((b) => b.data.buffer);
-      self.postMessage({ type: "built", id: m.id, ms: Date.now() - t, ...out, mesh, selMesh }, transfer);
+    if (!m || typeof m !== "object" || typeof m.type !== "string") return;
+    try {
+      if (m.type === "init") {
+        if (m.ribbonsURL && typeof KCTMRibbons === "undefined") {
+          const u = new URL(String(m.ribbonsURL), self.location.href);
+          if (u.origin !== self.location.origin) throw new Error("Untrusted script origin");
+          importScripts(u.href);
+        }
+        engine = KCTMGeom.createEngine(m.init);
+        self.postMessage({ type: "ready" });
+      } else if (m.type === "route" && engine) {
+        const feats = engine.routePaths(m.idxs);
+        const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(feats, { hover: true, widthScale: 1.65, zoom: lastZoom }) : null;
+        self.postMessage({ type: "route", id: m.id, buildId, feats, mesh }, mesh ? mesh.map((b) => b.data.buffer) : []);
+      } else if (m.type === "build" && engine) {
+        const t = Date.now();
+        lastZoom = m.p.zNow;
+        const out = engine.build(m.p);
+        buildId = m.id;
+        const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.feats, { zoom: m.p.zNow }) : null;
+        const selMesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.selFeats, { selected: true, zoom: m.p.zNow }) : null;
+        const transfer = [...(mesh || []), ...(selMesh || [])].map((b) => b.data.buffer);
+        self.postMessage({ type: "built", id: m.id, ms: Date.now() - t, ...out, mesh, selMesh }, transfer);
+      } else {
+        self.postMessage({ type: "error", id: m.id, message: "Unhandled worker message" });
+      }
+    } catch (err) {
+      self.postMessage({ type: "error", id: m.id, message: String(err && err.message || err) });
     }
   };
 }

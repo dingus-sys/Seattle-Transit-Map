@@ -23,3 +23,10 @@ site/maplibre-gl.css
 site/icon-*.png
 ci-logs/
 site/release.json
+
+# Hyak worker (tools/hyak): answers, generated queue files and the private support email
+tools/hyak/results/
+tools/hyak/bakeoff/out/
+tools/hyak/**/*.jsonl
+tools/hyak/*.log
+tools/hyak/hyak-support-email.txt
