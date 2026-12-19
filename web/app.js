@@ -323,7 +323,7 @@
   const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
-  const isRound = (r) => r.cat === "link" || r.cat === "streetcar";
+  const isRound = (r) => !!r && (r.cat === "link" || r.cat === "streetcar");
   const isIconTag = (r) => !!r && r.cat === "streetcar";
   // the streetcar seen from the front (body with its window and two lamps cut out, and the rail under it)
   const CAR_PATH = "M9 3.5h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3ZM9.2 5.6a1 1 0 0 0-1 1V11a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1V6.6a1 1 0 0 0-1-1ZM9.6 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM14.4 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM7.6 19.9h8.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Z";
@@ -2136,7 +2136,7 @@
     return n >= 0 && n <= 6 ? n : null;
   }
   let RTMAP = new Map();
-  function varint(r) { let x = 0, m = 1, b; do { b = r.b[r.p++]; x += (b & 0x7f) * m; m *= 128; } while (b & 0x80); return x; }
+  function varint(r) { let x = 0, m = 1, b, n = 0; do { if (r.p >= r.b.length || n++ >= 10) throw new Error("truncated"); b = r.b[r.p++]; x += (b & 0x7f) * m; m *= 128; } while (b & 0x80); return x; }
   function skipField(r, wt) { if (wt === 0) varint(r); else if (wt === 1) r.p += 8; else if (wt === 2) { const n = varint(r); r.p += n; } else if (wt === 5) r.p += 4; else throw new Error("bad wire type"); }
   function parseVehicles(u8) {
     const r = { b: u8, p: 0 }, dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), td = new TextDecoder(), out = [];
@@ -3307,7 +3307,10 @@
         const [pi, s0, du] = list[j];
         if (s0 > t) break;
         if (t > s0 + du) continue;
-        const p = SCHED.patterns[pi], e = estPos(p, (t - s0) / du);
+        if (!(du > 0)) continue;
+        const p = SCHED.patterns[pi];
+        if (!p || !p.f || !p.cum) continue;
+        const e = estPos(p, (t - s0) / du);
         out.push({ id: tag + j, r: p.route, pos: e.pos, b: e.b, est: true });
       }
     };
@@ -10149,7 +10152,7 @@
       let descHtml = "";
       if (it.type === "walk") {
         badgeHtml = `<span class="trip-walk-pill">${poiIconSVG("walk", 14)} Walk only</span>`;
-        descHtml = `Direct walk · ${(it.dist / 1609.34).toFixed(1)} miles`;
+        descHtml = Number.isFinite(it.dist) ? `Direct walk · ${(it.dist / 1609.34).toFixed(1)} miles` : "Direct walk";
       } else if (it.type === "direct") {
         badgeHtml = `<span class="trip-leg-badge" data-plan-route="${esc(it.route.id)}">${badgeHTML(it.route)}</span>`;
         descHtml = `Board at <b>${esc(it.boardStop.name)}</b> → ${nWord(it.numStops, "stop")} → Get off at <b>${esc(it.alightStop.name)}</b>`;
@@ -12983,6 +12986,7 @@
         const el = last.target.closest && last.target.closest(".glass");
         if (!el) return;
         const b = el.getBoundingClientRect();
+        if (!b.width || !b.height) return;
         el.style.setProperty("--mx", `${((last.clientX - b.left) / b.width * 100).toFixed(1)}%`);
         el.style.setProperty("--my", `${((last.clientY - b.top) / b.height * 100).toFixed(1)}%`);
       });
@@ -13097,7 +13101,7 @@
 
   function setupLiveHud() {
     const hud = $("#liveHud"), wrap = $("#liveHudWrap") || hud, pop = $("#liveHudPop"), toggle = $("#hudLiveToggle");
-    if (!hud) return;
+    if (!hud || !pop) return;
     hud.addEventListener("click", () => {
       pop.hidden = !pop.hidden;
       hud.setAttribute("aria-expanded", String(!pop.hidden));
@@ -13201,8 +13205,6 @@
     let heading = null;
     if (e.webkitCompassHeading != null) {
       heading = e.webkitCompassHeading;
-    } else if (e.absolute && e.alpha != null) {
-      heading = (360 - e.alpha) % 360;
     } else if (e.alpha != null) {
       heading = (360 - e.alpha) % 360;
     }
@@ -13215,7 +13217,7 @@
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask again
       DeviceOrientationEvent.requestPermission().then((res) => {
-        if (res === "granted") window.addEventListener("deviceorientation", handleOrientation, true);
+        if (res === "granted" && orientationListening) window.addEventListener("deviceorientation", handleOrientation, true);
         else orientationListening = false;
       }).catch(() => { orientationListening = false; });
     } else {
