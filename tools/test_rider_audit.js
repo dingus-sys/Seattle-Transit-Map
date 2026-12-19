@@ -73,6 +73,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     const dupDescs = await page.$$eval('#results > .result .desc', (els) => els.map((e) => e.textContent.trim()));
     check('disambiguates distant same-title Photon addresses', dupDescs.some((d) => /98104/.test(d)) && dupDescs.some((d) => /98004/.test(d)), dupDescs.join(' | '));
     photonMode = 'error';
+    geocodes = [];
     await input.fill('545 Pine');
     await page.waitForRequest(/photon\.komoot\.io/, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(300);

@@ -4723,7 +4723,7 @@
       : heroEta?.allCancelled ? "Cancelled"
       : hasLive ? "Live predictions"
       : depData?.hasStale ? `Stale live (${staleBadgeMin} min old)`
-      : feedStatus.state === "rate_limited" ? "Rate-limited · Timetable"
+      : feedStatus.state === "rate_limited" ? "Live paused · Timetable"
       : feedStatus.state === "offline" ? "Offline · Timetable"
       : feedStatus.state === "unavailable" ? "Live unavailable · Timetable"
       : feedStatus.state === "loading" ? "Checking live…"

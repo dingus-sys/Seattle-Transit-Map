@@ -71,7 +71,7 @@ def data_version():
 def sub(text, old, new):
     """Replace a placeholder in the page template, and fail loudly if the template lost it."""
     if old not in text:
-        raise SystemExit(f"build_site: web/page.html no longer contains {old!r}")
+        raise SystemExit(f"build_site: a web/ template no longer contains {old!r}")
     return text.replace(old, new)
 
 
@@ -197,7 +197,7 @@ def main():
     for _, _, data in logos:
         sw_hasher.update(data)
     sw_ver = sw_hasher.hexdigest()[:10]
-    sw_src = read("sw.js").replace("/*SW_VERSION*/", sw_ver)
+    sw_src = sub(read("sw.js"), "/*SW_VERSION*/", sw_ver)
     with open(os.path.join(SITE, "sw.js"), "w") as fp:
         fp.write(sw_src)
     print(f"site/index.html {len(full)/1e3:.0f} KB (+ app.js {len(js)/1e3:.0f} KB, app.css {len(css)/1e3:.0f} KB, "

@@ -30,6 +30,7 @@ class DarkMode(unittest.TestCase):
 
     def test_media_dark_only_sets_root_colours(self):
         blocks = re.findall(r"@media \(prefers-color-scheme: dark\)\s*\{(.*?)\n\}", CSS, flags=re.S)
+        self.assertTrue(blocks, "no @media (prefers-color-scheme: dark) block found: the pattern is stale")
         for body in blocks:
             sels = [" ".join(s.split()) for s in re.findall(r"([^{}]+)\{", body)]
             self.assertEqual(sels, [':root:not([data-theme="light"])'], sels)
@@ -139,8 +140,6 @@ class Syntax(unittest.TestCase):
         self.assertEqual(bad, [], "a theme needs its own @keyframes name, or a variable the keyframes read")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Wording(unittest.TestCase):
@@ -160,6 +159,7 @@ class Wording(unittest.TestCase):
             app = f.read()
         found = re.findall(r"<(h2|h3)\b[^>]*>([^<$`]+)</\1>", app)
         found += [("strong", t) for t in re.findall(r'<div class="legend-row">.*?<strong>([^<$`]+)</strong>', app)]
+        self.assertTrue(found, "no headings or legend labels found in app.js: the patterns are stale")
         bad = []
         for tag, text in found:
             for part in re.split(r" / |: | · |\(", text.replace("&amp;", "&")):
@@ -170,3 +170,7 @@ class Wording(unittest.TestCase):
                         bad.append(f"<{tag}> {text!r}: {w}")
                         break
         self.assertEqual(bad, [], "write it in sentence case (or add a proper name to PROPER)")
+
+
+if __name__ == "__main__":
+    unittest.main()
