@@ -62,7 +62,7 @@
     dart:      { group: "bus",   w: 1.7,  tier: 2, prio: 10, dash: true },
     watertaxi: { group: "water", w: 1.9,  tier: 0, prio: 11, dash: true },
     ferry:     { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true },
-    // Washington State Ferries in WSF green; Kitsap's fast ferries keep the ferry color
+    // Washington State Ferries and Kitsap fast ferries share the WSF green palette
     wsf:       { group: "water", w: 1.9,  tier: 0, prio: 12, dash: true, base: "ferry" },
   };
   const VKEY = (cat) => (cat === "amtrak" ? "sounder" : cat); // Amtrak shares Sounder's tracks and line
@@ -1011,8 +1011,8 @@
       car: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 15h17v-2.2a2 2 0 0 0-.7-1.5l-3.2-2.5a3 3 0 0 0-1.9-.6H9.3a3 3 0 0 0-1.9.6L4.2 11.3a2 2 0 0 0-.7 1.5V15z"/><path d="M8 8.5h8l2.5 3.5H5.5L8 8.5z"/><circle cx="7.2" cy="16.5" r="2.2"/><circle cx="16.8" cy="16.5" r="2.2"/></g>',
       place: '<g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5c0 4.8 6.5 12.5 6.5 12.5s6.5-7.7 6.5-12.5a6.5 6.5 0 0 0-6.5-6.5z"/><circle cx="12" cy="9" r="2.3"/></g>'
     };
-    const iconKind = shapes[kind] ? kind : "place";
-    return `<svg class="poi-glyph" data-icon="${iconKind}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">${shapes[iconKind]}</svg>`;
+    const iconKind = Object.hasOwn(shapes, kind) ? kind : "place";
+    return `<svg class="poi-glyph" data-icon="${iconKind}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${shapes[iconKind]}</svg>`;
   }
 
   function poiKindFromBadge(badge) {
@@ -1286,6 +1286,7 @@
   }
 
   function showDestination(d) {
+    if (!d) return;
     closePopup();
     selected = { type: "dest", id: d.id };
     panelView = "dest";
@@ -7361,9 +7362,11 @@
     const bindStopsAndRoutes = (root = body()) => {
       for (const b of root.querySelectorAll("[data-route]")) {
         b.addEventListener("click", () => selectRoute(b.dataset.route), vo);
+        b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } }, vo);
         previewOnHover(b);
       }
       for (const b of root.querySelectorAll("[data-stop]")) {
+        b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } }, vo);
         b.addEventListener("click", () => {
           if (b.dataset.stop === s.id) {
             map.flyTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), s.kind === "stop" ? 16 : 14.5), duration: 800 });
@@ -7713,9 +7716,9 @@
     map.flyTo({ center: [h.lon, h.lat], zoom: 16.2, padding: fitPadding(), duration: 800 });
     const html = `<div class="pop">
       <h3>${poiIconSVG("alert", 17)} ${esc(h.name)}</h3>
-      <p class="trail-meta"><span class="incline-badge">${h.grade} grade</span> · ${esc(h.location)}</p>
+      <p class="trail-meta"><span class="incline-badge">${esc(h.grade)} grade</span> · ${esc(h.location)}</p>
       <p>${esc(h.desc)}</p>
-      <p>${poiIconSVG("bus", 14)} <strong>Traversing routes:</strong> ${h.routes.join(", ")}</p>
+      <p>${poiIconSVG("bus", 14)} <strong>Traversing routes:</strong> ${h.routes.map(esc).join(", ")}</p>
       <p class="foot" style="color:var(--accent);margin-top:6px">${poiIconSVG("snow", 14)} <strong>Snow bypass:</strong> ${esc(h.snowBypass)}</p>
     </div>`;
     openPopup({ lng: h.lon, lat: h.lat }, html, "320px");
@@ -7916,6 +7919,13 @@
     el.addEventListener("click", (event) => {
       event.stopPropagation();
       showMapPoiPopup(place);
+    });
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
+        showMapPoiPopup(place);
+      }
     });
 
     map.flyTo({
@@ -8871,7 +8881,7 @@
 
     // 4. Fallback to connecting known stops
     const coords = [[boardStop.lon, boardStop.lat]];
-    for (const sid of intermediateStopIds) {
+    for (const sid of (intermediateStopIds || [])) {
       const s = stopIndex[sid];
       if (s) coords.push([s.lon, s.lat]);
     }
@@ -9309,7 +9319,7 @@
   }
 
   function planNextDay(planningTime) {
-    if (typeof pacificAt !== "function" || !(planningTime && planningTime.date instanceof Date)) return planningTime.day;
+    if (typeof pacificAt !== "function" || !(planningTime && planningTime.date instanceof Date)) return planningTime && planningTime.day;
     return pacificAt(new Date(planningTime.date.getTime() + 86400000)).day;
   }
 
