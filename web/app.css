@@ -1105,7 +1105,7 @@ td.sched-cell-now {
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .group > li:has(.route-row) + li::before { left: 62px; }
 
-.stop-glyph { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--panel-bg); border: 2.5px solid #8e8e93; box-sizing: border-box; }
+.stop-glyph { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--panel-bg); border: 2.5px solid var(--muted); box-sizing: border-box; }
 .stop-glyph.big { width: 22px; height: 22px; border: 4px solid var(--ink); }
 .hero .stop-glyph { width: 22px; height: 22px; border-width: 3.5px; }
 .hero .stop-glyph.big { width: 30px; height: 30px; border-width: 5px; }
@@ -1148,8 +1148,8 @@ td.sched-cell-now {
   position: absolute; top: 50%; left: 50%; width: 0; height: 0; pointer-events: none;
   transform-origin: 50% 100%; margin-left: -22px; margin-top: -52px;
   border-left: 22px solid transparent; border-right: 22px solid transparent;
-  border-top: 52px solid rgba(0, 122, 255, 0.32);
-  filter: drop-shadow(0 0 4px rgba(0, 122, 255, 0.45));
+  border-top: 52px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 45%, transparent));
   transition: transform var(--t-press) linear; display: none;
 }
 .user-marker.has-heading .user-heading-cone { display: block; }
@@ -1158,12 +1158,12 @@ td.sched-cell-now {
 
 .user-marker-pulse {
   position: absolute; width: 100%; height: 100%; border-radius: 50%;
-  background: rgba(0, 122, 255, 0.28);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
   animation: user-pulse 2s ease-out infinite;
 }
 .user-marker-dot {
   position: relative; width: 14px; height: 14px; border-radius: 50%;
-  background: #007aff; border: 2.5px solid #fff;
+  background: var(--accent); border: 2.5px solid var(--panel-bg);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   box-sizing: border-box;
 }
@@ -1189,8 +1189,8 @@ td.sched-cell-now {
 /* Snow Network Advisory Banner */
 .snow-banner {
   display: flex; align-items: center; gap: 8px; margin: 6px 12px 10px; padding: 8px 12px;
-  border-radius: var(--r-group); background: color-mix(in srgb, #00c7be 14%, var(--glass));
-  border: 1px solid color-mix(in srgb, #00c7be 35%, transparent); font-size: var(--fs-caption); line-height: 1.35; color: var(--ink);
+  border-radius: var(--r-group); background: color-mix(in srgb, var(--snow-fg) 14%, var(--glass));
+  border: 1px solid color-mix(in srgb, var(--snow-fg) 35%, transparent); font-size: var(--fs-caption); line-height: 1.35; color: var(--ink);
 }
 .snow-banner .snow-icon { font-size: 16px; flex-shrink: 0; }
 
@@ -1652,10 +1652,8 @@ td.sched-cell-now {
 .freq-pill svg { color: var(--muted); }
 .freq-pill.headway { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .freq-pill.headway svg { color: var(--accent); }
-.freq-pill.span { background: color-mix(in srgb, #5e5ce6 12%, transparent); color: #5e5ce6; }
-.freq-pill.span svg { color: #5e5ce6; }
-:root[data-dark="1"] .freq-pill.span, :root[data-dark="1"] .freq-pill.span svg { color: #9b99ff; }
-:root[data-dark="1"] .freq-pill.span { background: color-mix(in srgb, #9b99ff 16%, transparent); }
+.freq-pill.span { background: color-mix(in srgb, var(--night-fg) 13%, transparent); color: var(--night-fg); }
+.freq-pill.span svg { color: var(--night-fg); }
 .freq-pill.peak { background: var(--warn-bg); color: var(--warn-fg); }
 .freq-pill.peak svg { color: inherit; }
 
@@ -1693,15 +1691,13 @@ td.sched-cell-now {
 
 /* ---------- Filter bar chips for Night Owl & Snow ---------- */
 .fchip[data-f="nightowl"].on {
-  background: color-mix(in srgb, #5e5ce6 22%, var(--glass-solid));
-  color: #5e5ce6; box-shadow: inset 0 0 0 1px #5e5ce6, 0 2px 8px rgba(94, 92, 230, .25);
+  background: color-mix(in srgb, var(--night-fg) 18%, var(--glass-solid));
+  color: var(--night-fg); box-shadow: inset 0 0 0 1px var(--night-fg), 0 2px 8px color-mix(in srgb, var(--night-fg) 24%, transparent);
 }
-:root[data-dark="1"] .fchip[data-f="nightowl"].on { color: #a3a1f7; }
 .fchip[data-f="snow"].on {
-  background: color-mix(in srgb, #00c7be 22%, var(--glass-solid));
-  color: #008f89; box-shadow: inset 0 0 0 1px #00c7be, 0 2px 8px rgba(0, 199, 190, .25);
+  background: color-mix(in srgb, var(--snow-fg) 18%, var(--glass-solid));
+  color: var(--snow-fg); box-shadow: inset 0 0 0 1px var(--snow-fg), 0 2px 8px color-mix(in srgb, var(--snow-fg) 24%, transparent);
 }
-:root[data-dark="1"] .fchip[data-f="snow"].on { color: #6ee7e2; }
 .fchip[data-f="favs"].on {
   background: color-mix(in srgb, var(--fav-fg) 16%, var(--glass-solid));
   color: var(--fav-fg); box-shadow: inset 0 0 0 1px var(--fav-fg), 0 2px 8px color-mix(in srgb, var(--fav-fg) 22%, transparent);
