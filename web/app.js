@@ -12088,6 +12088,13 @@
       // a tap right on a station's circle opens the station, even with a train, bus or place label beside it
       const onStation = !litElse && map.getLayer("stations") && map.getLayoutProperty("stations", "visibility") !== "none"
         ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: ["stations"] }) : [];
+      // Direct vehicle-badge hit: a tap on a badge over an underlying place must open the vehicle card.
+      // Only when there is no station and no exact route tag; placed before the POI fallback so the
+      // early POI return does not swallow it.
+      if (!onStation.length && !(tagAt(e.point) || {}).inside) {
+        const vehHit = nearest(vehAt(e.point, 8), e.point);
+        if (vehHit && vehHit.d <= 7 && openVehicleFeature(vehHit.f)) return;
+      }
       // places too: a finger takes one 10 px off; a mouse only where hovering shows it (8 px, and not
       // while the pointer is on a lit route)
       const pr = byMouse ? 8 : 10;
