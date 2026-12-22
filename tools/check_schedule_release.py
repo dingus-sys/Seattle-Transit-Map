@@ -99,6 +99,7 @@ def main():
     check_every_day(sch, routes)
 
     if "--feeds" in sys.argv:
+        check_ends(sch, routes)
         compare_with_feeds(sch, routes)
         for key, prefix in (("pt", "pt-"), ("kcm", "metro-")):
             compare_calendar(sch, routes, key, prefix)
@@ -156,9 +157,17 @@ def check_every_day(sch, routes):
     """No agency that runs on a sample day has no trips at all on a date of the next two weeks.
 
     A pick (a new feed that starts on a future date) once left the days before it empty for that
-    agency: Pierce Transit's December 13, 2026 feed, built on the 12th."""
+    agency: Pierce Transit's December 13, 2026 feed, built on the 12th. Dates after the end of an
+    agency's published timetable (sch["ends"]; check_ends holds it to the feed) have no trips to
+    miss: Skagit Transit's stopped on January 3, 2027 with no later one yet."""
     import datetime as dt
     start = min(ymd_date(v) for v in sch["dates"].values())
+    ends = sch.get("ends", {})
+    for ag, last in sorted(ends.items()):
+        note = f"{ag}: published timetable ends {last}; no trips after it until the agency publishes the next one"
+        notes.append(note)
+        if last < (start + dt.timedelta(days=14)).strftime("%Y%m%d"):
+            print(f"::warning title=Timetable running out::{note}")  # shows on the workflow run's summary
     gone = []
     for i in range(14):
         d = start + dt.timedelta(days=i)
@@ -168,7 +177,7 @@ def check_every_day(sch, routes):
         base = agency_counts(sch, routes, sch["dates"][kind_of(d)])
         on = agency_counts(sch, routes, ymd)
         for ag, n in base.items():
-            if n >= 20 and not on.get(ag):
+            if n >= 20 and not on.get(ag) and not (ag in ends and ymd > ends[ag]):
                 gone.append((ymd, ag, n))
     check(not gone, f"agencies with no trips on a date (date, agency, its sample-day trips): {gone[:8]}")
     # The pick itself: the sample Saturday was the outgoing feed's last day, and without the bridge
@@ -179,6 +188,35 @@ def check_every_day(sch, routes):
     check(not no_sat, f"agencies running weekdays and Sundays but nothing on the sample Saturday {sch['dates']['saturday']}: {no_sat}")
     pt = {y: agency_counts(sch, routes, y).get("pt", 0) for y in ("20261212", "20261213", "20261214")}
     notes.append("Pierce Transit trips around the December 13 pick: " + ", ".join(f"{y} {n}" for y, n in pt.items()))
+
+
+def check_ends(sch, routes, feeds=FEEDS):
+    """An agency excused because its timetable has run out has no trips after that date in any feed
+    its routes come from either: a build that lost trips can't excuse itself."""
+    import datetime as dt
+    import pandas as pd
+    sys.path.insert(0, os.path.join(ROOT, "pipeline"))
+    from config import FEEDS as SOURCES
+    for ag, last in sorted(sch.get("ends", {}).items()):
+        ours = {rt for r in routes if r["id"].split("-")[0] == ag for rt in r.get("rt", [])}
+        start, ndays = ymd_date(sch["horizon"][0]), int(sch["horizon"][1])
+        after = [y for y in ((start + dt.timedelta(days=i)).strftime("%Y%m%d") for i in range(ndays)) if y > last]
+        read, later = False, set()
+        for f in SOURCES:
+            for path in (os.path.join(feeds, f"{f['key']}.zip"), os.path.join(feeds, f"{f['key']}.zip.bridge")):
+                if not os.path.exists(path):
+                    continue
+                table = pd.read_csv(zipfile.ZipFile(path).open("routes.txt"), dtype=str, keep_default_na=False)
+                agency_ids = table["agency_id"] if "agency_id" in table else [""] * len(table)
+                mapped = {rid for a, rid in zip(agency_ids, table.route_id)
+                          if f"{f['agency'].get(a, f['default'])}_{rid}" in ours}
+                if not mapped:
+                    continue
+                read = True
+                on = feed_calendar(path, mapped)[0]
+                later.update(y for y in after if on(y))
+        check(read, f"{ag}: timetable said to end {last}, but no cached feed to confirm it")
+        check(not later, f"{ag}: timetable said to end {last}, but its feed has trips on {sorted(later)[:8]}")
 
 
 def feed_calendar(path, mapped):
