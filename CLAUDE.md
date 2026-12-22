@@ -331,6 +331,12 @@ stays on the main thread.
   is the nearest sample day with the differing routes swapped for their real trips that date
   (`special_days` in `process_gtfs.py`); `pacificAt` resolves a date to it (`schedDayKey`), so
   the planner, stop departures and estimated vehicles all use that date's trips.
+- A published timetable can simply run out (Skagit's stopped Jan 3, 2027 with no next one, and the Dec 21
+  refresh failed on Jan 4-5). The build records it (`schedule.json` `ends`: route-id prefix to last date,
+  only when nothing runs in the horizon's last week), `check_schedule_release` accepts no trips after that
+  date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented. Once the
+  build date passes the end, the agency's routes leave the map (`validate_data.py` blocks that for its
+  required agencies only).
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
 - The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,

@@ -749,6 +749,9 @@ def main():
     day_trips = trips[trips.service_id.isin(all_services) & trips.route_id.isin(gtfs_to_slug)]
     served = st[st.trip_id.isin(day_trips.trip_id)][["trip_id", "stop_id"]].drop_duplicates()
     served = served.merge(day_trips[["trip_id", "route_id"]], on="trip_id")[["stop_id", "route_id"]].drop_duplicates()
+    # by the route-id prefix, which is how the release check counts an agency's trips
+    agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
+    ends = timetable_ends(agency_services.to_dict(), horizon)
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
     KX, KY = 75000.0, 111000.0
@@ -878,7 +881,7 @@ def main():
     used_sched_stops = export_schedule(
         trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
         os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"),
-        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs,
+        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends,
     )
     # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
     # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
@@ -933,6 +936,19 @@ def horizon_services(cal, cal_dates):
         d = today + dt.timedelta(days=i)
         ymd = d.strftime("%Y%m%d")
         out.append((ymd, day_type(d), active_services(cal, cal_dates, ymd)))
+    return out
+
+
+def timetable_ends(services, horizon):
+    """{agency: YYYYMMDD of its last date with a trip}, for agencies whose published calendars run
+    out inside the planner's window (no trip in its last week; a gap that service comes back from
+    is not an end). There is no timetable to show after that date until the agency publishes its
+    next one, and the release check is told so. services: {agency: service ids of its routes}."""
+    out = {}
+    for agency, sids in services.items():
+        dates = [ymd for ymd, _, running in horizon if running & sids]
+        if dates and len(horizon) > 7 and dates[-1] < horizon[-7][0]:
+            out[agency] = dates[-1]
     return out
 
 
@@ -1033,7 +1049,7 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
-def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None):
+def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None):
     """Timetable for estimated vehicle positions.
 
     patterns: one per (shape, stop list): a simplified path, its stops, each stop's distance along it
@@ -1238,6 +1254,9 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     out = {"dates": DAYS, "patterns": pat_out, "days": days, "special": special, "variants": variants}
     if horizon:  # the dates the special-date search covered (the gate in check_schedule_release reads it)
         out["horizon"] = [horizon[0][0], len(horizon)]
+    if ends:  # agencies whose published timetable runs out inside it (see timetable_ends)
+        out["ends"] = ends
+        print("schedule: published timetables end " + ", ".join(f"{a} {d}" for a, d in sorted(ends.items())))
     if through:
         out["through"] = through
     if xfer:
