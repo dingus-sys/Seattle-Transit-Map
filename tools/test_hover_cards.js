@@ -269,7 +269,9 @@ async function run() {
     // only where the card ends up, not its grow-in animation.
     const tall = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
     let route = null;
-    await tall.route(/^https:\/\//, (r) => r.abort());
+    // Nothing outside the site but MapLibre itself, which the page loads from a CDN unless MAPLIBRE_JS
+    // stands in for it (CI sets none).
+    await tall.route(/^https:\/\/(?!cdnjs\.cloudflare\.com\/|cdn\.jsdelivr\.net\/)/, (r) => r.abort());
     if (MAPLIBRE_JS) await tall.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
     await tall.route(/arrivals-and-departures-for-stop/, async (r) => {
       await new Promise((done) => setTimeout(done, 1200));
