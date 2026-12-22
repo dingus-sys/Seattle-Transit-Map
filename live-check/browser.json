@@ -1,0 +1,94 @@
+{
+ "url": "https://dingus-sys.github.io/Seattle-Transit-Map/",
+ "checked_utc": "2026-12-22T20:05:37.570Z",
+ "sizes": [
+  {
+   "size": "laptop",
+   "viewport": {
+    "width": 1440,
+    "height": 900
+   },
+   "ready": true,
+   "ready_ms": 4566,
+   "shots": [
+    "laptop-region.png",
+    "laptop-downtown.png"
+   ],
+   "live": {
+    "vehicles": {
+     "1": 486,
+     "3": 95,
+     "19": 63,
+     "20": 28,
+     "23": 4,
+     "29": 48,
+     "40": 95,
+     "95": 17,
+     "97": 2,
+     "island": 18,
+     "wta": 36,
+     "skagit": 21
+    },
+    "total": 913,
+    "last_poll_age_s": 15,
+    "rate_limit_pause": false,
+    "wsf": {
+     "vessels": 21,
+     "got": 1797969941707,
+     "attempt": 1797969940672,
+     "terminals": null,
+     "terminalGot": 0,
+     "terminalAttempt": 0,
+     "terminalLoading": null
+    },
+    "alerts": 8
+   },
+   "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "errors": []
+  },
+  {
+   "size": "phone",
+   "viewport": {
+    "width": 390,
+    "height": 844
+   },
+   "ready": true,
+   "ready_ms": 4849,
+   "shots": [
+    "phone-region.png",
+    "phone-downtown.png"
+   ],
+   "live": {
+    "vehicles": {
+     "1": 475,
+     "3": 95,
+     "19": 63,
+     "20": 28,
+     "23": 4,
+     "29": 47,
+     "40": 97,
+     "95": 16,
+     "97": 2,
+     "wta": 36,
+     "island": 18,
+     "skagit": 21
+    },
+    "total": 902,
+    "last_poll_age_s": 15,
+    "rate_limit_pause": false,
+    "wsf": {
+     "vessels": 21,
+     "got": 1797969984730,
+     "attempt": 1797969981867,
+     "terminals": null,
+     "terminalGot": 0,
+     "terminalAttempt": 0,
+     "terminalLoading": null
+    },
+    "alerts": 8
+   },
+   "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+   "errors": []
+  }
+ ]
+}
