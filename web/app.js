@@ -10656,14 +10656,19 @@
     openTripPlanner({ orig: null, dest: dirDest });
     if (navigator.geolocation) {
       showToast("Acquiring GPS location for trip…");
+      // a late reply only applies to the trip that asked for it, with its start still untouched
+      const origin = dirOrigin;
+      const stale = () => panelView !== "directions" || dirDest !== pt || dirOrigin !== origin;
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          if (stale()) return;
           dirOrigin = { lat: pos.coords.latitude, lon: pos.coords.longitude, name: "Your location", isLocation: true };
           updateDirInputs();
           executeTripPlan();
         },
         () => {
+          if (stale()) return;
           showToast("Enter starting location above");
           focusDirField("orig");
         },
