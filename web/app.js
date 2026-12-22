@@ -2320,19 +2320,24 @@
   // Fetch terminal conditions only while someone is viewing a WSF route or terminal.
   // Space counts are for vehicles; a full car deck says nothing about walk-on space.
   async function loadFerryTerminals() {
-    if (!wsfOn() || document.hidden || Date.now() - wsf.terminalAttempt < 30000) return wsf.terminalLoading;
-    wsf.terminalAttempt = Date.now();
-    fillFerryInfo();
+    if (!wsfOn() || document.hidden || wsf.terminalLoading || Date.now() - wsf.terminalAttempt < 30000) return wsf.terminalLoading;
     const base = `${LIVE.wsf.base}/terminals/rest/`, code = encodeURIComponent(LIVE.wsf.code);
+    let failed = false;
     wsf.terminalLoading = Promise.allSettled([
       jsonp(`${base}terminalwaittimes?apiaccesscode=${code}`),
       jsonp(`${base}terminalsailingspace?apiaccesscode=${code}`),
     ]).then(([notes, spaces]) => {
       const value = (r) => r.status === "fulfilled" && Array.isArray(r.value) ? r.value : [];
+      failed = notes.status === "rejected" && spaces.status === "rejected";
+      if (!failed) wsf.terminalAttempt = Date.now();
       wsf.terminals = { notes: value(notes), spaces: value(spaces) };
       wsf.terminalGot = Date.now();
       fillFerryInfo();
-    }).finally(() => { wsf.terminalLoading = null; });
+    }).finally(() => {
+      if (failed) wsf.terminalAttempt = 0;
+      wsf.terminalLoading = null;
+    });
+    fillFerryInfo(); // after terminalLoading is set, so it can say "Checking…"
     return wsf.terminalLoading;
   }
   function ferryTerminalIds(s) {
@@ -2362,7 +2367,7 @@
       if (!waits.length && !departures.length) continue;
       rows.push(`<div class="ferry-terminal"><h4>${esc(name)}</h4>${departures.length ? `<ul class="ferry-sailings">${departures.join("")}</ul>` : ""}${waits.length ? `<details class="ferry-notes" data-terminal="${id}"${openTips.has(id) ? " open" : ""}><summary>WSF arrival tips</summary>${waits.map((w) => `${ids.length === 1 && w.RouteName ? `<p><b>${esc(w.RouteName)}</b></p>` : ""}<p>${esc(stripHTML(w.WaitTimeNotes))}</p>${wsfDate(w.WaitTimeLastUpdated) ? `<p class="foot">WSF note updated ${esc(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(wsfDate(w.WaitTimeLastUpdated))))}</p>` : ""}`).join("")}</details>` : ""}</div>`);
     }
-    box.innerHTML = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalAttempt && !wsf.terminalGot ? "Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
+    box.innerHTML = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalLoading && !wsf.terminalGot ?"Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
   }
   const WSF_TERMINALS_INFO = {
     1: { name: "Anacortes", url: "https://wsdot.com/ferries/vesselwatch/TerminalDetail.aspx?terminalid=1" },
