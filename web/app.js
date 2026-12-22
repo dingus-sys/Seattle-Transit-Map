@@ -3751,7 +3751,10 @@
     if (chip && selected && selected.type === "route") {
       const running = (live.current || []).filter((v) => v.r && v.r.id === selected.id), n = running.length;
       chip.hidden = !enabled.has("live") || !live.mode;
-      chip.querySelector("span.n").textContent = (n === 0 ? "None running right now" : `${n} running now`) + (live.mode === "est" || n > 0 && running.every((v) => v.est) ? " (timetable)" : "");
+      // say where the count comes from by the vehicles themselves; with none, by the feed's mode
+      const est = running.filter((v) => v.est).length;
+      const source = n === 0 ? (live.mode === "est" ? " (timetable)" : "") : est === n ? " (timetable)" : est ? ` (${n - est} live, ${est} timetable)` : "";
+      chip.querySelector("span.n").textContent = (n === 0 ? "None running right now" : `${n} running now`) + source;
       if (typeof refreshRouteDeparturesCard === "function" && document.getElementById("routeDepsCardSlot")) {
         refreshRouteDeparturesCard();
       }
