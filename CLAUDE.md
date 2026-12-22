@@ -337,6 +337,11 @@ stays on the main thread.
   date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented. Once the
   build date passes the end, the agency's routes leave the map (`validate_data.py` blocks that for its
   required agencies only).
+- An agency's published day off is recorded too (Mason and Jefferson cancel everything on MLK Day,
+  Jan 18, 2027; `schedule.json` `off`: route-id prefix to the dates its weekly calendar would run but
+  `calendar_dates.txt` takes all of it away). The release check accepts no trips on those, `--feeds`
+  confirms each against the feed, and any other empty date still fails, so a new holiday needs no
+  entry in the check's own list.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
 - The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,
