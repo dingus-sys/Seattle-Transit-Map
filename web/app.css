@@ -1129,6 +1129,16 @@ td.sched-cell-now {
   border: 1px solid color-mix(in srgb, #00c7be 35%, transparent); font-size: 12px; line-height: 1.35; color: var(--ink);
 }
 .snow-banner .snow-icon { font-size: 16px; flex-shrink: 0; }
+.snow-banner a { color: inherit; }
+.snow-card {
+  margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--r-group); color: var(--ink);
+  background: color-mix(in srgb, #00c7be 14%, var(--glass)); border: 1px solid color-mix(in srgb, #00c7be 35%, transparent);
+}
+.snow-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 650 14px/1.25 var(--font-display); }
+.snow-card p { margin: 0 0 9px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.snow-card a { color: inherit; }
+.snow-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; max-height: 122px; overflow-y: auto; }
+.snow-badges button { padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* Steep Hill Incline Warning & Notes */
 .incline-badge {
