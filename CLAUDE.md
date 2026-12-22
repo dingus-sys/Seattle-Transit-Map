@@ -96,6 +96,8 @@ node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen,
                                               #   timetable fit
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
                                               #   a bus waiting at a stop with no heading still points the way it goes
+node tools/test_timetable_over.js             # 11 checks: past an agency's published timetable its routes stay, say
+                                              #   there is no timetable, and no date borrows their trips
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
@@ -334,9 +336,14 @@ stays on the main thread.
 - A published timetable can simply run out (Skagit's stopped Jan 3, 2027 with no next one, and the Dec 21
   refresh failed on Jan 4-5). The build records it (`schedule.json` `ends`: route-id prefix to last date,
   only when nothing runs in the horizon's last week), `check_schedule_release` accepts no trips after that
-  date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented. Once the
-  build date passes the end, the agency's routes leave the map (`validate_data.py` blocks that for its
-  required agencies only).
+  date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented.
+  Once the build date passes the end, the routes stay on the map with no departures (the user's choice,
+  Dec 22): `ended_feeds` draws them from the feed's last 28 days (`routes.json` routes carry `ends`, no
+  `sched`; `schedule.json` keeps their paths and stops with no trips, so live buses still ride them),
+  `validate_data.agency_errors` accepts an ended agency's zero trips, and the page says "No timetable
+  published after <date>" (`timetableOver` in `app.js`; `schedDayKey` also keeps a date past the 90-day
+  window from borrowing a sample day's trips). A feed read from its fallback mirror is never treated as
+  ended, so a stale copy standing in for a failed download still fails the build.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
 - The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,
@@ -418,6 +425,8 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - Playwright's `page.waitForFunction` takes a returned promise as a truthy answer and returns at once,
   so an `async` predicate never waits. Poll with `page.evaluate` in a loop instead (Dec 12: the offline
   check read the tile cache before the page had saved the street detail, and passed or failed by luck).
+- `tools/stress_test_routing.js` and others eval slices of `app.js` (e.g. from `depTimeSummary` to
+  `routeTitle`): a helper such a function calls has to live inside the slice.
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.

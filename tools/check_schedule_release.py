@@ -145,8 +145,11 @@ def agency_counts(sch, routes, ymd):
 
 
 def moving_holiday(d):
-    """Thanksgiving, Memorial Day, Labor Day: agencies may run a reduced or no timetable."""
+    """Thanksgiving, Memorial Day, Labor Day, Martin Luther King Jr. Day, Presidents' Day: agencies
+    may run a reduced or no timetable (Mason and Jefferson Transit run nothing on the last two)."""
     if d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28:
+        return True
+    if d.month in (1, 2) and d.weekday() == 0 and 15 <= d.day <= 21:  # third Monday
         return True
     if d.month == 5 and d.weekday() == 0 and d.day >= 25:
         return True
