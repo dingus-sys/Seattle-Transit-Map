@@ -107,6 +107,8 @@ python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gat
                                               #   Pierce's and Metro's calendars read date by date)
 python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built on the 12th, 13th and 14th
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
+node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
+                                              #   county paths drawn and filtered, card, route page, Snow Routes view
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
@@ -355,6 +357,18 @@ stays on the main thread.
   closed/skipped (`stops`), the whole route (`route`), or delays. The card's heading is that label ("1 trip
   cancelled"). Only `route`, in force, with no bus of the route reporting a position, strikes a badge out
   or shows the suspended banner (one cancelled 67 trip used to suspend the whole 67 while four ran).
+
+- Snow routing (`snowSays`, `updateSnow`, `syncSnow` in `app.js`; Dec 22: it snowed, the map showed
+  disruptions but no snow routes). A notice in force that says a route is on its snow route puts a card on
+  the home panel and a banner on the route's page; advice before winter, "road conditions" reroutes, a
+  return to normal and plans for a later day don't count. Metro (and the Sound Transit buses it runs) get
+  King County GIS "Adverse Weather Reroutes" (`SNOW_GEO`) drawn dashed (`snow-*` layers), fetched only when
+  needed. Its STATUS is not a live flag: "Active" marks the newer of two versions of a piece, many routes
+  have only "Inactive" pieces that match the printed map, and `SHUTTLE_RTE` "Yes" pieces are shuttles.
+  Community Transit's live wording is "Snow route in effect"; its snow maps are pictures, so its route pages
+  link to them. A Metro route page links the route's own printed map (`metroMapPage`): the county's path can
+  miss a leg that map has (route 11's outbound E Madison / 23rd Ave). Metro's wording here comes from past notices. Not done: paths for other agencies, fading the
+  skipped part of the usual line.
 
 **Live data:** vehicle positions and service alerts from OneBusAway Puget Sound (GTFS-realtime,
 decoded by hand in `app.js`; agencies in `OBA_AGENCIES`), Intercity Transit's own feeds, and
