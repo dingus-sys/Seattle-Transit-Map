@@ -13322,7 +13322,9 @@
           watchId = navigator.geolocation.watchPosition(
             (pos) => {
               btn.classList.remove("locating");
-              updateUserPosition(pos, !userCoords);
+              // no marker yet means this is the watch's first fix (only updateUserPosition creates it,
+              // stopLocating removes it); userCoords may already be set by a saved trip or the planner
+              updateUserPosition(pos, !userMarker);
             },
             (err) => {
               btn.classList.remove("locating", "active", "compass");
