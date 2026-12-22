@@ -3698,7 +3698,7 @@
   function vehicleTripHTML(v, head, next) {
     const h = head || (v && v.head), n = next || (v && v.next);
     const eta = v && v.eta > 0 && next === undefined ? ` · ${Math.max(1, Math.round(v.eta / 60))} min` : "";
-    return `${h ? `<p class="vtrip"><b>To ${esc(tidyHeadsign(h))}</b></p>` : ""}${n ? `<p class="vtrip">Next stop: ${esc(n)}${eta}</p>` : ""}`;
+    return `${h ? `<p class="vtrip"><b>To ${esc(tidyHeadsign(h))}</b></p>` : ""}${n ? `<p class="vtrip">Next stop: ${esc(n)}${eta}</p>` : eta ? `<p class="vtrip">${eta}</p>` : ""}`;
   }
   function fillVehicleTrip(vid, fallbackHead) {
     vehicleTrip(vid).then((t) => {
