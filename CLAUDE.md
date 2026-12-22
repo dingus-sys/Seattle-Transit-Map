@@ -71,7 +71,8 @@ Run them from the repo root with the site served on :8765:
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
-node tools/test_hover_cards.js                # 13 checks: +N tag & stop safe bridge micro-traversals
+node tools/test_hover_cards.js                # 16 checks: +N tag & stop safe bridge micro-traversals, a card live
+                                              #   departures made taller stays on screen
 node tools/test_hover_dim.js                  # 11 checks: hover fades the rest to 0.5 (0.32 for dashed routes), selection's 0.38 wins
 node tools/test_hover_release.js              # 7 checks: the old highlight lets go within a few frames (limits in frames)
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
@@ -96,7 +97,7 @@ node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen,
                                               #   timetable fit
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
                                               #   a bus waiting at a stop with no heading still points the way it goes
-node tools/test_timetable_over.js             # 11 checks: past an agency's published timetable its routes stay, say
+node tools/test_timetable_over.js             # 12 checks: past an agency's published timetable its routes stay, say
                                               #   there is no timetable, and no date borrows their trips
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
@@ -272,6 +273,8 @@ inlines it all into one file for the artifact):
   lit) and a click on it does what tapping the thing does. Onto another route, a stop, a tag or a
   bus, the new target takes the pointer at once; resting `TIP_REST` 200 ms on something hoverable in
   the bridge also lets the card go. Anywhere outside the bridge the old rules (let go at once) hold.
+  A card whose content changes where it stands (live departures are taller than the timetable rows) is
+  moved back on screen by `tipFit`; call it after any such change (Dec 22).
 - Strands inside a band: each band feature carries `so` ("idx:offset,..." in metres, right of the
   drawn direction), so `pickLine` picks the route strand under the pointer (`offsetIn`) and lights
   that whole route. `streetRoutes(f)` is every route on the edge of every type (rush-hour included),

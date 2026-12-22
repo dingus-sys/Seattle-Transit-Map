@@ -4613,7 +4613,9 @@
   function repaintStopDeps(key, keys, stopIds) {
     if (tipKey !== key) return;
     const box = document.getElementById("scDeps");
-    if (box) box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    if (!box) return;
+    box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    tipFit();
   }
   function stopCard(id, end, ids) {
     const all = (ids ? String(ids).split(",") : [id]).map((x) => stopIndex[x]).filter(Boolean);
@@ -12509,6 +12511,19 @@
     tipPos.on = true;
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
   }
+  // the card changed size where it stands (live departures are taller than the timetable they
+  // replace): move it up or left as far as it takes to stay on screen, even while it waits to be
+  // clicked
+  function tipFit() {
+    const tip = $("#tip");
+    if (tip.hidden) return;
+    const x = Math.max(8, Math.min(tipPos.tx, window.innerWidth - tip.offsetWidth - 8));
+    const y = Math.max(8, Math.min(tipPos.ty, window.innerHeight - tip.offsetHeight - 8));
+    if (x === tipPos.tx && y === tipPos.ty) return;
+    tipPos.tx = x; tipPos.ty = y;
+    if (calm()) { tipPos.x = x; tipPos.y = y; }
+    if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
+  }
   function tipStep() {
     const tip = $("#tip");
     tipPos.x += (tipPos.tx - tipPos.x) * 0.38;
@@ -12619,7 +12634,8 @@
     tip.style.width = r0.width + "px"; tip.style.height = r0.height + "px";
     void tip.offsetWidth;
     tip.style.width = r1.width + "px"; tip.style.height = r1.height + "px";
-    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; }, 280);
+    // while it morphs its size is held, so content that arrived meanwhile is measured afterwards
+    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; tipFit(); }, 280);
   }
   function tipHide(now) {
     const tip = $("#tip");
