@@ -208,7 +208,7 @@
   const enabled = new Set();
   const savedLayers = store.get("layers4", null) || store.get("layers3", null) || store.get("layers2", null);
   LAYERS.forEach((l) => {
-    if (savedLayers ? (savedLayers.includes(l.key) || (l.key === "trails" && !store.get("layers3", null)) || (l.key === "pois" && !store.get("layers4", null))) : l.on) enabled.add(l.key);
+    if (savedLayers ? (savedLayers.includes(l.key) || (l.key === "trails" && !store.get("layers3", null) && !store.get("layers4", null)) || (l.key === "pois" && !store.get("layers4", null))) : l.on) enabled.add(l.key);
   });
   let selected = null;
   let placeMarker = null;
@@ -2359,19 +2359,24 @@
   // Fetch terminal conditions only while someone is viewing a WSF route or terminal.
   // Space counts are for vehicles; a full car deck says nothing about walk-on space.
   async function loadFerryTerminals() {
-    if (!wsfOn() || document.hidden || Date.now() - wsf.terminalAttempt < 30000) return wsf.terminalLoading;
-    wsf.terminalAttempt = Date.now();
-    fillFerryInfo();
+    if (!wsfOn() || document.hidden || wsf.terminalLoading || Date.now() - wsf.terminalAttempt < 30000) return wsf.terminalLoading;
     const base = `${LIVE.wsf.base}/terminals/rest/`, code = encodeURIComponent(LIVE.wsf.code);
+    let failed = false;
     wsf.terminalLoading = Promise.allSettled([
       jsonp(`${base}terminalwaittimes?apiaccesscode=${code}`),
       jsonp(`${base}terminalsailingspace?apiaccesscode=${code}`),
     ]).then(([notes, spaces]) => {
       const value = (r) => r.status === "fulfilled" && Array.isArray(r.value) ? r.value : [];
+      failed = notes.status === "rejected" && spaces.status === "rejected";
+      if (!failed) wsf.terminalAttempt = Date.now();
       wsf.terminals = { notes: value(notes), spaces: value(spaces) };
       wsf.terminalGot = Date.now();
       fillFerryInfo();
-    }).finally(() => { wsf.terminalLoading = null; });
+    }).finally(() => {
+      if (failed) wsf.terminalAttempt = 0;
+      wsf.terminalLoading = null;
+    });
+    fillFerryInfo(); // after terminalLoading is set, so it can say "Checking…"
     return wsf.terminalLoading;
   }
   function ferryTerminalIds(s) {
@@ -2401,7 +2406,7 @@
       if (!waits.length && !departures.length) continue;
       rows.push(`<div class="ferry-terminal"><h4>${esc(name)}</h4>${departures.length ? `<ul class="ferry-sailings">${departures.join("")}</ul>` : ""}${waits.length ? `<details class="ferry-notes" data-terminal="${id}"${openTips.has(id) ? " open" : ""}><summary>WSF arrival tips</summary>${waits.map((w) => `${ids.length === 1 && w.RouteName ? `<p><b>${esc(w.RouteName)}</b></p>` : ""}<p>${esc(stripHTML(w.WaitTimeNotes))}</p>${wsfDate(w.WaitTimeLastUpdated) ? `<p class="foot">WSF note updated ${esc(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(wsfDate(w.WaitTimeLastUpdated))))}</p>` : ""}`).join("")}</details>` : ""}</div>`);
     }
-    const nextHtml = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalAttempt && !wsf.terminalGot ? "Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
+    const nextHtml = `<h3 class="section">Ferry terminal conditions</h3><div class="group ferry-conditions">${rows.length ? rows.join("") : `<p class="hint">${wsf.terminalLoading && !wsf.terminalGot ? "Checking WSF terminal conditions…" : "WSF terminal conditions are currently unavailable."}</p>`}</div><p class="foot">${rows.length ? "From WSF, checked " + CLOCK.format(new Date(wsf.terminalGot)) + ". " : ""}Vehicle space changes as loading continues. Walk-on availability is separate.</p>`;
     if (box.innerHTML !== nextHtml) {
       const focusedSummary = box.contains(document.activeElement) ? document.activeElement.closest(".ferry-notes")?.dataset?.terminal : null;
       box.innerHTML = nextHtml;
@@ -3846,7 +3851,7 @@
   function vehicleTripHTML(v, head, next) {
     const h = head || (v && v.head), n = next || (v && v.next);
     const eta = v && v.eta > 0 && next === undefined ? ` · ${Math.max(1, Math.round(v.eta / 60))} min` : "";
-    return `${h ? `<p class="vtrip"><b>To ${esc(tidyHeadsign(h))}</b></p>` : ""}${n ? `<p class="vtrip">Next stop: ${esc(n)}${eta}</p>` : ""}`;
+    return `${h ? `<p class="vtrip"><b>To ${esc(tidyHeadsign(h))}</b></p>` : ""}${n ? `<p class="vtrip">Next stop: ${esc(n)}${eta}</p>` : eta ? `<p class="vtrip">Next stop in ${eta.slice(3)}</p>` : ""}`;
   }
   function fillVehicleTrip(vid, fallbackHead) {
     vehicleTrip(vid).then((t) => {
@@ -3899,7 +3904,10 @@
     if (chip && selected && selected.type === "route") {
       const running = (live.current || []).filter((v) => v.r && v.r.id === selected.id), n = running.length;
       chip.hidden = !enabled.has("live") || !live.mode;
-      chip.querySelector("span.n").textContent = (n === 0 ? "None running right now" : `${n} running now`) + (live.mode === "est" || n > 0 && running.every((v) => v.est) ? " (timetable)" : "");
+      // say where the count comes from by the vehicles themselves; with none, by the feed's mode
+      const est = running.filter((v) => v.est).length;
+      const source = n === 0 ? (live.mode === "est" ? " (timetable)" : "") : est === n ? " (timetable)" : est ? ` (${n - est} live, ${est} timetable)` : "";
+      chip.querySelector("span.n").textContent = (n === 0 ? "None running right now" : `${n} running now`) + source;
       if (typeof refreshRouteDeparturesCard === "function" && document.getElementById("routeDepsCardSlot")) {
         refreshRouteDeparturesCard();
       }
@@ -5964,7 +5972,7 @@
       const nextOn = grp.items.some((l) => enabled.has(l.key));
       b.classList.toggle("on", nextOn);
       b.setAttribute("aria-pressed", String(nextOn));
-      store.set("layers2", [...enabled]);
+      store.set("layers4", [...enabled]);
       applyLayerToggles();
       renderLive();
       if (!selected && panelView === "home") showHome(true);
@@ -6660,7 +6668,7 @@
       for (const l of LAYERS) if (l.on) enabled.add(l.key);
       Object.assign(settings, SETTINGS_DEFAULT);
       restyleStops();
-      store.set("layers2", [...enabled]);
+      store.set("layers4", [...enabled]);
       store.set("settings", settings);
       applyLayerToggles();
       renderLive();
@@ -6726,7 +6734,7 @@
         if (v) enabled.add(key); else enabled.delete(key);
         li.classList.toggle("off", !v);
         input.checked = v;
-        store.set("layers2", [...enabled]);
+        store.set("layers4", [...enabled]);
         applyLayerToggles();
         body().querySelector(".view-head").innerHTML = layersHead();
         bindReset();
@@ -8050,7 +8058,7 @@
     if (!f || !f.geometry) return;
     if (!enabled.has("trails")) {
       enabled.add("trails");
-      store.set("layers3", [...enabled]);
+      store.set("layers4", [...enabled]);
       applyLayerToggles();
     }
     const b = f.properties.b;
@@ -8715,11 +8723,13 @@
     const daysUntilSun = (7 - dow + 7) % 7 || 7;
     const daysUntilMon = (8 - dow + 7) % 7 || 7;
 
+    // count calendar days, not 24-hour blocks: the day clocks fall back is 25 hours long
+    const daysAhead = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
     const presets = [
-      { label: "Today", date: new Date(today) },
-      { label: "Tomorrow", date: new Date(today.getTime() + 86400000) },
-      { label: dow === 6 ? "This Sun" : "This Sat", date: new Date(today.getTime() + (dow === 6 ? 86400000 : daysUntilSat * 86400000)) },
-      { label: "Next Mon", date: new Date(today.getTime() + daysUntilMon * 86400000) }
+      { label: "Today", date: daysAhead(0) },
+      { label: "Tomorrow", date: daysAhead(1) },
+      { label: dow === 6 ? "This Sun" : "This Sat", date: daysAhead(dow === 6 ? 1 : daysUntilSat) },
+      { label: "Next Mon", date: daysAhead(daysUntilMon) }
     ];
 
     let presetsHtml = '<div class="cal-presets" role="group" aria-label="Quick dates">';
@@ -8794,7 +8804,6 @@
     const ampm = h24 >= 12 ? "PM" : "AM";
     let h12 = h24 % 12;
     if (h12 === 0) h12 = 12;
-
     let hourOptions = "";
     for (let h = 1; h <= 12; h++) {
       hourOptions += `<option value="${h}" ${h === h12 ? "selected" : ""}>${h}</option>`;
@@ -10953,6 +10962,7 @@
     cancelMapPick(true);
     panelView = "directions";
     setPanelShell("directions", "Trip planner", closeTripPlanner);
+    if (orig || dest) tripSerial++; // new ends make a new trip, even if one of them is still empty
     if (orig) dirOrigin = orig;
     if (dest) dirDest = dest;
     syncDirTimeControls();
@@ -10980,15 +10990,19 @@
     openTripPlanner({ orig: null, dest: dirDest });
     if (navigator.geolocation) {
       showToast("Finding your location…");
+      // a late reply only applies to the trip that asked for it, with its start still untouched
+      const origin = dirOrigin;
+      const stale = () => panelView !== "directions" || dirDest !== pt || dirOrigin !== origin;
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          if (panelView !== "directions") return; // the planner was closed while the phone looked
+          if (stale()) return;
           dirOrigin = { lat: pos.coords.latitude, lon: pos.coords.longitude, name: "Your location", isLocation: true };
           updateDirInputs();
           executeTripPlan();
         },
         () => {
+          if (stale()) return;
           showToast("Enter starting location above");
           focusDirField("orig");
         },
@@ -11007,7 +11021,9 @@
     focusDirField("dest");
   }
 
+  let tripSerial = 0; // bumped on close or new ends, so replies asked for by an earlier trip are dropped
   function closeTripPlanner() {
+    tripSerial++;
     cancelMapPick(true);
     closeCustomDatePicker();
     hideDirSuggestionsBox();
@@ -11039,12 +11055,18 @@
       return;
     }
     showToast("Finding your location…");
+    // a late reply only applies to the trip that asked for it, with that end still untouched
+    const snapshot = () => [tripSerial, end === "dest" ? dirDest : dirOrigin, $(end === "dest" ? "#dirDest" : "#dirOrig")?.value];
+    const asked = snapshot();
+    const stale = () => panelView !== "directions" || snapshot().some((v, i) => v !== asked[i]);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (panelView === "directions") place(pos.coords.latitude, pos.coords.longitude); // still planning
+        if (stale()) return;
+        place(pos.coords.latitude, pos.coords.longitude);
       },
       (err) => {
+        if (stale()) return;
         showToast(err && err.code === 1 ? "Location permission denied" : "Could not determine location");
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -13445,11 +13467,14 @@
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
-          const tText = d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
+          // a trip the agency has cancelled, by its live feed or by a notice, gets no countdown
+          const secsDay = d.secsOfDay != null ? d.secsOfDay : d.atMs ? Math.round(pacificAt(new Date(d.atMs)).secs / 60) * 60 : null;
+          const cancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay));
+          const tText = cancelled ? "Cancelled" : d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
           return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(routeTitle(d.r))}${to ? ` to ${esc(to)}` : ""}, ${esc(tText)}" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
             <span class="nearby-headsign">${esc(to)}</span>
-            <span class="nearby-time${d.live ? " live" : ""}">${dot}${esc(tText)}</span>
+            <span class="nearby-time${d.live && !cancelled ? " live" : ""}">${cancelled ? "" : dot}${esc(tText)}</span>
           </div>`;
         }).join("")}</div>`;
       } else {
@@ -13502,7 +13527,7 @@
       toggle.checked = enabled.has("live");
       toggle.addEventListener("change", () => {
         if (toggle.checked) enabled.add("live"); else enabled.delete("live");
-        store.set("layers2", [...enabled]);
+        store.set("layers4", [...enabled]);
         applyLayerToggles();
         updateLiveHud();
       });
@@ -13681,7 +13706,9 @@
           watchId = navigator.geolocation.watchPosition(
             (pos) => {
               btn.classList.remove("locating");
-              updateUserPosition(pos, !userCoords);
+              // no marker yet means this is the watch's first fix (only updateUserPosition creates it,
+              // stopLocating removes it); userCoords may already be set by a saved trip or the planner
+              updateUserPosition(pos, !userMarker);
             },
             (err) => {
               btn.classList.remove("locating", "active", "compass");

@@ -1198,8 +1198,8 @@ td.sched-cell-now {
   margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--r-group); color: var(--ink);
   background: color-mix(in srgb, var(--snow-fg) 14%, var(--glass)); border: 1px solid color-mix(in srgb, var(--snow-fg) 35%, transparent);
 }
-.snow-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 650 14px/1.25 var(--font-display); }
-.snow-card p { margin: 0 0 9px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.snow-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 650 var(--fs-subhead)/1.25 var(--font-display); }
+.snow-card p { margin: 0 0 9px; font-size: var(--fs-footnote); line-height: 1.4; color: var(--ink-2); }
 .snow-card a { color: inherit; }
 .snow-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; max-height: 122px; overflow-y: auto; }
 .snow-badges button { padding: 0; border: 0; background: none; cursor: pointer; }
