@@ -8524,16 +8524,17 @@
     const ampm = h24 >= 12 ? "PM" : "AM";
     let h12 = h24 % 12;
     if (h12 === 0) h12 = 12;
-    const roundedM = Math.round(m / 5) * 5 % 60;
-
     let hourOptions = "";
     for (let h = 1; h <= 12; h++) {
       hourOptions += `<option value="${h}" ${h === h12 ? "selected" : ""}>${h}</option>`;
     }
     let minuteOptions = "";
-    for (let min = 0; min < 60; min += 5) {
+    // five-minute steps, plus the chosen minute when it falls between them (the default is now + 15)
+    const minutes = Array.from({ length: 12 }, (_, i) => i * 5);
+    if (m % 5) minutes.push(m);
+    for (const min of minutes.sort((a, b) => a - b)) {
       const minStr = String(min).padStart(2, "0");
-      minuteOptions += `<option value="${min}" ${min === roundedM ? "selected" : ""}>:${minStr}</option>`;
+      minuteOptions += `<option value="${min}" ${min === m ? "selected" : ""}>:${minStr}</option>`;
     }
 
     const timeSecHtml = `
