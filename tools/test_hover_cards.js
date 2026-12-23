@@ -309,6 +309,79 @@ async function run() {
       check('The taller card is still fully on screen', after.top >= 0 && after.bottom <= 820, `top=${Math.round(after.top)}, bottom=${Math.round(after.bottom)}`);
     }
 
+    console.log('\n=== SUITE 4: THE CARD GROWS IN WHERE IT WILL SIT (animations on) ===');
+    // Dec 22: the grow-in's `scale` also scaled the position the card was given by `transform`, so a
+    // new card swooped in from the upper left, passed over a pointer that wasn't moving and could
+    // then dismiss itself. A new card was also drawn for one frame where the last one had been.
+    const anim = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' });
+    await anim.route(/^https:\/\/(?!cdnjs\.cloudflare\.com\/|cdn\.jsdelivr\.net\/)/, (r) => r.abort());
+    if (MAPLIBRE_JS) await anim.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await anim.goto(SITE + '/index.html', { waitUntil: 'load' });
+    await anim.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden === true && window.__atlas.sched(), null, { timeout: 60000 });
+    await anim.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) if (window.__map.getLayer(id)) window.__map.setLayoutProperty(id, 'visibility', 'none'); });
+    await anim.evaluate(() => window.__map.jumpTo({ center: [-122.3365, 47.6105], zoom: 16.5 }));
+    await anim.waitForTimeout(1200);
+    // Three stops: one, then one under where the first one's card was, then the lowest and rightmost.
+    // All are far enough from the right edge that the card belongs beside the pointer, never on it.
+    const stops = await anim.evaluate(() => {
+      const m = window.__map;
+      const pts = m.queryRenderedFeatures({ layers: ['stops'] })
+        .map((f) => { const p = m.project(f.geometry.coordinates); return { x: p.x, y: p.y, name: f.properties.name }; })
+        .filter((p) => p.x > 450 && p.x < 980 && p.y > 150 && p.y < 780)
+        // a place or a tag on the pin takes the pointer from the stop
+        .filter((p) => !m.queryRenderedFeatures([[p.x - 14, p.y - 14], [p.x + 14, p.y + 14]]).some((h) => /^(destinations|poi)/.test(h.layer.id) || h.layer.id === 'badges'));
+      const low = pts.slice().sort((a, b) => (b.x + b.y) - (a.x + a.y))[0];
+      for (const b of pts) for (const a of pts) if (b.x - a.x > 30 && b.x - a.x < 200 && b.y - a.y > 40 && b.y - a.y < 200) return [a, b, low];
+      return null;
+    });
+    check('Found stop pins to hover, one under another one\'s card', !!stops, stops ? stops.map((s) => s.name).join(' / ') : '');
+    if (stops) {
+      await anim.evaluate(() => {
+        const t = document.getElementById('tip');
+        window.__frames = []; window.__grew = 0;
+        t.addEventListener('animationstart', (e) => { if (e.animationName === 'tip-enter') window.__grew++; });
+        const frame = () => {
+          if (!t.hidden) { const r = t.getBoundingClientRect(); window.__frames.push({ l: r.left, t: r.top, r: r.right, b: r.bottom }); }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      });
+      for (const s of stops) {
+        await anim.mouse.move(40, 400); // onto the panel: any card goes at once
+        await anim.waitForFunction(() => document.getElementById('tip').hidden);
+        await anim.evaluate(() => { window.__frames = []; });
+        await anim.mouse.move(s.x, s.y); // and the pointer stays here
+        await anim.waitForTimeout(1500);
+        const seen = await anim.evaluate(() => {
+          const t = document.getElementById('tip');
+          return { frames: window.__frames, open: !t.hidden && !t.classList.contains('tip-leaving') && !!t.querySelector('.sc-name') };
+        });
+        const end = seen.frames[seen.frames.length - 1];
+        const at = (f) => (f ? `${Math.round(f.l)},${Math.round(f.t)}` : 'no card');
+        const over = seen.frames.find((f) => s.x >= f.l && s.x <= f.r && s.y >= f.t && s.y <= f.b);
+        const early = end && seen.frames.find((f) => f.l < end.l - 1.5 || f.t < end.t - 1.5);
+        check(`${s.name}: the card never covers the still pointer`, !!end && !over,
+          over ? `pointer ${Math.round(s.x)},${Math.round(s.y)}, card at ${at(over)}` : '');
+        check(`${s.name}: the card never shows up or left of where it ends up`, !!end && !early,
+          early ? `at ${at(early)}, ends at ${at(end)}` : at(end));
+        check(`${s.name}: the card is still open afterwards`, seen.open);
+      }
+      check('The cards did grow in (animations are on)', await anim.evaluate(() => window.__grew >= 3));
+      // fading out shrinks it too: run that transition to its end and compare. (The finished grow-in
+      // used to hold the card at full size and opacity, so it never faded at all.)
+      const faded = await anim.evaluate(() => {
+        const t = document.getElementById('tip'), a = t.getBoundingClientRect();
+        t.classList.add('tip-leaving'); void t.offsetWidth;
+        t.getAnimations().forEach((x) => x.finish());
+        const b = t.getBoundingClientRect(), opacity = +getComputedStyle(t).opacity;
+        t.classList.remove('tip-leaving');
+        return { dx: b.left - a.left, dy: b.top - a.top, dw: b.width - a.width, opacity };
+      });
+      check('A card that has grown in can still fade out', faded.opacity < 0.05, `opacity ${faded.opacity}`);
+      check('It shrinks where it is as it fades', faded.dw < -4 && Math.abs(faded.dx) < 1.5 && Math.abs(faded.dy) < 1.5,
+        `moved ${faded.dx.toFixed(1)},${faded.dy.toFixed(1)}, width ${faded.dw.toFixed(1)}`);
+    }
+
     const failed = results.filter((r) => r[0] === 'FAIL').length;
     console.log(`\n================================`);
     console.log(`TOTAL: ${results.length - failed}/${results.length} checks passed.`);

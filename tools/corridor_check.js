@@ -70,12 +70,19 @@
     }
     source.setData = function () { return this; };
     const route = target.routes.find((r) => !['link', 'sounder', 'amtrak'].includes(r.cat)) || target.routes[0];
-    originalSet.call(source, { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {
+    const fixture = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {
       id: 'qa-band-badge', r: route.id, c: '#0a9b7b', tc: '#0a9b7b', lab: '', b: -1, m: 'bus', s: 1, est: 1,
-    }, geometry: { type: 'Point', coordinates: m.unproject(target.point).toArray() } }] });
+    }, geometry: { type: 'Point', coordinates: m.unproject(target.point).toArray() } }] };
+    originalSet.call(source, fixture);
     await new Promise((r) => m.once('render', () => setTimeout(r, 200)));
     await idle();
-    for (let k = 0; k < 20 && !m.queryRenderedFeatures([[target.point.x - 6, target.point.y - 6], [target.point.x + 6, target.point.y + 6]], { layers: ['veh-icon'].filter((id) => m.getLayer(id)) }).length; k++) {
+    // Tap only once the map answers with this badge, not just with some vehicle. On a slow runner a
+    // reload of the real buses still under way can land after the swap and leave them on the map, and
+    // with setData muted nothing replaces them, so send the badge again until it is the one drawn.
+    const drawn = () => m.queryRenderedFeatures([[target.point.x - 6, target.point.y - 6], [target.point.x + 6, target.point.y + 6]], { layers: ['veh-icon'].filter((id) => m.getLayer(id)) })
+      .some((f) => f.properties.id === 'qa-band-badge');
+    for (let k = 1; k <= 200 && !drawn(); k++) {
+      if (k % 20 === 0) originalSet.call(source, fixture);
       await wait(50);
     }
     const distance = narrow ? 18 : 16;

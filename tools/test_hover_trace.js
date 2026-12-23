@@ -16,6 +16,11 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
   await page.goto(SITE + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 90000 });
   await page.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) try { window.__map.setLayoutProperty(id, 'visibility', 'none'); } catch (e) {} });
+  // The walk traces the line, under any card that opens on the way. A card that takes the pointer lights the
+  // route of whichever row it is over, and where a row sits depends on the departures of that minute (Dec 23:
+  // 74 of route 128's 83 steps were over one card, lit 65 to 68 of them, 67 needed). Cards under the pointer
+  // are test_hover_cards.js's and test_hover_reach.js's job.
+  await page.addStyleTag({ content: '#tip, #tip * { pointer-events: none !important; }' });
   let total = 0, fails = 0, walked = 0;
   for (const [rid, c, z] of views) {
     await page.mouse.move(1275, 815);
