@@ -286,6 +286,8 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             routes[col] = ""
     if f.get("only"):
         routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
+    for col in ["route_long_name", "route_desc"]:
+        routes[col] = routes[col].map(tidy_name)
     ag = rd("agency.txt")
     feed_tz = MAP_TZ
     # the agency most of these routes belong to: Amtrak's feed lists a charter operator first, and the
@@ -330,6 +332,7 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             return None
         routes = routes[routes.route_id.isin(set(trips.route_id))].copy()
     stops = rd("stops.txt")
+    stops["stop_name"] = stops.stop_name.map(tidy_name)
     for col in ["stop_code", "parent_station", "location_type"]:
         if col not in stops:
             stops[col] = ""
@@ -486,6 +489,19 @@ def ended_agencies(routes):
     for r in routes:
         by_agency[r["id"].split("-")[0]].append(r.get("ends"))
     return {agency: max(last) for agency, last in by_agency.items() if all(last)}
+
+
+# Slips in the agencies' own names: doubled and trailing spaces, "Sr 520", "Se 4th Ave", and two
+# misspelled places in Metro's route descriptions
+NAME_SLIPS = [(re.compile(r"\bSr(?= \d)"), "SR"), (re.compile(r"\b(Ne|Nw|Se|Sw)\b"), lambda m: m[0].upper()),
+              (re.compile(r"\bNorthgte\b"), "Northgate"), (re.compile(r"\bKirkand\b"), "Kirkland")]
+
+
+def tidy_name(name):
+    name = re.sub(r"\s+", " ", name).strip()
+    for wrong, right in NAME_SLIPS:
+        name = wrong.sub(right, name)
+    return name
 
 
 def load_feeds(feeds=None, today=None):
