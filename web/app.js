@@ -4609,7 +4609,10 @@
     const a = LIVE && LIVE.stopAgency && LIVE.stopAgency[id.slice(0, i)];
     return a ? `${a}_${id.slice(i + 1)}` : null;
   }
-  const obaStopsFor = (ids) => [...new Set(ids.map(obaStop).filter(Boolean))].slice(0, DEP_MAX_STOPS);
+  // The map draws some neighbouring stops as one (both sides of 3rd Ave at James St): the agency
+  // answers for each on its own, so ask for the ones merged in as well, after the stops named.
+  const withMerged = (ids) => [...new Set([...ids, ...ids.flatMap((id) => stopIndex[id]?.alias || [])])];
+  const obaStopsFor = (ids) => [...new Set(withMerged(ids).map(obaStop).filter(Boolean))].slice(0, DEP_MAX_STOPS);
   function readDeparture(x) {
     if (x.departureEnabled === false) return null;  // the end of the line: buses arrive, they don't leave
     const id = x.vehicleId ? plainId(x.vehicleId) : "", ts = x.tripStatus || {};
@@ -4737,7 +4740,7 @@
     if (!LIVE?.key || !LIVE.deps) return null;
     const now = Date.now();
     let told = false, all = [];
-    const keyOf = new Map(stopIds.map((sid) => [obaStop(sid), stopIndex[sid]?.key]));
+    const keyOf = new Map(withMerged(stopIds).map((sid) => [obaStop(sid), stopIndex[sid]?.key]));
     for (const id of obaStopsFor(stopIds)) {
       const e = depCache.byStop.get(id);
       if (!e || !Array.isArray(e.list)) continue;

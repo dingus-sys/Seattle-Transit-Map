@@ -60,6 +60,14 @@ const msOf = (clock) => { const [, h, m] = clock.match(/(\d+):(\d+)/); return NO
     check("the other way's buses stay", n && JSON.stringify(n.rows) === JSON.stringify(north.rows), n && n.rows.join(', '));
     await page.close();
 
+    // stop 531, across 3rd Ave, is drawn as part of 500 and has its own answer
+    const due = msOf(north.rows[0].split(' ').slice(-2).join(' '));
+    const both = await open((stop) => (stop === '1_531' ? [trip('1_102574', 'Northgate Station Fremont', due, 3, 4)] : []));
+    const across = (await groups(both, 'kcm-500')).find((g) => /Northgate/.test(g.head));
+    check('a stop merged from both sides of the street has live times for both', across && across.rows.some((r) => r === `Live prediction ${clockOf(due + 3 * MIN)}`)
+      && !across.rows.includes(north.rows[0]), across && across.rows.join(', '));
+    await both.close();
+
     let release; const card = new Promise((r) => { release = r; });
     const plan = await open(async () => { const sch = await card; return [trip('40_100479', 'Federal Way Downtown', sch, 5, 3)]; });
     await plan.click('#planTripBtn');
