@@ -6,7 +6,7 @@
   --map: #f2f2ef;
   --ink: #1d1d1f;
   --ink-2: #3a3a3c;
-  --muted: #6e6e73;
+  --muted: #636368;
   --hairline: rgba(60, 60, 67, .16);
   --fill: rgba(118, 118, 128, .12);
   --fill-2: rgba(118, 118, 128, .2);
@@ -27,10 +27,10 @@
   --shadow-rim-bevel: inset 0 0 0 .5px var(--rim), inset 1px 1px 1px -.5px var(--rim-hi);
   --shadow-dropdown: 0 16px 40px rgba(0, 0, 0, .24), 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-hi);
   --shadow: 0 .5px 0 rgba(0, 0, 0, .04), 0 8px 20px rgba(24, 28, 44, .08), 0 24px 56px rgba(24, 28, 44, .14);
-  --accent: #007aff;
+  --accent: #0062cc; --accent-fill: #0062cc; /* 4.5:1 or better as text, on its own tint, and under white */
   --now-c: var(--accent); /* the timetable's "now" highlight; a lighter blue in dark for its tiny type */
   --on: #34c759;
-  --good: #1f8a3b;
+  --good: #1a7a34;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
@@ -63,10 +63,10 @@
   --panel-row-hover: #eff2f6;
   --panel-border: rgba(15, 23, 42, .12);
   --hair: rgba(15, 23, 42, .09);
-  --live-fg: #15803d;
+  --live-fg: #12733a;
   --transfer: #059669;   /* stay on board, transfers, through routes */
   --live-bg: rgba(22, 163, 74, .11);
-  --warn-fg: #b45309;
+  --warn-fg: #a04607;
   --warn-bg: rgba(217, 119, 6, .12);
   --cancel-fg: #b91c1c;
   --cancel-bg: rgba(220, 38, 38, .10);
@@ -88,12 +88,12 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #98989d; --hairline: rgba(84, 84, 88, .6);
+    --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #a1a1a6; --hairline: rgba(84, 84, 88, .6);
     --fill: rgba(118, 118, 128, .24); --fill-2: rgba(118, 118, 128, .34); --group: #1c1f26;
     --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --pop-solid: #232730;
     --rim: rgba(255, 255, 255, .12); --rim-hi: rgba(255, 255, 255, .36); --rim-lo: rgba(255, 255, 255, .05);
     --shine: rgba(255, 255, 255, .16); --glow: rgba(255, 255, 255, .06); --glass-sheen-a: rgba(255, 255, 255, .05); --glass-sheen-b: rgba(255, 255, 255, .02); --shadow: 0 0 0 .5px rgba(0, 0, 0, .6), 0 10px 26px rgba(0, 0, 0, .4), 0 26px 64px rgba(0, 0, 0, .45); --shadow-dropdown: 0 16px 40px rgba(0, 0, 0, .45), 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-hi);
-    --accent: #0a84ff; --on: #30d158; --good: #4cd964;
+    --accent: #4aa3ff; --accent-fill: #0a6fdc; --on: #30d158; --good: #4cd964;
     --dropdown-bg: #1c1f26;
     --panel-bg: #15171c;
     --panel-sub: #1c1f26;
@@ -125,12 +125,12 @@
   }
 }
 :root[data-theme="dark"] {
-  --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #98989d; --hairline: rgba(84, 84, 88, .6);
+  --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #a1a1a6; --hairline: rgba(84, 84, 88, .6);
   --fill: rgba(118, 118, 128, .24); --fill-2: rgba(118, 118, 128, .34); --group: #1c1f26;
   --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --pop-solid: #232730;
   --rim: rgba(255, 255, 255, .12); --rim-hi: rgba(255, 255, 255, .36); --rim-lo: rgba(255, 255, 255, .05);
   --shine: rgba(255, 255, 255, .16); --glow: rgba(255, 255, 255, .06); --glass-sheen-a: rgba(255, 255, 255, .05); --glass-sheen-b: rgba(255, 255, 255, .02); --shadow: 0 0 0 .5px rgba(0, 0, 0, .6), 0 10px 26px rgba(0, 0, 0, .4), 0 26px 64px rgba(0, 0, 0, .45); --shadow-dropdown: 0 16px 40px rgba(0, 0, 0, .45), 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-hi);
-  --accent: #0a84ff; --on: #30d158; --good: #4cd964;
+  --accent: #4aa3ff; --accent-fill: #0a6fdc; --on: #30d158; --good: #4cd964;
   --dropdown-bg: #1c1f26;
   --panel-bg: #15171c;
   --panel-sub: #1c1f26;
@@ -344,7 +344,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   font: 650 var(--fs-footnote)/1 var(--font); cursor: pointer; white-space: nowrap;
   transition: background-color var(--t-fast) ease, color var(--t-fast) ease;
 }
-.plan-trip-btn:hover { background: var(--accent); color: #fff; }
+.plan-trip-btn:hover { background: var(--accent-fill); color: #fff; }
 .plan-trip-btn:active { opacity: .9; }
 
 /* Dynamic A to B Trip Planner UI */
@@ -396,7 +396,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .dir-time-modes { display:flex; gap:4px; min-width:0; }
 .dir-time-mode { flex:1 1 0; min-width:0; height:26px; padding:0 6px; border:0; border-radius:var(--r-sm); background:var(--fill); color:var(--muted); font:600 var(--fs-caption2)/1 var(--font); cursor:pointer; white-space:nowrap; transition: all var(--t-fast) ease; }
 .dir-time-mode:hover { color:var(--ink); background:var(--fill-2); }
-.dir-time-mode.is-active { color:#fff; background:var(--accent); box-shadow:0 1px 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+.dir-time-mode.is-active { color:#fff; background: var(--accent-fill); box-shadow:0 1px 3px color-mix(in srgb, var(--accent) 40%, transparent); }
 
 .dir-time-picker-wrap { position: relative; width: 100%; }
 .dir-time-trigger-btn {
@@ -503,7 +503,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .cal-day-cell:hover:not(:disabled) { background: var(--fill-2); }
 .cal-day-cell.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .cal-day-cell.is-selected {
-  background: var(--accent) !important; color: #fff !important; font-weight: 700;
+  background: var(--accent-fill) !important; color: #fff !important; font-weight: 700;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .cal-day-cell.is-weekend:not(.is-selected):not(:disabled) {
@@ -538,7 +538,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   border: 0; padding: 4px 8px; border-radius: var(--r-xs); background: transparent;
   color: var(--muted); font: 700 var(--fs-caption2)/1 var(--font); cursor: pointer; transition: all var(--t-fast) ease;
 }
-.cal-ampm-btn.is-active { background: var(--accent); color: #fff; }
+.cal-ampm-btn.is-active { background: var(--accent-fill); color: #fff; }
 
 .cal-quick-times {
   display: flex; flex-wrap: wrap; gap: 4px;
@@ -559,7 +559,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 }
 .cal-reset-btn:hover { color: var(--ink); }
 .cal-done-btn {
-  border: 0; background: var(--accent); color: #fff; font: 700 var(--fs-caption) var(--font);
+  border: 0; background: var(--accent-fill); color: #fff; font: 700 var(--fs-caption) var(--font);
   padding: 6px 14px; border-radius: var(--r-pill); cursor: pointer;
   box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent);
   transition: transform var(--t-fast) ease, background-color var(--t-fast) ease;
@@ -581,7 +581,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   cursor: pointer; font-size: 14px; font-weight: 700; flex-shrink: 0; transition: all var(--t-fast) ease;
   padding: 0;
 }
-.dir-swap-btn:hover { background: var(--accent); color: #fff; transform: rotate(180deg) scale(1.08); }
+.dir-swap-btn:hover { background: var(--accent-fill); color: #fff; transform: rotate(180deg) scale(1.08); }
 .dir-swap-btn:active { transform: rotate(180deg) scale(0.94); }
 .dir-close-btn:hover { color: var(--ink); background: var(--fill-2); transform: scale(1.05); }
 .dir-close-btn:active { transform: scale(0.94); }
@@ -779,7 +779,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
   background: var(--fill); color: var(--ink-2); font: italic 700 12.5px/20px Georgia, "Times New Roman", serif;
   cursor: pointer; transition: background var(--t-fast) ease, color var(--t-fast) ease, box-shadow var(--t-fast) ease;
 }
-.bike-info-btn:hover, .bike-info-btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.bike-info-btn:hover, .bike-info-btn.on { background: var(--accent-fill); color: #fff; border-color: var(--accent); }
 .bike-info-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bike-info {
   position: absolute; z-index: 6; left: 6px; right: 6px; top: 40px; max-height: min(70vh, 560px); overflow: auto;
@@ -843,7 +843,7 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 }
 .bike-filter-pill:hover { background: var(--fill-2); color: var(--ink); }
 .bike-filter-pill.active {
-  background: var(--accent); color: #fff; border-color: var(--accent);
+  background: var(--accent-fill); color: #fff; border-color: var(--accent);
 }
 .bike-legend-list {
   list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
@@ -1163,7 +1163,7 @@ td.sched-cell-now {
 }
 .user-marker-dot {
   position: relative; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--accent); border: 2.5px solid var(--panel-bg);
+  background: var(--accent-fill); border: 2.5px solid var(--panel-bg);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   box-sizing: border-box;
 }
@@ -1356,7 +1356,7 @@ td.sched-cell-now {
 .poi-map-actions { display: grid; grid-template-columns: 1.15fr .85fr; gap: 6px; margin: 7px 4px 9px; }
 .poi-map-action { min-height: 31px; border: 0; border-radius: var(--r-sm); padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; font: 650 var(--fs-caption)/1 var(--font); color: var(--ink); background: var(--fill); transition: transform var(--t-fast) var(--spring), background-color var(--t-fast) ease; }
 .poi-map-action:hover { background: var(--fill-2); transform: translateY(-1px); }
-.poi-map-action.primary { color: #fff; background: var(--accent); }
+.poi-map-action.primary { color: #fff; background: var(--accent-fill); }
 .poi-map-action.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
 .poi-map-transit { display: flex; align-items: flex-start; gap: 5px; font-size: var(--fs-caption) !important; line-height: 1.3; margin-bottom: 8px !important; }
 .poi-map-transit .poi-glyph { margin-top: 1px; flex: 0 0 auto; color: var(--accent); }
@@ -1637,8 +1637,8 @@ td.sched-cell-now {
 .dir-btn:active { transform: scale(.96); }
 .dir-btn svg { flex: none; width: 14px; height: 14px; }
 .dir-btn.apple { color: var(--accent); }
-.dir-btn.google { color: #34a853; }
-.dir-btn.transit { color: #00aa6c; }
+.dir-btn.google { color: var(--good); }
+.dir-btn.transit { color: var(--good); }
 
 .hero.stop-hero {
   cursor: pointer;
@@ -1738,7 +1738,7 @@ td.sched-cell-now {
   background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent);
 }
 .dir-inapp-btn:hover { background: var(--fill-2); transform: scale(1.02); }
-.dir-inapp-btn.dest:hover { background: var(--accent); color: #fff; }
+.dir-inapp-btn.dest:hover { background: var(--accent-fill); color: #fff; }
 .dir-inapp-btn:active { transform: scale(0.97); }
 
 /* MapLibre places a marker with `transform` on the element itself, so never ease or write it there:
@@ -1804,9 +1804,9 @@ td.sched-cell-now {
 .trip-run .trip-run-clock { color: var(--muted); font-weight: 550; }
 .trip-run:hover { background: var(--fill-2); }
 .trip-run.is-on {
-  background: var(--accent); border-color: var(--accent); color: #fff;
+  background: var(--accent-fill); border-color: var(--accent); color: #fff;
 }
-.trip-run.is-on .trip-run-clock { color: rgba(255, 255, 255, .85); }
+.trip-run.is-on .trip-run-clock { color: #fff; }
 .trip-run:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .trip-card-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px;
@@ -2423,7 +2423,7 @@ td.sched-cell-now {
   background: color-mix(in srgb, var(--transfer) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--transfer) 35%, transparent);
   border-radius: var(--r-md);
-  color: var(--transfer);
+  color: color-mix(in srgb, var(--transfer) 72%, #000);
   font-size: var(--fs-footnote);
   font-weight: 600;
   cursor: pointer;
@@ -2831,5 +2831,4 @@ td.sched-cell-now {
   .dir-field input { padding-right: 38px; }
   .dir-time-mode, .dir-time-trigger-btn { min-height: 36px; }
 }
-/* white 11px text on the accent blue was 4.0:1; a slightly deeper blue reads at 4.5:1 or more */
-.bike-filter-pill.active { background: color-mix(in srgb, var(--accent) 80%, #000); border-color: color-mix(in srgb, var(--accent) 80%, #000); }
+.planner-reverse-btn, .planner-fav-btn { white-space: nowrap; }

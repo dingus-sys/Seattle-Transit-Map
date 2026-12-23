@@ -4596,7 +4596,7 @@
             if (!r) continue;
             const to = p.s[p.s.length - 1], toName = patternDest(p);
             const dt = schedInstant(now, absSec);
-            out.push({ t, r, to, toName, isTp, absSec, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName });
+            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName });
           }
         }
       }
@@ -4655,7 +4655,7 @@
     if (!at || !r || LINEIDX[r.id] == null) return null;
     const stStr = String(x.status || "").toUpperCase();
     const lastUpd = x.lastUpdateTime > 0 ? (x.lastUpdateTime > 1e12 ? x.lastUpdateTime : x.lastUpdateTime * 1000) : 0;
-    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, r, toName: tidyHeadsign(x.tripHeadsign), live: !timetabled && !!(x.predicted && x.predictedDepartureTime > 0), vid: noBus ? "" : id, noBus,
+    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, trip: x.tripId || "", r, toName: tidyHeadsign(x.tripHeadsign), live: !timetabled && !!(x.predicted && x.predictedDepartureTime > 0), vid: noBus ? "" : id, noBus,
       cancelled: stStr === "CANCELED" || stStr === "CANCELLED", lastUpd,
       occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : x.predictedOccupancy) };
   }
@@ -4770,6 +4770,7 @@
     if (!LIVE?.key || !LIVE.deps) return null;
     const now = Date.now();
     let told = false, all = [];
+    const keyOf = new Map(stopIds.map((sid) => [obaStop(sid), stopIndex[sid]?.key]));
     for (const id of obaStopsFor(stopIds)) {
       const e = depCache.byStop.get(id);
       if (!e || !Array.isArray(e.list)) continue;
@@ -4780,20 +4781,21 @@
         const refMs = item.lastUpd > 0 ? Math.min(e.got, item.lastUpd) : e.got;
         const ageMs = Math.max(0, now - refMs);
         if (item.live && ageMs > LIVE_REVERT_MS) {
-          if (item.sch > 0) all.push({ ...item, at: item.sch, live: false, reverted: true, ageMs });
+          if (item.sch > 0) all.push({ ...item, stopKey: keyOf.get(id), at: item.sch, live: false, reverted: true, ageMs });
           continue;
         }
-        all.push({ ...item, stale: item.live && ageMs > LIVE_STALE_MS, ageMs, got: e.got });
+        all.push({ ...item, stopKey: keyOf.get(id), stale: item.live && ageMs > LIVE_STALE_MS, ageMs, got: e.got });
       }
     }
     if (!told) return null;
     all = all.filter((d) => d.at - now > -30000).sort((a, b) => a.at - b.at);
-    // one bus listed at two platforms of the same station: keep one
-    const last = new Map(), res = [];
+    // one bus listed at two platforms of the same station: keep one. Two trips of a route running
+    // close together (a late bus with the next one behind it) are two buses: their timetable times differ
+    const res = [], kept = [];
     for (const d of all) {
-      const k = d.r.id + "|" + d.toName;
-      if (last.has(k) && d.at - last.get(k) < 150000) continue;
-      last.set(k, d.at);
+      if (kept.some((x) => x.r === d.r && d.at - x.at < 150000 && (x.trip && x.trip === d.trip
+        || (x.toName === d.toName && !(x.sch && d.sch && Math.abs(x.sch - d.sch) >= 150000))))) continue;
+      kept.push(d);
       // s: when the timetable has this trip leaving, which says which planned trip it is
       res.push({
         t: (d.at - now) / 1000,
@@ -4802,6 +4804,7 @@
         s: d.sch ? (d.sch - now) / 1000 : null,
         r: d.r,
         toName: d.toName,
+        stopKey: d.stopKey,
         live: d.live,
         stale: !!d.stale,
         reverted: !!d.reverted,
@@ -4840,6 +4843,32 @@
   // A time that isn't live is the timetable's, so it is worded as the timetable's row for that trip
   // is: "Estimated" where this stop is between timepoints.
   const asTimetabled = (d, sched) => (d.live ? d : { ...d, isTp: sched.find((x) => x.r.id === d.r.id && Math.abs(x.t - d.t) <= 120)?.isTp });
+  // One list from the agency's departures and the timetable's. Each departure of the agency's takes the
+  // timetable trip it is (same route, same timetable time) out of the list, however late its bus is:
+  // left in, it read as a second bus at the old time. The two word a sign differently ("Downtown
+  // Seattle", and "Downtown Seattle Ballard" in the timetable), so one name may begin the other; with
+  // other words it is the same trip only at the same stop, since both ways can leave a station together.
+  // A later trip goes by the agency's shorter name, so a stop has one group for it.
+  function withTimetable(live, sched) {
+    const words = (s) => String(s || "").toLowerCase().replace(/^to\s+/, "").replace(/[^a-z0-9]+/g, " ").trim() + " ";
+    const begins = (a, b) => { const x = words(a), y = words(b); return x === " " || y === " " || x.startsWith(y) || y.startsWith(x); };
+    const left = new Set(sched), open = new Set(live);
+    for (const fits of [(l, s) => begins(l.toName, s.toName), (l, s) => l.stopKey && l.stopKey === s.stopKey]) {
+      for (const l of open) {
+        let best = null, gap = 120001;
+        for (const s of left) {
+          const d = Math.abs((l.schMs || l.atMs) - s.atMs);
+          if (s.r === l.r && d < gap && fits(l, s)) { best = s; gap = d; }
+        }
+        if (best) { left.delete(best); open.delete(l); }
+      }
+    }
+    const rest = [...left].map((s) => {
+      const l = live.find((x) => x.r === s.r && x.toName && words(s.toName).startsWith(words(x.toName)));
+      return l ? { ...s, toName: l.toName } : s;
+    });
+    return [...live, ...rest].sort((a, b) => a.t - b.t);
+  }
   function depRowsHTML(keys, stopIds, opts = {}) {
     const now = pacificNow();
     const stopObj = opts.stopObj || (stopIds[0] ? stopIndex[stopIds[0]] : null);
@@ -7713,20 +7742,14 @@
       if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       return `<div class="sc-foot">No departures in the next 2 hours · ${esc(liveStatusLineHTML(status, "Published timetable"))}</div>`;
     }
-    const sameTrip = (lm, sd) => {
-      if (lm.schMs && sd.atMs && Math.abs(lm.schMs - sd.atMs) <= 120000) return true;
-      return Math.abs((lm.atMs || 0) - (sd.atMs || 0)) <= 120000 && (!lm.toName || !sd.toName || lm.toName === sd.toName);
-    };
-    const merged = [...live.map((d) => asTimetabled({ ...d, isTp: true }, sched))];
-    for (const sd of sched) if (!live.some((lm) => sameTrip(lm, sd))) merged.push(sd);
-    merged.sort((a, b) => a.t - b.t);
+    const merged = withTimetable(live.map((d) => asTimetabled({ ...d, isTp: true }, sched)), sched);
     const groups = new Map();
     for (const d of merged) {
       const dest = (d.toName || placeName(d.to) || "").replace(/^to\s+/i, "");
       const gKey = `${d.r.id}|${dest}`;
       if (!groups.has(gKey)) groups.set(gKey, { r: d.r, dest, items: [] });
       const arr = groups.get(gKey).items;
-      if (arr.length < 3 && !arr.some((x) => Math.abs(x.t - d.t) < 90)) arr.push(d);
+      if (arr.length < 3) arr.push(d);
     }
     const sortedGroups = [...groups.values()].sort((a, b) => tagOrder(a.r, b.r) || a.dest.localeCompare(b.dest));
     if (sortedGroups.length <= 1) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
@@ -7958,6 +7981,8 @@
       key: "stay on the bus through routes pairs transfer downtown seattle direct connection continuation 1 14 2 13 5 21 24 33 124 28 131 132".toLowerCase()
     });
   }
+  // a station's name without the words for what it is: "Kent Station" means Kent Sounder Station, not Kent Des Moines
+  function plainStation(n) { return n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim(); }
   function search(q) {
     q = q.trim().toLowerCase();
     if (!q) { const empty = []; empty.related = []; return empty; }
@@ -7993,7 +8018,7 @@
       }
       if (it.kind === "station") {
         const stLower = it.s.name.toLowerCase();
-        const stExact = stLower === bare || stLower === q;
+        const stExact = stLower === bare || stLower === q || plainStation(stLower) === bare;
         const stAliasExact = words.every((w) => stLower.includes(w) || /^(station|stn|sta|terminal)$/.test(w));
         let score = stExact ? -125 : stAliasExact ? -60 : 8;
         if (stLower.startsWith(bare)) score -= 25;
@@ -10084,6 +10109,8 @@
     return poiIconSVG("bus", 16);
   }
 
+  const soonestClock = (s) => (s.clock ? s.clock + (s.late ? `, ${s.late} min late` : "") : "");
+  const stepSoonestHTML = (s) => `${poiIconSVG(s.isLive ? "live" : "clock", 12)} ${s.isLive ? "Live departure:" : "Departs:"} <b>${esc(s.text)}</b>${s.clock ? ` (${esc(soonestClock(s))})` : ""}`;
   function getSoonestBus(it) {
     if (it && it.type === "walk" && it.arriveBy && it.planningTime && it.planningTime.date instanceof Date) {
       const leave = CLOCK.format(new Date(it.planningTime.date.getTime() + (it.departSec - it.planningTime.secs) * 1000));
@@ -10166,6 +10193,7 @@
           mins: waitMin,
           text,
           clock: clockStr,
+          late: match.live && match.s != null && match.t - match.s >= 120 ? Math.round((match.t - match.s) / 60) : 0,
           routeLabel: route.short || route.label,
           desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${tag} · ${clockStr})`
         };
@@ -10652,7 +10680,7 @@
 
       const soonestPillHtml = soonest ? `<span class="trip-soonest-pill${soonest.isLive ? " is-live" : ""}">
         <span class="soonest-dot" aria-hidden="true"></span>
-        <span class="soonest-text">${esc(soonest.text)}${soonest.clock ? ` · ${esc(soonest.clock)}` : ""}</span>
+        <span class="soonest-text">${esc(soonest.text)}${soonest.clock ? ` · ${esc(soonestClock(soonest))}` : ""}</span>
       </span>` : "";
 
       const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
@@ -10661,7 +10689,7 @@
         : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
-        : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonest.clock)})` : ""}` : "");
+        : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonestClock(soonest))})` : ""}` : "");
       const soonestFootHtml = soonest ? `<div class="trip-soonest-foot">
         <span class="soonest-icon" aria-hidden="true">${poiIconSVG(soonest.isLive ? "live" : soonest.type === "walk" ? "walk" : "clock", 14)}</span>
         <span class="soonest-foot-label">${footLabel}</span>
@@ -10755,7 +10783,7 @@
           <span class="step-icon transit">${modeIcon(cur.route)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.route)} towards ${esc(String(cur.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${stepSoonestHTML(curSoonest)}</span> · ` : ""}${cur.rideTime} min ride · ${cur.numStops} stop${cur.numStops > 1 ? "s" : ""}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10795,7 +10823,7 @@
           <span class="step-icon transit">${modeIcon(cur.r1)}</span>
           <div class="step-content">
             <div class="step-main">Board ${badgeHTML(cur.r1)} towards ${esc(String(cur.p1.headsign || "Transfer").replace(/^to\s+/i, ""))}</div>
-            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : ""}${cur.ride1} min · ${nWord(cur.numStops1, "stop")}</div>
+            <div class="step-meta">${curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${stepSoonestHTML(curSoonest)}</span> · ` : ""}${cur.ride1} min · ${nWord(cur.numStops1, "stop")}</div>
           </div>
         </div>
         <div class="step-row">
@@ -10834,7 +10862,7 @@
       rows.push(`<div class="step-row"><span class="step-line"></span>${origIconHtml}<div class="step-content"><div class="step-main">Start at ${esc(origTitle)}</div></div></div>`);
       if ((cur.walk1Dist ?? 0) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
       cur.legs.forEach((leg, index) => {
-        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${poiIconSVG(curSoonest.isLive ? "live" : "clock", 12)} ${curSoonest.isLive ? "Live departure:" : "Departs:"} <b>${esc(curSoonest.text)}</b>${curSoonest.clock ? ` (${esc(curSoonest.clock)})` : ""}</span> · ` : "";
+        const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${stepSoonestHTML(curSoonest)}</span> · ` : "";
         rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon transit">${modeIcon(leg.route)}</span><div class="step-content"><div class="step-main">Board ${badgeHTML(leg.route)} towards ${esc(String(leg.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div><div class="step-meta">${firstDeparture}${leg.rideTime} min · ${leg.numStops} stop${leg.numStops === 1 ? "" : "s"}</div></div></div>`);
         if (index < cur.legs.length - 1) {
           const next = cur.legs[index + 1];
@@ -10982,11 +11010,17 @@
             if (pill) {
               pill.className = `trip-soonest-pill${updated.isLive ? " is-live" : ""}`;
               const textEl = pill.querySelector(".soonest-text");
-              if (textEl) textEl.textContent = `${updated.text}${updated.clock ? ` · ${updated.clock}` : ""}`;
+              if (textEl) textEl.textContent = `${updated.text}${updated.clock ? ` · ${soonestClock(updated)}` : ""}`;
             }
             const footVal = card.querySelector(".soonest-foot-val");
             if (footVal) {
-              footVal.innerHTML = `<b>${esc(updated.text)}</b>${updated.clock ? ` (${esc(updated.clock)})` : ""}`;
+              footVal.innerHTML = `<b>${esc(updated.text)}</b>${updated.clock ? ` (${esc(soonestClock(updated))})` : ""}`;
+            }
+            // the steps below are the chosen card's: its first departure says the same
+            const step = it === (selectedItinerary || currentItineraries[0]) && body().querySelector(".step-soonest");
+            if (step) {
+              step.className = `step-soonest${updated.isLive ? " is-live" : ""}`;
+              step.innerHTML = stepSoonestHTML(updated);
             }
           }
         }
@@ -11326,7 +11360,7 @@
     const bare = q.replace(/\s+(station|stn|sta|terminal|stop)$/, "").trim() || q;
     const rank = (r) => {
       const n = (r.name || "").toLowerCase(), k = r.kind === "station" ? bare : q;
-      return n === k ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
+      return n === k || (r.kind === "station" && plainStation(n) === k) ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
     };
     return results.map((r, i) => [rank(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]).slice(0, 5);
   }
@@ -13086,6 +13120,9 @@
     tipWire();
     clearTimeout(tipOut);
     tip.classList.remove("tip-leaving");
+    // for tests that walk the pointer along a line: every card only follows the pointer, so none
+    // takes it or holds the hover in its bridge (a reachable card lies over the line being walked)
+    if (window.__atlasPlainCards) { cls = (cls || "").replace(/\btip-live\b/, ""); reach = null; }
     const live = /\btip-live\b/.test(cls || "");
     const at = { x: ev.ax ?? ev.clientX, y: ev.ay ?? ev.clientY };
     if (key === tipKey && !tip.hidden) {
@@ -13949,12 +13986,12 @@
       const want = new Set(names.filter((n) => MANIFEST.archives[n]).map(archiveURL));
       for (const u of [...want, "fonts/glyphs.json"]) {
         if (await tc.match(u)) continue;
-        // through the service worker when it controls the page (it keeps what it fetches);
-        // the page keeps it itself otherwise
+        // a service worker that controls the page keeps what it fetches, but says nothing when that
+        // fails: the page looks, and keeps it itself when it isn't there
         const r = await fetch(u);
         if (!r.ok) continue;
-        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) await tc.put(u, r);
-        else await r.arrayBuffer();
+        const file = await r.arrayBuffer(), type = r.headers.get("Content-Type") || "text/plain";
+        if (!(await tc.match(u))) await tc.put(u, new Response(file, { headers: { "Content-Type": type } }));
       }
       // drop archives of another tile build, and detail blocks no longer remembered
       // (asked again for each one: a place remembered while this ran was saved, then thrown away here)
