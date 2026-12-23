@@ -1063,10 +1063,13 @@ def repair_gaps(g, routes, max_gap=700.0):
                 d, n = heapq.heappop(pq)
                 if d > dist.get(n, 1e18):
                     continue
+                # Test the length first: the heap pops in order of distance, so the first end
+                # past max_gap means no end lies within it (a bridge used to reach max_gap plus
+                # one more edge).
+                if d > max_gap:
+                    break
                 if n in targets:
                     found = n
-                    break
-                if d > max_gap:
                     break
                 for eid in g.adj[n]:
                     if slug in g.edges[eid]["lines"]:

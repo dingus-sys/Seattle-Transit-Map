@@ -10,7 +10,7 @@ const feature = (properties = {}, coordinates = [[-122.33, 47.61], [-122.329, 47
 });
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log('PASS', name); };
-const valid = (mesh) => { for (const b of mesh) { assert.equal(b.data.length % (r.STRIDE * 3), 0); assert(b.data.every(Number.isFinite)); } };
+const valid = (mesh) => { assert(mesh.length > 0); for (const b of mesh) { assert(b.data.length > 0); assert.equal(b.data.length % (r.STRIDE * 3), 0); assert(b.data.every(Number.isFinite)); } };
 check('empty views contain no GPU work', () => assert.deepEqual(r.compile([]), []));
 check('duplicate points and tight reversals produce bounded, finite ribbons', () => {
   const mesh = r.compile([feature({}, [[-122.33, 47.61], [-122.33, 47.61], [-122.329, 47.61], [-122.33, 47.61]])]);
@@ -50,6 +50,11 @@ check('selection glows and hover widths are compiled once', () => {
   assert(r.compile([f], { selected: true }).some((b) => b.role === 'glow'));
   const body = r.compile([f], { hover: true, widthScale: 1.65 }).find((b) => b.role === 'body');
   assert(Math.abs(body.data[5] / (f.properties.wm * f.properties.zu / 1024) - 1.65) < 1e-6);
+});
+check('overview mode keeps vertices finite and omits collinear zero-area cap triangles', () => {
+  const b = r.compile([feature()], { zoom: 10 }).find((x) => x.role === 'body').data;
+  valid([{ data: b }]);
+  assert.equal(b.length, r.STRIDE * 6, `expected 2 segment triangles at overview, got ${b.length / (r.STRIDE * 3)} tris`);
 });
 check('worker meshes transfer without copying or losing their vertices', () => {
   const mesh = r.compile([feature()]), length = mesh[0].data.length;

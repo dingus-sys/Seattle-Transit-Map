@@ -56,6 +56,53 @@ class BuildRecordsDaysOff(unittest.TestCase):
         self.assertEqual(self.days_off(cal, swapped), {})
 
 
+class ClosedByTheAgency(unittest.TestCase):
+    """Everett, Clallam and Island say they run nothing on Christmas Day; their feeds list a full weekday."""
+    XMAS, NEW_YEAR = "20261225", "20270101"
+    CAL = calendar(("wk", "1111100", "20260908", "20271231"), ("sat", "0000010", "20260908", "20271231"))
+
+    def test_the_day_is_cancelled_and_recorded_as_off(self):
+        cd = pg.cancel_closed_days(self.CAL, None, [self.XMAS])
+        self.assertEqual(pg.active_services(self.CAL, cd, self.XMAS), set())
+        self.assertEqual(pg.active_services(self.CAL, cd, "20261224"), {"wk"})
+        horizon = [(d, "weekday", pg.active_services(self.CAL, cd, d)) for d in ("20261224", self.XMAS)]
+        self.assertEqual(pg.days_off({"et": {"wk", "sat"}}, horizon, self.CAL), {"et": [self.XMAS]})
+
+    def test_the_feeds_own_exceptions_are_kept_and_an_open_day_adds_none(self):
+        own = exceptions(("wk", self.NEW_YEAR, "2"), ("sat", self.NEW_YEAR, "1"))
+        cd = pg.cancel_closed_days(self.CAL, own, [self.XMAS])
+        self.assertEqual(pg.active_services(self.CAL, cd, self.NEW_YEAR), {"sat"})
+        self.assertIs(pg.cancel_closed_days(self.CAL, own, []), own)
+
+    def test_a_forgotten_holiday_is_flagged_and_a_handled_one_is_not(self):
+        def doubts(cd, ag="mason"):
+            days = [self.XMAS, "20261228"]
+            return pg.holiday_doubts({ag: {"wk", "sat"}}, [(d, "weekday", pg.active_services(self.CAL, cd, d)) for d in days], self.CAL)
+        self.assertEqual(doubts(None), [("mason", self.XMAS)])
+        self.assertEqual(doubts(exceptions(("wk", self.XMAS, "2"), ("sat", self.XMAS, "1"))), [])
+        self.assertEqual(doubts(pg.cancel_closed_days(self.CAL, None, [self.XMAS])), [])
+        self.assertEqual(doubts(None, "wsf"), [])
+
+    def test_a_short_day_keeps_only_the_trips_inside_its_hours(self):
+        eve = "20261224"
+        trips = pd.DataFrame([{"trip_id": t, "service_id": "wk", "route_id": "m"} for t in ("a", "b", "c")])
+        st = pd.DataFrame([{"trip_id": t, "stop_sequence": i, "dep": h * 3600 + i * 120}
+                           for t, h in (("a", 6), ("b", 12), ("c", 20)) for i in (1, 2)])
+        trips, st, cd = pg.shorten_day(trips, st, self.CAL, None, eve, ("7:30", "18:00"))
+        def on(d):
+            return sorted(trips[trips.service_id.isin(pg.active_services(self.CAL, cd, d))].trip_id)
+        self.assertEqual(on(eve), ["b~20261224"])
+        self.assertEqual(on("20261223"), ["a", "b", "c"])
+        self.assertEqual(st[st.trip_id == "b~20261224"].dep.tolist(), [43320, 43440])
+
+    def test_the_closures_are_dates_of_known_feeds(self):
+        from config import CLOSED, FEEDS, SHORT_DAYS
+        self.assertLessEqual(set(CLOSED) | set(SHORT_DAYS), {f["key"] for f in FEEDS})
+        for dates in CLOSED.values():
+            for ymd in dates:
+                pd.Timestamp(ymd)
+
+
 class Gate(unittest.TestCase):
     """Two agencies with 20 trips each a day, except on the dates `empty` takes them off."""
 

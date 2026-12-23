@@ -34,8 +34,9 @@ def meters(a, b):
 
 def reach_terminal(line, terminals, gap=25, reach=1800):
     """A crossing whose published path stops short of its own terminal (Mukilteo's moved in
-    2020; the feed's path still ends at the old dock, 560 m west) is brought in to it: cut at
-    the point of its approach nearest the terminal and finished with a straight run to it."""
+    2020; the feed's path still ends at the old dock, 560 m west) is brought in to it: cut back
+    from the point of its approach nearest the terminal, by half again as far as that is off, and
+    finished with a straight run. Turning only at the old dock drew a dogleg along the shore."""
     changed = False
     for index in (0, -1):
         if len(line) < 2 or not terminals:
@@ -54,7 +55,14 @@ def reach_terminal(line, terminals, gap=25, reach=1800):
             acc += meters(pts[i], pts[i - 1])
             if acc > 2000:
                 break
-        new = pts[: best + 1] + [list(target)]
+        back, cut = 1.5 * meters(pts[best], target), best
+        while cut > 1 and back > meters(pts[cut], pts[cut - 1]):
+            back -= meters(pts[cut], pts[cut - 1])
+            cut -= 1
+        a, b = pts[cut], pts[cut - 1]
+        f = min(1.0, back / (meters(a, b) or 1.0))
+        turn = [round(a[0] + (b[0] - a[0]) * f, 6), round(a[1] + (b[1] - a[1]) * f, 6)]
+        new = pts[:cut] + ([turn] if f < 1.0 else []) + [list(target)]
         if index == -1:
             line[:] = new
         else:

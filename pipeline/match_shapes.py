@@ -24,6 +24,7 @@ from collections import defaultdict
 
 import numpy as np
 import shapely
+import shapely.ops  # substring(); `import shapely` alone doesn't load it
 from pyproj import Transformer
 from shapely.geometry import LineString, Point, box
 

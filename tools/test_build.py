@@ -1,6 +1,9 @@
 """Build/credential regression tests with dummy values only: python3 -m unittest discover -s tools -p 'test_*.py'."""
 import json
 import os
+import re
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -26,6 +29,22 @@ class BuildTests(unittest.TestCase):
         with patch.object(build_site, 'maplibre_css', return_value='map styles'):
             inline = build_site.build_artifact(page, 'styles', 'app', 'geometry', 'ribbons', [])
             self.assertIn('<script id="ribbons-src">ribbons</script>', inline)
+
+    def test_comment_lines_are_dropped_and_nothing_else(self):
+        js = "a();\n  // why\nb('// not a comment'); // kept\n\n//x\nc();"
+        self.assertEqual(build_site.without_comment_lines(js), "a();\n\nb('// not a comment'); // kept\n\n\nc();")
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        # in a comment "${(}" means nothing; in a template literal it is a syntax error
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("app.js", "geom.js", "ribbons.js"):
+                text = (Path(config.ROOT) / "web" / name).read_text()
+                probe = Path(directory) / name
+                probe.write_text(re.sub(r"^[ \t]*//.*$", "// ${(}", text, flags=re.M))
+                self.assertGreater(probe.read_text().count("// ${(}"), 0)
+                done = subprocess.run([node, "--check", str(probe)], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, f"{name}: a line starting with // is inside a template literal\n{done.stderr[:400]}")
 
     def test_existing_repository_secret_names(self):
         with patch.dict(os.environ, {"WSP_KEY": "ferry-example", "WSDOT_KEY": "road-example"}, clear=True):

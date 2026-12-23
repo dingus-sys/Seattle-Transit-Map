@@ -42,7 +42,7 @@ const OVERLAP_SHARE = 0.03; // ...and at most this much runs over it
     await page.waitForFunction(() => document.getElementById('loading')?.hidden === true, null, { timeout: 90000 });
     await page.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) try { window.__map.setLayoutProperty(id, 'visibility', 'none'); } catch (e) {} });
     await page.addStyleTag({ content: '#panel,.sheet{pointer-events:none!important;opacity:0!important}' });
-    let hovered = 0;
+    let hovered = 0, besideViews = 0;
     for (const [name, c, z] of VIEWS) {
       await page.mouse.move(1195, 795);
       await page.evaluate(([c, z]) => window.__map.jumpTo({ center: c, zoom: z }), [c, z]);
@@ -108,6 +108,7 @@ const OVERLAP_SHARE = 0.03; // ...and at most this much runs over it
       }, FAR);
       if (!fl.n) { check(`${name}: bike lines drawn`, false, 'none in view'); continue; }
       if (process.env.DBG) console.log('  over a band:', JSON.stringify(fl.overBy));
+      if (fl.beside > 0) besideViews++;
       check(`${name}: bike lines beside bus bands touch them, parallel`, fl.beside === 0 || (fl.flush / fl.beside >= FLUSH_SHARE && fl.over / fl.beside <= OVERLAP_SHARE),
         `${fl.beside} m beside bands: ${Math.round(100 * fl.flush / Math.max(1, fl.beside))}% flush, ${Math.round(100 * fl.over / Math.max(1, fl.beside))}% over a band; e.g. ${fl.bad.join(', ')}`);
 
@@ -187,6 +188,7 @@ const OVERLAP_SHARE = 0.03; // ...and at most this much runs over it
         `chosen ${sel.sel} (want ${target.b}), map ${sel.netDim}; after Escape ${after.sel}, ${after.netDim}`);
     }
     check('pointed at bike routes in at least 4 views', hovered >= 4, `${hovered}`);
+    check('checked bike-beside-bus alignment in at least 4 views', besideViews >= 4, `${besideViews}`);
   } catch (e) {
     console.log('ERROR', e && e.stack || e);
     results.push(false);

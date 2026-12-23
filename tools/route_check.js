@@ -12,5 +12,5 @@
   }
   location.hash = ''; window.dispatchEvent(new HashChangeEvent('hashchange'));
   await window.__atlas.idle();
-  return { start, checked: batch.length, total: routes.length, bad };
+  return { start, checked: batch.length, total: routes.length, bad: batch.length ? bad : ['empty-batch'] };
 })()
