@@ -1155,11 +1155,12 @@ td.sched-cell-now {
 .hill-note .hill-icon { font-size: 15px; flex-shrink: 0; line-height: 1.2; }
 
 /* ---------- Map overlays ---------- */
-/* the pointer's card: positioned by transform (it glides after the pointer), fades and grows in,
-   changes shape smoothly from one card to the next, fades away */
+/* the pointer's card: positioned by `translate` (it glides after the pointer; not by `transform`,
+   which the grow-in's `scale` would scale too), fades and grows in, changes shape smoothly from one
+   card to the next, fades away */
 .tip {
   position: fixed; left: 0; top: 0; z-index: 6; pointer-events: none; border-radius: 14px; padding: 7px 11px; font-size: 13px;
-  max-width: 280px; will-change: transform; transform-origin: 0 0; box-sizing: border-box;
+  max-width: 280px; will-change: translate; transform-origin: 0 0; box-sizing: border-box;
 }
 .tip.tip-live { pointer-events: auto; }
 .tip.tip-live.tip-leaving { pointer-events: none; }
@@ -1178,7 +1179,8 @@ td.sched-cell-now {
 .tip-in { display: flex; gap: 8px; align-items: center; }
 .tip.tip-card .tip-in { display: block; }
 .tip-more { display: flex; flex-direction: column; gap: 4px; }
-.tip-enter { animation: tip-enter .26s cubic-bezier(.2, .9, .25, 1) both; }
+/* no fill mode: with `both`, the finished grow-in kept holding opacity and scale at 1, over .tip-leaving's */
+.tip-enter { animation: tip-enter .26s cubic-bezier(.2, .9, .25, 1); }
 .tip-leaving { opacity: 0; scale: .97; transition: opacity .17s ease, scale .17s ease; }
 .tip-swap { animation: tip-swap .24s ease both; }
 .tip-morph { overflow: hidden; transition: width .26s cubic-bezier(.2, .9, .25, 1), height .26s cubic-bezier(.2, .9, .25, 1); }
