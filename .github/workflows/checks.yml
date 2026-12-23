@@ -109,6 +109,7 @@ jobs:
           node tools/test_legend_icon.js
           node tools/test_ferry_routing.js
           node tools/test_small_agency_live.js   # Island, WTA and Skagit vehicles land on their routes
+          node tools/test_timetable_over.js      # past an agency's published timetable: routes stay, no departures
           node tools/test_audit_browser.js
           node tools/test_planner_edges.js
           node tools/test_snow_routes.js         # snow notices switch snow routing on; county layer mocked

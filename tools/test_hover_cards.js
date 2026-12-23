@@ -1,6 +1,7 @@
 // Automated verification test suite for hover cards (+N overflow tags and stops)
 // Exercises safe bridge traversal with real mouse movements, route chip interactions,
-// corridor view activation, dismissals, wheel forwarding, and boundary clipping checks.
+// corridor view activation, dismissals, wheel forwarding, and boundary clipping checks (also
+// after live departures arrive and make a stop card taller).
 // Usage: node tools/test_hover_cards.js
 
 const path = require('path');
@@ -258,6 +259,54 @@ async function run() {
       await page.waitForTimeout(400);
       const selectedStop = await page.evaluate(() => document.querySelector('.hero h2')?.innerText);
       check('Clicking stop card body opens the full stop details panel', !!selectedStop, selectedStop);
+    }
+
+    console.log('\n=== SUITE 3: LIVE TIMES MAKE THE CARD TALLER ===');
+    // The stop card opens with the timetable and swaps in live departures a moment later, which can
+    // make it taller. The answer is faked here (on CI the real one reaches the page through the
+    // proxy, and it pushed the card off the bottom of the screen on Dec 22).
+    // No service worker, so the faked answer is the one the page gets. Reduced motion, so this measures
+    // only where the card ends up, not its grow-in animation.
+    const tall = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    let route = null;
+    // Nothing outside the site but MapLibre itself, which the page loads from a CDN unless MAPLIBRE_JS
+    // stands in for it (CI sets none).
+    await tall.route(/^https:\/\/(?!cdnjs\.cloudflare\.com\/|cdn\.jsdelivr\.net\/)/, (r) => r.abort());
+    if (MAPLIBRE_JS) await tall.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await tall.route(/arrivals-and-departures-for-stop/, async (r) => {
+      await new Promise((done) => setTimeout(done, 1200));
+      const now = Date.now();
+      const arrivalsAndDepartures = [0, 1, 2, 3].map((i) => ({ routeId: route, tripHeadsign: 'Interlaken Park Via East Madison Street', departureEnabled: true,
+        predicted: true, predictedDepartureTime: now + (i + 1) * 240000, scheduledDepartureTime: now + (i + 1) * 240000,
+        vehicleId: `1_83238${i}`, occupancyStatus: 'MANY_SEATS_AVAILABLE', lastUpdateTime: now - 150000 }));
+      r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify({ code: 200, currentTime: now, data: { entry: { arrivalsAndDepartures } } }) });
+    });
+    await tall.goto(SITE + '/index.html', { waitUntil: 'load' });
+    await tall.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden === true && window.__atlas.sched(), null, { timeout: 60000 });
+    await tall.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) if (window.__map.getLayer(id)) window.__map.setLayoutProperty(id, 'visibility', 'none'); });
+    await tall.evaluate(() => window.__map.jumpTo({ center: [-122.3365, 47.6105], zoom: 16.5 }));
+    await tall.waitForTimeout(1200);
+    const low = await tall.evaluate(() => {
+      for (const f of window.__map.queryRenderedFeatures({ layers: ['stops'] })) {
+        const p = window.__map.project(f.geometry.coordinates);
+        const stop = window.__atlas.stopIndex(f.properties.id);
+        const r = stop && (stop.routes || []).map((id) => window.__atlas.routeById(id)).find((x) => x && x.rt);
+        if (r && p.x > 450 && p.x < 1000 && p.y > 600 && p.y < 770) return { x: p.x, y: p.y, name: f.properties.name, rt: r.rt[0] };
+      }
+      return null;
+    });
+    check('Found a stop pin near the bottom of the screen', !!low, low ? low.name : '');
+    if (low) {
+      route = low.rt;
+      await tall.mouse.move(low.x, low.y);
+      await tall.waitForTimeout(400);
+      const box = () => tall.evaluate(() => { const r = document.querySelector('#tip').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; });
+      const before = await box();
+      await tall.waitForFunction(() => /#832380/.test(document.querySelector('#tip').innerText), null, { timeout: 8000 });
+      await tall.waitForTimeout(600);
+      const after = await box();
+      check('The live departures made the card taller', after.height > before.height + 4, `${Math.round(before.height)} -> ${Math.round(after.height)}`);
+      check('The taller card is still fully on screen', after.top >= 0 && after.bottom <= 820, `top=${Math.round(after.top)}, bottom=${Math.round(after.bottom)}`);
     }
 
     const failed = results.filter((r) => r[0] === 'FAIL').length;

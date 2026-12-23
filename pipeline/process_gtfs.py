@@ -393,6 +393,62 @@ def bridge_cutoff(cal_min, first_active, today):
     return cutoff if cutoff >= today_ymd else None
 
 
+ENDED_WINDOW_DAYS = 28  # an ended feed's routes and stops are those that ran in its last four weeks
+
+
+def ended_feeds(routes, trips, cal, cal_dates, today):
+    """The feeds whose published calendars are over: nothing runs today or later, and no newer
+    timetable has replaced them (Skagit Transit's stopped on January 3, 2027). Their routes stay
+    on the map, drawn and filed from their last weeks, with no departures.
+
+    {feed key: {"last": ymd of the last date with service,
+                "days": {"weekday"/"saturday"/"sunday": services of the last such day},
+                "weekdays": the services of each of its last weekdays,
+                "window": services of the last ENDED_WINDOW_DAYS days}}
+
+    A feed read from its fallback mirror is left out: a stale copy standing in for a download that
+    failed must still fail the build, not pass for an ended timetable."""
+    feed_of = lambda col: col.str.split("|").str[0]  # noqa: E731
+    mirrored = set(feed_of(routes[routes.mirror.fillna(False).astype(bool)].route_id)) if "mirror" in routes else set()
+    out = {}
+    for key, tr in trips.groupby(feed_of(trips.route_id)):
+        sids = set(tr.service_id)
+        c = cal[cal.service_id.isin(sids)] if cal is not None and len(cal) else None
+        cd = cal_dates[cal_dates.service_id.isin(sids)] if cal_dates is not None and len(cal_dates) else None
+        ends = [c.end_date.max()] if c is not None and len(c) else []
+        if cd is not None and (cd.exception_type == "1").any():
+            ends.append(cd[cd.exception_type == "1"].date.max())
+        if key in mirrored or not ends:
+            continue
+        on = lambda d: active_services(c, cd, d.strftime("%Y%m%d")) & sids  # noqa: E731, B023
+        final = dt.datetime.strptime(max(ends), "%Y%m%d").date()
+        if any(on(today + dt.timedelta(days=i)) for i in range((final - today).days + 1)):
+            continue
+        back = min(final, today - dt.timedelta(days=1))
+        last = next((d for d in (back - dt.timedelta(days=i) for i in range(366)) if on(d)), None)
+        if last is None:
+            continue
+        recent = [last - dt.timedelta(days=i) for i in range(ENDED_WINDOW_DAYS)]  # newest first
+        days = {}
+        for kind in ("weekday", "saturday", "sunday"):
+            ran = [d for d in recent if day_type(d) == kind and on(d) and not is_holiday(d)]
+            wednesdays = [d for d in ran if d.weekday() == 2]  # a weekday is a Wednesday, as in sample_days
+            days[kind] = on((wednesdays or ran)[0]) if ran else set()
+        weekdays = [on(d) for d in recent if day_type(d) == "weekday" and on(d) and not is_holiday(d)]
+        out[key] = {"last": last.strftime("%Y%m%d"), "days": days, "weekdays": weekdays,
+                    "window": set().union(*(on(d) for d in recent))}
+    return out
+
+
+def ended_agencies(routes):
+    """{agency: last date} for the agencies whose every route has an ended timetable: there is no
+    date in the horizon for timetable_ends to find them by."""
+    by_agency = defaultdict(list)
+    for r in routes:
+        by_agency[r["id"].split("-")[0]].append(r.get("ends"))
+    return {agency: max(last) for agency, last in by_agency.items() if all(last)}
+
+
 def load_feeds(feeds=None, today=None):
     """Read every feed in config.FEEDS into combined tables with feed-prefixed ids."""
     os.makedirs(FEED_DIR, exist_ok=True)
@@ -405,7 +461,7 @@ def load_feeds(feeds=None, today=None):
         key = f["key"]
         path = os.path.join(FEED_DIR, f"{key}.zip")
         prev_path = path + ".prev"
-        used_fallback = False
+        used_fallback = stale = False
         if not os.path.exists(path) or fresh:
             if fresh and os.path.exists(path) and not os.path.exists(prev_path):
                 os.replace(path, prev_path)
@@ -421,6 +477,7 @@ def load_feeds(feeds=None, today=None):
         if not os.path.exists(path):
             if os.path.exists(prev_path):
                 os.replace(prev_path, path)
+                stale = True
             else:
                 if key in REQUIRED_FEEDS:
                     raise RuntimeError(f"Required agency feed '{key}' failed to download: aborting to protect dataset integrity.")
@@ -430,6 +487,7 @@ def load_feeds(feeds=None, today=None):
         tbl = _read_feed_zip(z, f)
         if tbl is None:
             continue
+        tbl["routes"]["mirror"] = used_fallback or stale  # a stand-in for the agency's own feed: see ended_feeds
         cal_min, first_active = _feed_window(tbl, today)
         # If a newly published feed starts in the future (pick change), bridge pre-pick active
         # service from the fallback or prior cached zip so today's routes stay live and routable.
@@ -525,6 +583,11 @@ def main():
             for feat in json.load(f)["features"]:
                 dart_ids.add(str(feat["properties"]["ROUTE_ID"]))
 
+    over = ended_feeds(routes, trips, cal, cal_dates, service_today())
+    for key, e in sorted(over.items()):
+        print(f"  ! {key}: published timetable ended {e['last']}; its routes stay on the map with no departures")
+    idle = set().union(*(e["window"] for e in over.values()))  # services that draw them but never run
+
     shp = T["shapes"].sort_values(["shape_id", "shape_pt_sequence"])
     shapes = {sid: list(zip(g.shape_pt_lon.round(6), g.shape_pt_lat.round(6))) for sid, g in shp.groupby("shape_id", sort=False)}
 
@@ -560,9 +623,10 @@ def main():
         tr = pd.concat(parts) if parts else None
         if tr is None or aid not in AGENCY:
             continue
-        # Which days does it run?
-        per_day = {d: tr[tr.service_id.isin(s)] for d, s in day_services.items()}
-        any_date = tr[tr.service_id.isin(horizon_svc)]
+        # Which days does it run? (an ended timetable: which days did it, at the end)
+        old = over.get(r.route_id.split("|")[0])
+        per_day = {d: tr[tr.service_id.isin(s)] for d, s in (old["days"] if old else day_services).items()}
+        any_date = tr[tr.service_id.isin(old["window"] if old else horizon_svc)]
         if all(len(v) == 0 for v in per_day.values()) and not len(any_date):
             continue
         # the busiest sample day stands for the route; a route none of the three sample days
@@ -625,7 +689,7 @@ def main():
             # service level from the busiest non-holiday weekday in the upcoming window rather
             # than misclassifying all-day routes as rush-hour/peak.
             alt_rows = []
-            for _, sv in wk_horizon:
+            for sv in old["weekdays"] if old else [sv for _, sv in wk_horizon]:
                 t_alt = tr[tr.service_id.isin(sv)]
                 if len(t_alt):
                     alt_rows.append((len(t_alt), summarize_day(t_alt)))
@@ -724,7 +788,11 @@ def main():
             tid = trip_len.reindex(cand.trip_id).idxmax()
             patterns.append({"dir": d, "trip": tid, "headsign": cand.trip_headsign.mode().iloc[0] if len(cand.trip_headsign.mode()) else ""})
 
+        if old:  # drawn and filed by how it ran, but there is no timetable to show
+            sched, mid_hw = dict.fromkeys(sched), None
+
         out_routes.append({
+            **({"ends": old["last"]} if old else {}),
             "id": slug, "gtfs": [m.route_id for m in members], "rt": [f"{m.agency_id}_{m.raw_route_id}" for m in members],
             "agency": agency_full, "agencyShort": agency_short,
             "short": short, "label": label, "name": desc, "cat": cat, "type": rtype,
@@ -744,14 +812,14 @@ def main():
         for p in r["patterns"]:
             p.pop("trip", None)
 
-    all_services = set().union(*day_services.values()) | horizon_svc
+    all_services = set().union(*day_services.values()) | horizon_svc | idle
     gtfs_to_slug = {g: r["id"] for r in out_routes for g in r["gtfs"]}
     day_trips = trips[trips.service_id.isin(all_services) & trips.route_id.isin(gtfs_to_slug)]
     served = st[st.trip_id.isin(day_trips.trip_id)][["trip_id", "stop_id"]].drop_duplicates()
     served = served.merge(day_trips[["trip_id", "route_id"]], on="trip_id")[["stop_id", "route_id"]].drop_duplicates()
     # by the route-id prefix, which is how the release check counts an agency's trips
     agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
-    ends = timetable_ends(agency_services.to_dict(), horizon)
+    ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
     KX, KY = 75000.0, 111000.0
@@ -881,7 +949,7 @@ def main():
     used_sched_stops = export_schedule(
         trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
         os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"),
-        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends,
+        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends, idle=idle,
     )
     # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
     # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
@@ -1049,8 +1117,11 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
-def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None):
+def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, idle=frozenset()):
     """Timetable for estimated vehicle positions.
+
+    idle: services of ended timetables. Their trips give their routes' paths and stops (live
+    vehicles ride those) and are listed on no date.
 
     patterns: one per (shape, stop list): a simplified path, its stops, each stop's distance along it
               (meters), and the typical share of the trip's running time at each stop.
@@ -1060,7 +1131,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     LAT0, LON0 = 47.61, -122.33  # same flat projection as the page uses
     KX, KY = 111320 * math.cos(math.radians(LAT0)), 110574
     all_sv = set().union(*day_services.values(), *(sv for _, _, sv in horizon))
-    act = trips[trips.service_id.isin(all_sv) & trips.route_id.isin(gtfs_to_slug.keys()) & trips.shape_id.isin(shapes.keys())]
+    act = trips[trips.service_id.isin(all_sv | idle) & trips.route_id.isin(gtfs_to_slug.keys()) & trips.shape_id.isin(shapes.keys())]
     sub = st[st.trip_id.isin(set(act.trip_id))].copy()
     sub = sub.sort_values(["trip_id", "stop_sequence"], kind="stable")
     sub["t"], sub["ta"] = sub.dep, sub.arr
@@ -1211,7 +1282,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
         pat_last[pi] = stops_t[-1]
         recs.append((pi, int(start), int(dur), tr.service_id))
         blk = getattr(tr, "block_id", "")
-        if blk:
+        if blk and tr.service_id in all_sv:
             trip_meta.append((blk, tr.service_id, rix, pi, int(start), int(start + dur), stops_t[0], stops_t[-1]))
     for pi, fr in pat_fracs.items():
         f = np.maximum.accumulate(np.clip(np.median(np.vstack(fr), axis=0), 0, 1))

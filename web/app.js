@@ -396,6 +396,8 @@
       ? (SCHED.variants[Number(String(at.day).slice(1))]?.base || (new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sat" ? "saturday" : new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sun" ? "sunday" : "weekday"))
       : at.day;
     const dayName = at.special ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
+    const ended = timetableOver(r, at.ymd);
+    if (ended) return { active: false, ended, dayKey: baseKey, dayName, trips: 0, mid_n: 0, exact: true };
     if (SCHED?.byPat && SCHED.days?.[at.day]) {
       const ri = LINEIDX[r.id];
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
@@ -433,8 +435,26 @@
     if (!s) return { active: false, dayKey: baseKey, dayName, trips: 0, exact: false };
     return { ...s, active: true, dayKey: baseKey, dayName, exact: !at.special };
   };
+  // The last date of a route's published timetable, once `ymd` (today unless said) is past it: there
+  // is nothing to show until the agency publishes the next one. routes.json "ends" marks a route
+  // whose feed has run out; schedule.json "ends" the agencies whose feed is going to.
+  function timetableOver(r, ymd) {
+    const last = r && (r.ends || SCHED?.ends?.[r.id.split("-")[0]]);
+    return last && (ymd || pacificNow().ymd) > last ? last : null;
+  }
+  // every route calling at these stops is past its timetable: the last of those dates
+  function stopTimetableOver(stopIds) {
+    const rs = stopIds.flatMap((id) => stopIndex[id]?.routes || []).map((id) => RBY[id]).filter(Boolean);
+    const last = rs.map((r) => timetableOver(r));
+    return rs.length && last.every(Boolean) ? last.sort()[last.length - 1] : null;
+  }
+  function noTimetableText(last) {
+    const day = new Date(Date.UTC(+last.slice(0, 4), +last.slice(4, 6) - 1, +last.slice(6)));
+    return `No timetable published after ${day.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}`;
+  }
   const freqText = (r, at = pacificNow()) => {
     const s = depTimeSummary(r, at);
+    if (s?.ended) return "No timetable";
     if (!s || !s.active) return s ? `No ${s.dayName.toLowerCase()} service` : "Schedule";
     if (s.mid_n >= 3 && s.mid) return `${s.mid} min`;
     if (s.eve_n >= 3 && s.eve) return `${s.eve} min`;
@@ -3316,6 +3336,17 @@
   // after a service change, that date's own trips (the sample day nearest it, with the routes
   // that differ swapped for their real trips that day; see special_days in process_gtfs.py).
   function schedDayKey(ymd, wkey) {
+    // Past the dates the build looked ahead, a date borrows its sample day. Where that day has trips
+    // of a timetable that is over by then, the date gets a variant of its own without them.
+    if (SCHED?.special && SCHED.special[ymd] === undefined && Object.values(SCHED.ends || {}).some((last) => ymd > last)) {
+      const looked = (SCHED.looked ||= new Set());
+      if (!looked.has(ymd)) {
+        looked.add(ymd);
+        const running = new Set((SCHED.days[wkey] || []).map(([pi]) => SCHED.patterns[pi].r));
+        const drop = [...running].filter((ri) => timetableOver(ROUTES[ri], ymd));
+        if (drop.length) SCHED.special[ymd] = SCHED.variants.push({ base: wkey, drop, add: [] }) - 1;
+      }
+    }
     const v = SCHED && SCHED.special ? SCHED.special[ymd] : undefined;
     if (v === undefined || !SCHED.variants || !SCHED.variants[v]) return wkey;
     const k = "v" + v;
@@ -4549,6 +4580,8 @@
       return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
     }
     if (!rawList.length) {
+      const over = stopTimetableOver(stopIds);
+      if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       const foot = liveStatusLineHTML(status, "Published timetable");
       return `<div class="sc-foot">No departures in the next 90 minutes · ${esc(foot)}</div>`;
     }
@@ -4580,7 +4613,9 @@
   function repaintStopDeps(key, keys, stopIds) {
     if (tipKey !== key) return;
     const box = document.getElementById("scDeps");
-    if (box) box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    if (!box) return;
+    box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    tipFit();
   }
   function stopCard(id, end, ids) {
     const all = (ids ? String(ids).split(",") : [id]).map((x) => stopIndex[x]).filter(Boolean);
@@ -4823,14 +4858,18 @@
 
     const heroText = heroEta
       ? heroEta.text
+      : ds?.ended ? "No timetable"
       : (!depData?.schedLoaded ? "Loading timetable…" : (ds && !ds.active ? `No ${ds.dayName.toLowerCase()} service` : "No departures right now"));
     const heroIsLive = !!(heroEta && heroEta.isLive && !stopClosed);
 
+    // past the timetable with nothing live: no departures to say where they came from
+    const noTimes = !!ds?.ended && !list.length;
     const staleBadgeMin = Math.max(feedStatus.staleMin || 0, ...list.filter((d) => d.stale).map((d) => d.ageMin || 0), 2);
     const statusBadgeText = stopClosed ? "Stop closed"
       : heroEta?.suspended ? "Suspended"
       : heroEta?.allCancelled ? "Cancelled"
       : hasLive ? "Live predictions"
+      : noTimes ? ""
       : depData?.hasStale ? `Stale live (${staleBadgeMin}m old)`
       : feedStatus.state === "rate_limited" ? "Rate-limited · Timetable"
       : feedStatus.state === "offline" ? "Offline · Timetable"
@@ -4874,6 +4913,15 @@
           </div>
         </button>`;
       }).join("");
+    } else if (ds?.ended) {
+      rowsHTML = `
+        <div class="rd-no-deps">
+          <span class="rd-no-deps-icon">${poiIconSVG("clock", 16)}</span>
+          <div class="rd-no-deps-text">
+            <strong>${esc(noTimetableText(ds.ended))}</strong>
+            <p>${esc(r.agency)} has not published later times. Check with them before you travel.</p>
+          </div>
+        </div>`;
     } else if (!depData?.schedLoaded) {
       rowsHTML = `
         <div class="rd-no-deps">
@@ -4911,15 +4959,15 @@
       : "Board at";
     const lastDepMeta = (!stopClosed && depData?.lastClock && list.length > 0)
       ? `<p class="rd-last-note">Last scheduled departure here today · <span class="num">${esc(depData.lastClock)}</span></p>` : "";
-    const statusFoot = liveStatusLineHTML(feedStatus, "Published timetable");
+    const statusFoot = noTimes ? "" : liveStatusLineHTML(feedStatus, "Published timetable");
 
     return `
       <div class="route-departures-card" id="routeDepsCard">
         <div class="rd-header-bar">
           <h3 class="rd-section-title">Next departures</h3>
-          <span class="rd-live-tag${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled ? " is-alert" : ""}">
+          ${statusBadgeText ? `<span class="rd-live-tag${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled ? " is-alert" : ""}">
             ${heroIsLive ? `<span class="pulse" aria-hidden="true"></span>` : ""}${esc(statusBadgeText)}
-          </span>
+          </span>` : ""}
         </div>
 
         <div class="rd-origin-bar${stopClosed ? " is-closed" : ""}">
@@ -4951,7 +4999,7 @@
             ${rowsHTML}
           </div>
           ${lastDepMeta}
-          <p class="rd-status-foot">${esc(statusFoot)}</p>
+          ${statusFoot ? `<p class="rd-status-foot">${esc(statusFoot)}</p>` : ""}
 
           <div class="rd-footer">
             <button type="button" class="rd-all-deps-btn press" id="rdAllDepsBtn" data-stop="${esc(stop.key || stop.id)}" title="View all routes serving this stop">
@@ -5603,6 +5651,7 @@
   function routeBadgesHTML(r, at = pacificNow()) {
     const w = depTimeSummary(r, at);
     if (!w) return "";
+    if (w.ended) return `<div class="freq-badge-row"><span class="freq-pill headway">${poiIconSVG("calendar", 13)} ${esc(noTimetableText(w.ended))}</span></div>`;
     const headwayText = !w.active ? `No ${w.dayName.toLowerCase()} service`
       : (w.mid_n >= 3 && w.mid) ? `Every ${w.mid} min`
       : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
@@ -6495,12 +6544,13 @@
     const rs = LINES.filter((r) => r && item.cats.includes(r.cat));
     if (!rs.length) return null;
     const med = (xs) => { xs = xs.filter((x) => x != null).sort((a, b) => a - b); return xs.length ? xs[(xs.length - 1) >> 1] : null; };
-    const wk = rs.map((r) => (r.sched && r.sched.weekday) || {});
+    const timed = rs.filter((r) => !timetableOver(r));
+    const wk = timed.map((r) => (r.sched && r.sched.weekday) || {});
     const mid = med(wk.map((w) => (w.mid_n >= 3 ? w.mid : null)));
     const span = med(wk.map((w) => w.span_h));
-    const wkend = rs.filter((r) => r.sched && ((r.sched.saturday && r.sched.saturday.trips) || (r.sched.sunday && r.sched.sunday.trips))).length;
+    const wkend = timed.filter((r) => r.sched && ((r.sched.saturday && r.sched.saturday.trips) || (r.sched.sunday && r.sched.sunday.trips))).length;
     const rail = ["link", "rail", "streetcar", "monorail"].includes(key);
-    return { n: rs.length, unit: rail ? (rs.length === 1 ? "line" : "lines") : rs.length === 1 ? "route" : "routes", mid, span, wkend };
+    return { n: rs.length, unit: rail ? (rs.length === 1 ? "line" : "lines") : rs.length === 1 ? "route" : "routes", mid, span, wkend, timed: timed.length };
   }
   function svcInfoHTML() {
     const P = LINE[theme];
@@ -6517,8 +6567,8 @@
       const bits = [];
       if (s.mid != null && s.mid < 60) bits.push(`Midday about every ${s.mid} min`);
       if (s.span) bits.push(`${bits.length ? "" : "Runs "}${Math.round(s.span)} hours a day`);
-      if (s.wkend === s.n) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
-      else if (s.wkend) bits.push(`${s.wkend} of ${s.n} run weekends`);
+      if (s.wkend && s.wkend === s.timed) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
+      else if (s.wkend) bits.push(`${s.wkend} of ${s.timed} run weekends`);
       else bits.push("weekdays only");
       return bits.join(" · ");
     };
@@ -6711,6 +6761,8 @@
   }
 
   function scheduleTable(r) {
+    const over = timetableOver(r);
+    if (over) return `<p class="hint">${esc(noTimetableText(over))}. The line stays on the map until ${esc(r.agency)} publishes its next timetable.</p>`;
     if (!r.sched) return `<p class="hint">No published schedule table available for this route.</p>`;
     const curSlot = getCurrentSchedSlot();
     const days = [["weekday", "Weekday"], ["saturday", "Sat"], ["sunday", "Sun"]];
@@ -7104,12 +7156,12 @@
       ${r.id.startsWith("wsf-") ? showFerryInfo([...new Set(pats.flatMap((p) => p.stops).filter((id) => /^wsf-\d+$/.test(id)).map((id) => +id.slice(4)))]) : ""}
       <details class="route-schedule-details">
         <summary>Service pattern and timetable</summary>
-        <div class="tiles">
+        ${w?.ended ? "" : `<div class="tiles">
           <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${w?.active && ((w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve)) ? "Every " : ""}${freq}</span></div>
           <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
-        </div>
+        </div>`}
         ${scheduleTable(r)}
-        <p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>
+        ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}
       </details>
       ${hillNotice}`;
     if (pats.length) {
@@ -7307,6 +7359,8 @@
     const sched = nextDepartures(keys, 45, 7200, now) || [];
     if (!live.length && !sched.length) {
       if (!SCHED && !live.length) return "";
+      const over = stopTimetableOver(stopIds);
+      if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       return `<div class="sc-foot">No departures in the next 2 hours · ${esc(liveStatusLineHTML(status, "Published timetable"))}</div>`;
     }
     const sameTrip = (lm, sd) => {
@@ -11631,6 +11685,7 @@
       }
       let catText = "";
       const w = depTimeSummary(r);
+      if (w?.ended) return `<div class="tt-service-info"><span class="tt-cat">${esc(CAT_NAME[r.cat] || "Transit route")}</span><span class="tt-run-pill part-time">${esc(noTimetableText(w.ended))}</span></div>`;
       const midMin = w && w.active && w.mid_n >= 3 ? w.mid : null;
       if (r.cat === "frequent") {
         catText = midMin ? `Frequent Bus · Every ${midMin} min all day` : "Frequent Bus · Every 10–15 min all day";
@@ -12456,6 +12511,19 @@
     tipPos.on = true;
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
   }
+  // the card changed size where it stands (live departures are taller than the timetable they
+  // replace): move it up or left as far as it takes to stay on screen, even while it waits to be
+  // clicked
+  function tipFit() {
+    const tip = $("#tip");
+    if (tip.hidden) return;
+    const x = Math.max(8, Math.min(tipPos.tx, window.innerWidth - tip.offsetWidth - 8));
+    const y = Math.max(8, Math.min(tipPos.ty, window.innerHeight - tip.offsetHeight - 8));
+    if (x === tipPos.tx && y === tipPos.ty) return;
+    tipPos.tx = x; tipPos.ty = y;
+    if (calm()) { tipPos.x = x; tipPos.y = y; }
+    if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
+  }
   function tipStep() {
     const tip = $("#tip");
     tipPos.x += (tipPos.tx - tipPos.x) * 0.38;
@@ -12566,7 +12634,8 @@
     tip.style.width = r0.width + "px"; tip.style.height = r0.height + "px";
     void tip.offsetWidth;
     tip.style.width = r1.width + "px"; tip.style.height = r1.height + "px";
-    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; }, 280);
+    // while it morphs its size is held, so content that arrived meanwhile is measured afterwards
+    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; tipFit(); }, 280);
   }
   function tipHide(now) {
     const tip = $("#tip");
