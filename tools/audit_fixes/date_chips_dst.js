@@ -19,6 +19,8 @@ try {
     $: (s) => (s === "#dirCustomPicker" ? picker : null),
     NOW: null,
     synced: () => {},
+    esc: String,
+    document: { activeElement: null },
   };
   vm.createContext(ctx);
   vm.runInContext(`
@@ -43,7 +45,7 @@ try {
 function tap(now, label) {
   ctx.NOW = now;
   ctx.open();
-  const m = picker.innerHTML.match(new RegExp(`data-preset-date="([\\d-]+)">${label}<`));
+  const m = picker.innerHTML.match(new RegExp(`data-preset-date="([\\d-]+)"[^>]*>${label}<`));
   if (!m) { console.log("SETUP_FAILURE no chip " + label); process.exit(2); }
   const button = { id: "", dataset: { presetDate: m[1] } };
   ctx.handleCustomPickerClick({ target: { closest: () => button } });

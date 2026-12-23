@@ -132,6 +132,7 @@ async function run() {
       };
       const wl = one([{ route: raw77 }], 1, 'Route 77 suspended');
       T.load(wl);
+      out.scope.others = (A.stopIndex(stopId).routes || []).length > 1;
       out.scope.wholeButRunning = T.isRouteSuspended(r77, 3);
       T.load(one([{ route: raw77 }], 1, 'Route 77 trip to Downtown scheduled at 3:43 PM from Sand Point Way NE & 40th Ave NE (SB) is not operating today.'));
       out.scope.cancelRow = [!!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 43 * 60), !!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 58 * 60),
@@ -151,7 +152,7 @@ async function run() {
       S.trip.kind === 'trip' && S.trip.label === '1 trip cancelled' && !S.trip.route && S.tripFrom.kind === 'trip' && !S.tripFrom.route && S.tripFrom.stop === '', JSON.stringify([S.trip, S.tripFrom]));
     check('two trip ids read "2 trips cancelled"', S.tripIds.kind === 'trip' && S.tripIds.label === '2 trips cancelled' && !S.tripIds.route, JSON.stringify(S.tripIds));
     check('a relocated stop reads "Stop moved": the stop is moved, not closed, and the route runs', S.moved.kind === 'moved' && S.moved.label === 'Stop moved' && S.moved.stop === 'moved' && !S.moved.route, JSON.stringify(S.moved));
-    check('several stops skipped read "3 stops skipped" and close those stops only', S.skipped.kind === 'stops' && S.skipped.label === '3 stops skipped' && S.skipped.stop === 'closed' && !S.skipped.route, JSON.stringify(S.skipped));
+    check('stops one route skips read "3 stops skipped" and stay open for the other routes there', S.skipped.kind === 'stops' && S.skipped.label === '3 stops skipped' && S.skipped.stop === (S.others ? '' : 'closed') && !S.skipped.route, JSON.stringify(S.skipped));
     check('a detour reads "Detour" and keeps the route', S.detour.kind === 'detour' && !S.detour.route, JSON.stringify(S.detour));
     check('a shuttle for part of the line is part of the line, not the route', S.segment.kind === 'segment' && !S.segment.route, JSON.stringify(S.segment));
     check('a whole-route suspension strikes the route out while no bus runs', S.whole.kind === 'route' && S.whole.route === true, JSON.stringify(S.whole));

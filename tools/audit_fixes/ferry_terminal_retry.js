@@ -15,7 +15,7 @@ function load() {
   const src = fs.readFileSync(path.join(process.env.CANDIDATE_ROOT || process.cwd(), 'web', 'app.js'), 'utf8');
   const clock = { now: 1_000_000 };
   const calls = [];
-  const box = { dataset: { terminals: '3,7' }, innerHTML: '', querySelectorAll: () => [] };
+  const box = { dataset: { terminals: '3,7' }, innerHTML: '', querySelectorAll: () => [], contains: () => false };
   const ctx = {
     Date: class extends Date { static now() { return clock.now; } },
     document: { hidden: false },

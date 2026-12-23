@@ -32,12 +32,12 @@ function fixture(cached = null) {
   const elements = new Map();
   const $ = (sel) => {
     if (!elements.has(sel)) {
-      elements.set(sel, { value: '', hidden: false, style: {}, classList: { toggle: noop, remove: noop }, focus() { focus.push(sel); } });
+      elements.set(sel, { value: '', hidden: false, style: {}, classList: { toggle: noop, remove: noop }, setAttribute: noop, contains: () => false, focus() { focus.push(sel); } });
     }
     return elements.get(sel);
   };
   const ctx = vm.createContext({
-    $, SCHED: true, userCoords: cached, dirOrigin: null, dirDest: null, panelView: 'map',
+    $, document: { activeElement: null }, SCHED: true, userCoords: cached, dirOrigin: null, dirDest: null, panelView: 'map',
     mapPickField: null, dirActiveField: null, tripSerial: 0, currentDirSuggestions: [], dirDebounceTimer: null,
     map: { getCanvas: () => ({ style: {} }) },
     navigator: { geolocation: { getCurrentPosition(success, failure) { pending.push({ success, failure }); } } },
@@ -45,7 +45,7 @@ function fixture(cached = null) {
     searchLocalStopsAndPois: () => [{ kind: 'station', name: 'Northgate', desc: 'Light rail / rail station', lat: 47.70, lon: -122.32 }],
     getPlaceBadge: () => ({ label: 'Station' }), paintDirSuggestions: noop,
     setPanelShell: noop, closeTripPlanner: noop, syncDirTimeControls: noop, openSheet: noop, renderTripPlanView: noop,
-    showToast: (m) => toasts.push(m),
+    showToast: (m) => toasts.push(m), announce: noop,
     executeTripPlan() { plans.push(ctx.dirOrigin); },
   });
   vm.runInContext(code, ctx);

@@ -9,7 +9,7 @@ const extract=(start,end)=>{
  return source.slice(from,to);
 };
 const nearest=extract('    const nearest = (feats, pt) => {','    const pickVehicle =');
-const click=extract('    map.on("click", (e) => {','      // a number on a route tag opens that route;');
+const click=extract('    map.on("click", (e) => {','      // a bike line squarely under the pointer');
 
 function tap({inside,place=true,distance=0,station=false,cardOpens=true}) {
  const actions=[],vehicle={properties:{id:'fixture-vehicle'},geometry:{coordinates:[distance,0]}};
@@ -27,12 +27,13 @@ function tap({inside,place=true,distance=0,station=false,cardOpens=true}) {
  const context={map,byMouse:false,selected:null,cur:null,mapPickField:null,dirActiveField:null,
   enabled:new Set(['pois']),DESTINATION_LAYER_IDS:['destinations-hit'],BASE_POI_LAYER_IDS:['poi13'],KEY_DESTINATIONS:[],
   tipHide(){},closePopup(){},showLens(){},isNarrow:()=>false,
-  tagAt:()=>inside==null?null:{inside,item:{r:0}},
+  tagAt:()=>inside?{inside,item:{r:0}}:null,
   vehAt:(_,radius)=>distance<=radius?[vehicle]:[],
   openVehicleFeature:feature=>{assert.equal(feature,vehicle);actions.push(cardOpens?'vehicle':'vehicle-attempt');return cardOpens},
   mapPoiFromFeature:feature=>feature||null,
   showMapPoiPopup:()=>actions.push('place'),
   selectStop:id=>{assert.equal(id,'fixture-station');actions.push('station')},
+  hitLayers:()=>['stops'],LINES:[{id:'fixture-route'}],selectRoute:id=>{assert.equal(id,'fixture-route');actions.push('route tag')},
   pushAfterHitTests:()=>actions.push('continue')
  };
  vm.runInNewContext(nearest+'\n'+click+'pushAfterHitTests();\n});',context);
@@ -43,11 +44,11 @@ function tap({inside,place=true,distance=0,station=false,cardOpens=true}) {
 
 assert.deepEqual(tap({inside:false}),['vehicle'],
  'BUG_REPRODUCED: a direct badge tap between route-tag cells was handled as a place tap');
-assert.deepEqual(tap({inside:true,place:false}),['continue'],'An exact route tag must keep its route handler');
+assert.deepEqual(tap({inside:true}),['route tag'],'An exact route tag opens its route, even over a place and beside a badge');
 assert.deepEqual(tap({inside:false,station:true}),['station'],'A direct station hit keeps precedence');
 assert.deepEqual(tap({distance:16,place:false}),['continue'],'A badge beside a band must leave the band handler active');
 assert.deepEqual(tap({distance:16}),['place'],'A real place with no direct badge remains tappable');
-assert.deepEqual(tap({distance:7}),['vehicle'],'A returned badge exactly at the cutoff is a direct hit');
-assert.deepEqual(tap({distance:7.5}),['place'],'A returned badge just outside the direct cutoff does not take the place tap');
+assert.deepEqual(tap({distance:8}),['vehicle'],'A badge exactly at the cutoff hovering uses is a direct hit');
+assert.deepEqual(tap({distance:8.5}),['place'],'A badge just outside the cutoff does not take the place tap');
 assert.deepEqual(tap({distance:0,cardOpens:false}),['vehicle-attempt','place'],'If the direct badge card fails to open, the click falls through to the place');
-console.log('REGRESSION_PASS: badge, route tag, station, band and place priorities, the 7 px cutoff, and place fallback after a failed vehicle card.');
+console.log('REGRESSION_PASS: badge, route tag, station, band and place priorities, the 8 px cutoff, and place fallback after a failed vehicle card.');

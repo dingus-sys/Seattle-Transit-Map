@@ -19,6 +19,7 @@ function load(saved) {
       chips.clear();
       for (const m of html.matchAll(/<button[^>]*data-f="([^"]*)"([^>]*)aria-pressed="(\w+)"/g)) {
         const chip = { dataset: { f: m[1], special: /data-special/.test(m[2]) ? '1' : undefined }, pressed: m[3] === 'true',
+          classList: { toggle() {} }, setAttribute(k, v) { if (k === 'aria-pressed') chip.pressed = v === 'true'; },
           addEventListener(type, fn) { if (type === 'click') chip.click = fn; } };
         chips.set(m[1], chip);
       }
