@@ -78,6 +78,7 @@ node tools/test_hover_release.js              # 7 checks: the old highlight lets
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
                                               #   every edge the route is drawn on, real mouse moves light the whole route
 node tools/test_hover_trace.js                # 4 checks: pointer walked along 128/8/106/5 never lets go or goes street-only
+                                              #   (no reachable card may be in the way: see Gotchas)
 node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
@@ -136,7 +137,7 @@ python3 tools/near.py -122.15 47.58 250       # network segments near a point
 
 Tile requests to openfreemap are blocked in the tests on purpose, so they use the bundled tiles.
 Test hooks: `window.__map` (MapLibre) and `window.__atlas` (`rebuild`, `idle()`, `lastFeats()`,
-`liveState()`, `alerts()`, `wsfState()`, `engineInit`, `lastParams`).
+`liveState()`, `alerts()`, `wsfState()`, `engineInit`, `lastParams`), and `window.__atlasPlainCards`.
 
 **The loop that has worked every round:** change code, rebuild, take screenshots of the exact
 places in question (and a few other busy places, to catch side effects) and look at them, run
@@ -449,6 +450,14 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   check read the tile cache before the page had saved the street detail, and passed or failed by luck).
 - `tools/stress_test_routing.js` and others eval slices of `app.js` (e.g. from `depTimeSummary` to
   `routeTitle`): a helper such a function calls has to live inside the slice.
+- A test that walks the pointer along a line to see what the line lights sets `window.__atlasPlainCards`
+  (every card only follows the pointer). A reachable card (a stop's opens down-right of the pointer)
+  takes the pointer and lights the route of the row under it, and in its bridge (`inTipBridge`) the hover
+  freezes, so the walk judges the card, or nothing. Dec 23: `test_hover_trace.js` scored 65-83 of 83 by
+  which departure was listed where (67 needed); letting the pointer through the card with CSS alone gave
+  83/83 even with the line picker switched off.
+  It also waits a frame after each move (`requestAnimationFrame`): the app handles a move on the next
+  frame, which in headless Chromium often takes longer than 40 ms, so a timed wait reads stale state.
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
