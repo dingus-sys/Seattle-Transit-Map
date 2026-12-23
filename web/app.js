@@ -12085,6 +12085,7 @@
       cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions") focusOff(); highlightStop(null);
       setTrailHoverName(null);
     });
+    map.on("rotate", pointCone); // the user can turn the map (Shift + arrow keys) while following
     map.on("dragstart", () => {
       if (locateMode !== "idle") {
         locateMode = "idle";
@@ -13223,46 +13224,49 @@
   let userCoords = null;
   let userMarker = null;
   let currentHeading = null;
+  let coneAngle = null; // the cone's rotation as last set, not wrapped to 0-360
   let orientationListening = false;
+
+  // The location dot stays upright on screen, so its cone turns by the heading less the map's
+  // bearing. The angle carries on from the last one by the shorter way (359 to 1 is +2, not -358),
+  // or the CSS transition would swing the cone round the whole circle.
+  function pointCone() {
+    if (!userMarker || currentHeading == null) return;
+    const el = userMarker.getElement();
+    el.classList.add("has-heading");
+    const target = currentHeading - map.getBearing();
+    coneAngle = coneAngle == null ? target : coneAngle + ((((target - coneAngle) % 360) + 540) % 360 - 180);
+    el.querySelector(".user-heading-cone").style.transform = `rotate(${coneAngle}deg)`;
+  }
 
   function updateHeadingCone(heading) {
     if (heading == null || isNaN(heading)) return;
     currentHeading = heading;
-    if (userMarker) {
-      const el = userMarker.getElement();
-      el.classList.add("has-heading");
-      const cone = el.querySelector(".user-heading-cone");
-      if (cone) cone.style.transform = `rotate(${heading}deg)`;
-    }
-    if (locateMode === "compass" && map) {
-      map.setBearing(heading);
-    }
+    if (locateMode === "compass" && map) map.setBearing(heading);
+    pointCone();
   }
 
+  // Only a compass-referenced reading is a heading: Safari's webkitCompassHeading, or an alpha
+  // marked absolute. A plain alpha counts from wherever the phone happened to start.
   function handleOrientation(e) {
-    let heading = null;
-    if (e.webkitCompassHeading != null) {
-      heading = e.webkitCompassHeading;
-    } else if (e.absolute && e.alpha != null) {
-      heading = (360 - e.alpha) % 360;
-    } else if (e.alpha != null) {
-      heading = (360 - e.alpha) % 360;
-    }
-    updateHeadingCone(heading);
+    if (e.webkitCompassHeading != null) updateHeadingCone(e.webkitCompassHeading);
+    else if (e.absolute && e.alpha != null) updateHeadingCone((360 - e.alpha) % 360);
   }
 
   function startOrientation() {
     if (orientationListening) return;
     orientationListening = true;
-    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-      DeviceOrientationEvent.requestPermission().then((res) => {
-        if (res === "granted") {
-          window.addEventListener("deviceorientation", handleOrientation, true);
-        }
-      }).catch(() => {});
-    } else {
+    // Chromium sends the compass-referenced alpha only on the "absolute" event; Safari has no such
+    // event and adds webkitCompassHeading to the plain one
+    const listen = () => {
       window.addEventListener("deviceorientationabsolute", handleOrientation, true);
       window.addEventListener("deviceorientation", handleOrientation, true);
+    };
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      // true asks for the magnetometer too: without it Chromium never sends the absolute event
+      DeviceOrientationEvent.requestPermission(true).then((res) => { if (res === "granted") listen(); }).catch(() => {});
+    } else {
+      listen();
     }
   }
 
@@ -13274,6 +13278,7 @@
     orientationListening = false;
     userCoords = null;
     currentHeading = null;
+    coneAngle = null;
     if (userMarker) { userMarker.remove(); userMarker = null; }
   }
 
@@ -13287,6 +13292,7 @@
       el.className = "user-marker";
       el.innerHTML = '<div class="user-heading-cone"></div><div class="user-marker-pulse"></div><div class="user-marker-dot"></div>';
       userMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
+      pointCone(); // the compass may have answered before the first fix
     } else {
       userMarker.setLngLat([lng, lat]);
     }

@@ -102,6 +102,9 @@ node tools/test_timetable_over.js             # 12 checks: past an agency's publ
                                               #   there is no timetable, and no date borrows their trips
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
+node tools/test_heading_cone.js               # 14 checks: faked compass readings: the location dot's cone is drawn at
+                                              #   heading less map bearing (follow, compass, turned map), turns the short
+                                              #   way across north, and ignores relative (non-compass) readings
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
