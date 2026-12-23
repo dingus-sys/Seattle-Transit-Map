@@ -502,6 +502,8 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
 - Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
   (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- A feed's host can hand GitHub an old copy (Clallam: caches may keep it a year). `download` asks again under a
+  respelled address when the answer's `Age` is over a day.
 - Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
   OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
   OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
