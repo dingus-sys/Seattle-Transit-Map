@@ -202,7 +202,7 @@
   const enabled = new Set();
   const savedLayers = store.get("layers4", null) || store.get("layers3", null) || store.get("layers2", null);
   LAYERS.forEach((l) => {
-    if (savedLayers ? (savedLayers.includes(l.key) || (l.key === "trails" && !store.get("layers3", null)) || (l.key === "pois" && !store.get("layers4", null))) : l.on) enabled.add(l.key);
+    if (savedLayers ? (savedLayers.includes(l.key) || (l.key === "trails" && !store.get("layers3", null) && !store.get("layers4", null)) ||(l.key === "pois" && !store.get("layers4", null))) : l.on) enabled.add(l.key);
   });
   let selected = null;
   let placeMarker = null;
@@ -5746,7 +5746,7 @@
         const back = filterMemory[grp.title] || grp.items.filter((l) => l.on).map((l) => l.key);
         (back.length ? back : grp.items.map((l) => l.key)).forEach((k) => enabled.add(k));
       }
-      store.set("layers2", [...enabled]);
+      store.set("layers4", [...enabled]);
       applyLayerToggles();
       renderLive();
       if (!selected && panelView === "home") showHome(true);
@@ -6431,7 +6431,7 @@
       for (const l of LAYERS) if (l.on) enabled.add(l.key);
       Object.assign(settings, SETTINGS_DEFAULT);
       restyleStops();
-      store.set("layers2", [...enabled]);
+      store.set("layers4", [...enabled]);
       store.set("settings", settings);
       applyLayerToggles();
       renderLive();
@@ -6497,7 +6497,7 @@
         if (v) enabled.add(key); else enabled.delete(key);
         li.classList.toggle("off", !v);
         input.checked = v;
-        store.set("layers2", [...enabled]);
+        store.set("layers4", [...enabled]);
         applyLayerToggles();
         body().querySelector(".view-head").innerHTML = layersHead();
         bindReset();
@@ -7812,7 +7812,7 @@
     if (!f || !f.geometry) return;
     if (!enabled.has("trails")) {
       enabled.add("trails");
-      store.set("layers3", [...enabled]);
+      store.set("layers4", [...enabled]);
       applyLayerToggles();
     }
     const b = f.properties.b;
@@ -13159,7 +13159,7 @@
       toggle.checked = enabled.has("live");
       toggle.addEventListener("change", () => {
         if (toggle.checked) enabled.add("live"); else enabled.delete("live");
-        store.set("layers2", [...enabled]);
+        store.set("layers4", [...enabled]);
         applyLayerToggles();
         updateLiveHud();
       });
