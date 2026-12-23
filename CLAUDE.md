@@ -71,8 +71,9 @@ Run them from the repo root with the site served on :8765:
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
-node tools/test_hover_cards.js                # 16 checks: +N tag & stop safe bridge micro-traversals, a card live
-                                              #   departures made taller stays on screen
+node tools/test_hover_cards.js                # 27 checks: +N tag & stop safe bridge micro-traversals, a card live
+                                              #   departures made taller stays on screen, a card grows in without
+                                              #   crossing a still pointer (animations on)
 node tools/test_hover_dim.js                  # 11 checks: hover fades the rest to 0.5 (0.32 for dashed routes), selection's 0.38 wins
 node tools/test_hover_release.js              # 7 checks: the old highlight lets go within a few frames (limits in frames)
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
@@ -447,6 +448,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
+- The hover card (`#tip`) is placed with the `translate` property, never `transform`: CSS applies `scale`
+  (its grow-in and fade-out) on top of `transform` and scaled the position with it. A new card is placed
+  before its first frame (`tipPlace`), or it spends that frame where the last card was (Dec 22).
 - The `route`/`line` filters, tags and layers read feature properties set in `geom.js`
   (`r, cat, e, zu, wm, cm, hm, sh, ws, n, g, c, s, d, h, ar`); change both sides together.
 - After a pipeline run, check the `match_shapes` line: it should match about 667 of 680 shapes.

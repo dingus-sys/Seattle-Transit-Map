@@ -12507,7 +12507,9 @@
     if (tipLock) return;
     tipPos.tx = Math.max(8, Math.min(ev.clientX + off, window.innerWidth - tip.offsetWidth - 8));
     tipPos.ty = Math.max(8, Math.min(ev.clientY + off, window.innerHeight - tip.offsetHeight - 8));
-    if (!tipPos.on || calm()) { tipPos.x = tipPos.tx; tipPos.y = tipPos.ty; }
+    // a new card is placed now, before it is first drawn: left to the next frame, it spent that frame
+    // where the last card had been, sometimes on top of the pointer
+    if (!tipPos.on || calm()) { tipPos.x = tipPos.tx; tipPos.y = tipPos.ty; tipPlace(); }
     tipPos.on = true;
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
   }
@@ -12524,11 +12526,15 @@
     if (calm()) { tipPos.x = x; tipPos.y = y; }
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
   }
+  // `translate`, never `transform`: CSS applies `scale` (.tip-enter, .tip-leaving) on top of
+  // `transform`, so it scaled the position too and the card swooped in from the upper left
+  function tipPlace() {
+    $("#tip").style.translate = `${tipPos.x.toFixed(1)}px ${tipPos.y.toFixed(1)}px`;
+  }
   function tipStep() {
-    const tip = $("#tip");
     tipPos.x += (tipPos.tx - tipPos.x) * 0.38;
     tipPos.y += (tipPos.ty - tipPos.y) * 0.38;
-    tip.style.transform = `translate3d(${tipPos.x.toFixed(1)}px, ${tipPos.y.toFixed(1)}px, 0)`;
+    tipPlace();
     tipRAF = Math.abs(tipPos.tx - tipPos.x) + Math.abs(tipPos.ty - tipPos.y) > 0.3 ? requestAnimationFrame(tipStep) : 0;
   }
   // route numbers on a live card: pointing at one shows that route on the map, leaving them
