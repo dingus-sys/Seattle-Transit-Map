@@ -136,13 +136,43 @@ PERIODS = [  # (key, label, start hour, end hour)
 ]
 
 
+def respelled(url, day):
+    """The same address written another way for each day: some letters of the file name percent-encoded."""
+    head, name = url.rsplit("/", 1)
+    bits, out = day.toordinal(), ""
+    for ch in name:
+        if ch.isalpha():
+            out += f"%{ord(ch):02X}" if bits & 1 else ch
+            bits >>= 1
+        else:
+            out += ch
+    return f"{head}/{out}"
+
+
+def download(url, today=None):
+    """A feed's bytes. One that comes from a download cache's old copy is asked for again under another spelling
+    of its address, which the cache doesn't know: Clallam's host lets caches keep a file for a year and drops
+    any ?query, so GitHub was still given its September timetable on Dec 23, two weeks after a new one."""
+    def get(u):
+        req = urllib.request.Request(u, headers={"User-Agent": "puget-sound-transit-map build"})
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return r.read(), r.headers.get("Age") or ""
+    data, age = get(url)
+    if age.isdigit() and int(age) > 86400 and "?" not in url:
+        try:
+            fresh = get(respelled(url, today or service_today()))[0]
+            zipfile.ZipFile(io.BytesIO(fresh))
+            return fresh
+        except Exception as e:
+            print(f"  ! {url}: kept a copy {int(age) // 86400} days old ({e})")
+    return data
+
+
 def fetch(url, dest):
     last_err = None
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "puget-sound-transit-map build"})
-            with urllib.request.urlopen(req, timeout=180) as r:
-                data = r.read()
+            data = download(url)
             zipfile.ZipFile(io.BytesIO(data))  # must be a valid zip
             with open(dest, "wb") as f:
                 f.write(data)

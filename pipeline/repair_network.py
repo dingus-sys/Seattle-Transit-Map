@@ -20,6 +20,43 @@ from merge_parallel import merge_parallel_copies
 from restore_turnarounds import restore_turnarounds
 
 
+def drop_wrong_twins(g, routes, far=150.0, near=100.0, step=20.0):
+    """Take a route off a stretch it doesn't use when it is also drawn on the one it does.
+
+    Two streets between the same two junctions (166th beside I-5 at Swamp Creek) can both be
+    given to a route that runs on one of them. Of two edges with the same ends, a route leaves
+    the one that strays more than `far` from its own path if the other stays within `near`.
+    """
+    twins, dropped = {}, []
+    for k, e in g.edges.items():
+        twins.setdefault(frozenset((e["a"], e["b"])), []).append(k)
+    for keys in twins.values():
+        if len(keys) < 2:
+            continue
+        for slug in sorted(set().union(*(g.edges[k]["lines"] for k in keys))):
+            mine = [k for k in keys if slug in g.edges[k]["lines"]]
+            if len(mine) < 2 or slug not in routes:
+                continue
+            off = {}
+            for k in mine:
+                line = LineString(g.edges[k]["c"])
+                ds = np.append(np.arange(0, line.length, step), line.length)
+                off[k] = float(shapely.distance(shapely.line_interpolate_point(line, ds), routes[slug]).max())
+            if min(off.values()) > near:
+                continue
+            for k in mine:
+                if off[k] <= far:
+                    continue
+                e = g.edges[k]
+                e["lines"] = e["lines"] - {slug}
+                if "order" in e:
+                    e["order"] = [s for s in e["order"] if s != slug]
+                dropped.append((slug, round(LineString(e["c"]).length), round(off[k])))
+                if not e["lines"]:
+                    g.remove(k)
+    return dropped
+
+
 def restore_spans(g, routes):
     """Restore large source-path omissions, including branches that have no loose end.
 
@@ -608,6 +645,8 @@ def main():
     if comp_bridged2:
         stretches2, duplicates2, welded2 = merge_parallel_copies(g, mask=mask)
         stretches, duplicates, welded = stretches + stretches2, duplicates + duplicates2, welded + welded2
+    twins = drop_wrong_twins(g, surface)
+    print(f"streets a route was drawn on beside its own: {', '.join(f'{s} ({m} m)' for s, m, _ in twins) or 'none'}", flush=True)
     stubs = prune_route_stubs(g, stops_by_slug)
     pruned_pts = prune_spikes(g)
     print(f"route stubs left by the repairs: {stubs} removed", flush=True)

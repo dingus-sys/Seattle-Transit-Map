@@ -82,6 +82,9 @@ node tools/test_hover_trace.js                # 4 checks: pointer walked along 1
 node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
 node tools/test_smooth_curves.js              # 9 checks: gentle bends are arcs, no BG spike, lines laid out mid-zoom
+node tools/test_pin.js                        # 8 checks: the searched-place pin's tip is on its point, stays there
+                                              #   straight after a pan or zoom, lifts on hover and opens its card;
+                                              #   the location dot stays on its point after a pan
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
@@ -104,6 +107,8 @@ node tools/test_timetable_over.js             # 12 checks: past an agency's publ
 node tools/test_audit_fixes.js                # 11 checks: one per bug the Mac audit fixed (tools/audit_fixes/), three at a time
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
+node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
+node tools/test_day_and_saved_trip.js         # 11 checks: "tomorrow" at a clock change; a saved trip's late location
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
 node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
@@ -494,6 +499,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - The hover card (`#tip`) is placed with the `translate` property, never `transform`: CSS applies `scale`
   (its grow-in and fade-out) on top of `transform` and scaled the position with it. A new card is placed
   before its first frame (`tipPlace`), or it spends that frame where the last card was (Dec 22).
+- MapLibre places markers and popups with `transform` on their own element. Never give that element a
+  `transform`, or a transition that covers it: the pin trailed the map 200 px after a 200 px pan and its
+  hover lift never showed (Dec 23). Animate a child (`.place-pin-marker > svg`).
 - The `route`/`line` filters, tags and layers read feature properties set in `geom.js`
   (`r, cat, e, zu, wm, cm, hm, sh, ws, n, g, c, s, d, h, ar`); change both sides together.
 - After a pipeline run, check the `match_shapes` line: it should match about 667 of 680 shapes.
@@ -510,6 +518,8 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
 - Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
   (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- A feed's host can hand GitHub an old copy (Clallam: caches may keep it a year). `download` asks again under a
+  respelled address when the answer's `Age` is over a day.
 - Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
   OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
   OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
