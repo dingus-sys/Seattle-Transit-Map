@@ -11,10 +11,11 @@ Use the theme variables; they switch with light and dark mode, so a component ne
 
 | Variable | Light | Dark | For |
 |---|---|---|---|
-| `--ink`, `--ink-2`, `--muted` | #1d1d1f, #3a3a3c, #6e6e73 | #f5f5f7, #e5e5ea, #98989d | text, strongest to weakest |
-| `--accent` | #007aff | #0a84ff | links, focus, the chosen control |
-| `--live-fg` / `--live-bg` | #15803d | #4ade80 | real-time times and the live marker |
-| `--warn-fg` / `--warn-bg` | #b45309 | #fbbf24 | delays, moved stops, stale data |
+| `--ink`, `--ink-2`, `--muted` | #1d1d1f, #3a3a3c, #636368 | #f5f5f7, #e5e5ea, #a1a1a6 | text, strongest to weakest |
+| `--accent` | #0062cc | #4aa3ff | links, focus, the chosen control |
+| `--accent-fill` | #0062cc | #0a6fdc | a filled button under white text |
+| `--live-fg` / `--live-bg` | #12733a | #4ade80 | real-time times and the live marker |
+| `--warn-fg` / `--warn-bg` | #a04607 | #fbbf24 | delays, moved stops, stale data |
 | `--cancel-fg` / `--cancel-bg` | #b91c1c | #ff6b7f | cancelled trips, closures |
 | `--fill`, `--fill-2` | grey at 12% / 20% | 24% / 34% | control and chip backgrounds |
 | `--panel-bg`, `--panel-sub`, `--panel-border`, `--hair` | | | the side panel and its rows |
