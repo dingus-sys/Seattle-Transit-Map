@@ -278,7 +278,7 @@ async function run() {
       const now = Date.now();
       const arrivalsAndDepartures = [0, 1, 2, 3].map((i) => ({ routeId: route, tripHeadsign: 'Interlaken Park Via East Madison Street', departureEnabled: true,
         predicted: true, predictedDepartureTime: now + (i + 1) * 240000, scheduledDepartureTime: now + (i + 1) * 240000,
-        vehicleId: `1_83238${i}`, occupancyStatus: 'MANY_SEATS_AVAILABLE', lastUpdateTime: now - 150000 }));
+        vehicleId: `1_832${i}`, occupancyStatus: 'MANY_SEATS_AVAILABLE', lastUpdateTime: now - 150000 }));
       r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify({ code: 200, currentTime: now, data: { entry: { arrivalsAndDepartures } } }) });
     });
     await tall.goto(SITE + '/index.html', { waitUntil: 'load' });
@@ -302,7 +302,7 @@ async function run() {
       await tall.waitForTimeout(400);
       const box = () => tall.evaluate(() => { const r = document.querySelector('#tip').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; });
       const before = await box();
-      await tall.waitForFunction(() => /#832380/.test(document.querySelector('#tip').innerText), null, { timeout: 8000 });
+      await tall.waitForFunction(() => /#8320/.test(document.querySelector('#tip').innerText), null, { timeout: 8000 });
       await tall.waitForTimeout(600);
       const after = await box();
       check('The live departures made the card taller', after.height > before.height + 4, `${Math.round(before.height)} -> ${Math.round(after.height)}`);
