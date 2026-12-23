@@ -100,6 +100,8 @@ node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus s
                                               #   a bus waiting at a stop with no heading still points the way it goes
 node tools/test_timetable_over.js             # 12 checks: past an agency's published timetable its routes stay, say
                                               #   there is no timetable, and no date borrows their trips
+node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
+                                              #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
@@ -399,6 +401,12 @@ agency's predicted departures (OneBusAway `arrivals-and-departures-for-stop`, on
 WSDOT access code and is called with JSONP. Places (parks, schools, museums, zoo...) come from
 the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEEP`
 (`build_basemap.py`). Highway shields work from the bundled tiles too.
+- OneBusAway names a "vehicle" for a trip even with no bus on it (Dec 22: "Live · #block_15105_schedBasedVehicle"):
+  `..._schedBasedVehicle` (a prediction engine's stand-in, timed from the timetable) or the trip's block number
+  (Metro's 7 digits, Community Transit's `H:123:...`), neither with a position; Link trains report tracking keys
+  (`942.539186`) that are really tracked. Only a number painted on a bus is shown (`busNumber`, 1-5 digits), and
+  `standInVehicle` says there is no bus behind an id (`readDeparture`, `pollLive`). Such a departure reads
+  Scheduled/Estimated, not Live, unless the agency's feed has moved a block-number time off the timetable.
 - Live vehicles ride their route (`placeOnPath`): each fix is matched to the route's schedule
   patterns (direction from the last fix and the GPS bearing; bearing 0 means unknown; most buses
   send none, so also the stop it is at or heading to, from the feed's `stop_id` or OneBusAway's
