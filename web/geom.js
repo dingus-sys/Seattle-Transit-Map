@@ -202,7 +202,8 @@ const KCTMGeom = (() => {
       const sin = Math.abs(ax * by - ay * bx) / (la * lb), dot = ax * bx + ay * by;
       const cx = b[0] - a[0], cy = b[1] - a[1], L = Math.hypot(cx, cy) || 1;
       const dev = Math.abs(cx * (a[1] - p[1]) - (a[0] - p[0]) * cy) / L;
-      if (dot > 0 && sin < 0.02 && dev < tol) continue;
+      // (a bend this gentle, a third of the tolerance off the chord, can't be seen)
+      if (dot > 0 && ((sin < 0.02 && dev < tol) || (sin < 0.12 && dev < 0.35 * tol))) continue;
       out.push(p);
     }
     out.push(pts[pts.length - 1]);
