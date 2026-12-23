@@ -445,6 +445,10 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   check read the tile cache before the page had saved the street detail, and passed or failed by luck).
 - `tools/stress_test_routing.js` and others eval slices of `app.js` (e.g. from `depTimeSummary` to
   `routeTitle`): a helper such a function calls has to live inside the slice.
+- Browser tests served on :8765 get real live data: the key proxy allows that origin, and requests that go
+  through the service worker skip Playwright's `page.route`. A test that must not see it needs
+  `serviceWorkers: 'block'` and a route abort for `*.workers.dev` (Dec 23: live departures changed a stop
+  card's height and failed `test_hover_trace.js` on CI).
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
