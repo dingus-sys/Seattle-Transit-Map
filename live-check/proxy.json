@@ -1,0 +1,40 @@
+{
+ "checked_utc": "2026-12-23T03:05:43Z",
+ "feeds": [
+  {
+   "feed": "King County Metro",
+   "http": 200,
+   "vehicles": 525,
+   "newest_fix_age_s": 81
+  },
+  {
+   "feed": "Sound Transit",
+   "http": 200,
+   "vehicles": 114,
+   "newest_fix_age_s": 22
+  },
+  {
+   "feed": "Skagit Transit",
+   "http": 200,
+   "vehicles": 19,
+   "newest_fix_age_s": 19
+  },
+  {
+   "feed": "WSF ferries (OneBusAway)",
+   "http": 200,
+   "vehicles": 17,
+   "on_a_trip": 12,
+   "newest_fix_age_s": 56
+  },
+  {
+   "feed": "WSF vessel locations (WSDOT)",
+   "http": 200,
+   "vehicles": 21,
+   "in_service": 17
+  },
+  {
+   "feed": "Request with no allowed origin (should be refused)",
+   "http": 403
+  }
+ ]
+}
