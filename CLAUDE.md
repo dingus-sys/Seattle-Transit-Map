@@ -81,6 +81,9 @@ node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every st
 node tools/test_hover_trace.js                # 4 checks: pointer walked along 128/8/106/5 never lets go or goes street-only
 node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
+node tools/test_pin.js                        # 8 checks: the searched-place pin's tip is on its point, stays there
+                                              #   straight after a pan or zoom, lifts on hover and opens its card;
+                                              #   the location dot stays on its point after a pan
 node tools/test_bikes.js                      # 33 checks over 8 areas: bike lines flush and parallel beside the bands at
                                               #   3 zooms, hover/tap light the whole bike route and dim the rest (a tap's
                                               #   fade stays with the pointer off the map), let go
@@ -480,6 +483,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - The hover card (`#tip`) is placed with the `translate` property, never `transform`: CSS applies `scale`
   (its grow-in and fade-out) on top of `transform` and scaled the position with it. A new card is placed
   before its first frame (`tipPlace`), or it spends that frame where the last card was (Dec 22).
+- MapLibre places markers and popups with `transform` on their own element. Never give that element a
+  `transform`, or a transition that covers it: the pin trailed the map 200 px after a 200 px pan and its
+  hover lift never showed (Dec 23). Animate a child (`.place-pin-marker > svg`).
 - The `route`/`line` filters, tags and layers read feature properties set in `geom.js`
   (`r, cat, e, zu, wm, cm, hm, sh, ws, n, g, c, s, d, h, ar`); change both sides together.
 - After a pipeline run, check the `match_shapes` line: it should match about 667 of 680 shapes.

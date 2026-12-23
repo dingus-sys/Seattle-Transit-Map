@@ -1741,11 +1741,15 @@ td.sched-cell-now {
 .dir-inapp-btn.dest:hover { background: var(--accent); color: #fff; }
 .dir-inapp-btn:active { transform: scale(0.97); }
 
-.place-pin-marker {
-  cursor: pointer; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.35));
-  transition: transform var(--t-base) cubic-bezier(0.34, 1.56, 0.64, 1); will-change: transform;
+/* MapLibre places a marker with `transform` on the element itself, so never ease or write it there:
+   an eased one trails the map after a pan, and a :hover one loses to MapLibre's inline style. The lift
+   is on the drawing inside; `display: block` keeps the element the pin's own height (tip on the point). */
+.place-pin-marker { cursor: pointer; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.35)); }
+.place-pin-marker > svg {
+  display: block; transform-origin: 50% 100%;
+  transition: transform var(--t-base) cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.place-pin-marker:hover { transform: scale(1.18) translateY(-3px); }
+.place-pin-marker:hover > svg { transform: scale(1.18) translateY(-3px); }
 
 .planner-summary-card {
   padding: 12px 14px; background: var(--group); border-radius: var(--r-group);
