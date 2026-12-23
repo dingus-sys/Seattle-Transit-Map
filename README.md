@@ -117,7 +117,7 @@ describe nearby road conditions, without asserting that a bus is detoured. Close
 and out-of-region reports are excluded. Failed refreshes retain recent notices for up to
 15 minutes and show an availability message.
 
-The key does end up in the deployed page, as it must for a browser to call the API directly.
+The keys stay in the live proxy (`worker/`): the deployed page sends its requests through it and holds no key.
 The claude.ai preview can't reach outside servers, so live vehicles show only on the website.
 
 ## How the map is drawn

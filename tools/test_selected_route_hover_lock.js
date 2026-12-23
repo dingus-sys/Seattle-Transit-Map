@@ -98,7 +98,7 @@ const rOwl = {
 };
 
 const htmlOwl = routeBadgesHTML(rOwl, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
-assert(htmlOwl.includes("24 Hours · Night Owl"), "Night Owl route must contain '24 Hours · Night Owl'");
+assert(htmlOwl.includes("24 hours · Night Owl"), "Night Owl route must contain '24 hours · Night Owl'");
 assert(htmlOwl.includes("M6 .278a.768"), "Night Owl route must contain the moon icon");
 
 console.log("✓ Night Owl route correctly displays crescent moon icon");

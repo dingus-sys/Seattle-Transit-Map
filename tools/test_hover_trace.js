@@ -96,7 +96,7 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
     const changes = []; for (let i = 1; i < log.length; i++) if (log[i] !== log[i - 1]) changes.push(i + ':' + log[i]);
     total += changes.length;
     const lost = log.filter((x) => x.startsWith('-|')).length, street = log.filter((x) => x.startsWith('c:')).length;
-    const lit = log.filter((x) => x.includes(rid)).length;
+    const lit = log.filter((x) => x.split('|')[0].includes(rid)).length;
     const ok = !covered && !lost && !street && lit > log.length * 0.8;
     walked++; if (!ok) fails++;
     console.log(`${ok ? 'PASS' : 'FAIL'}: tracing ${rid} keeps it lit (${lit}/${log.length} moments lit, ${lost} let go, ${street} street only${covered ? `, ${covered} with a card in the way` : ''})`);

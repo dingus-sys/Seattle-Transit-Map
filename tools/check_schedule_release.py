@@ -261,6 +261,9 @@ def feed_calendar(path, mapped, exceptions=True):
     starts = ([cal.start_date.min()] if cal is not None and len(cal) else []) + \
         ([cd[cd.exception_type == "1"].date.min()] if cd is not None and (cd.exception_type == "1").any() else [])
     lo = min(starts) if starts else "99999999"
+    sys.path.insert(0, os.path.join(ROOT, "pipeline"))
+    from config import CLOSED  # days the agency says it is closed and its feed doesn't
+    closed = CLOSED.get(os.path.basename(path).split(".")[0], ())
 
     def on(ymd):
         d = ymd_date(ymd)
@@ -271,6 +274,8 @@ def feed_calendar(path, mapped, exceptions=True):
             x = cd[cd.date == ymd]
             sv |= set(x[x.exception_type == "1"].service_id)
             sv -= set(x[x.exception_type == "2"].service_id)
+        if exceptions and ymd in closed:
+            sv = set()
         return frozenset(t for s in sv for t in by_sid.get(s, ()))
     return on, lo
 

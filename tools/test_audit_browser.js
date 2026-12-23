@@ -60,24 +60,17 @@ async function run() {
     check('Annapolis to Bremerton transit offers only real vehicles', Array.isArray(water.options));
     check('a walk across Lake Washington or Sinclair Inlet is refused, a city walk is not', water.landOk && water.lakeBlocked && water.inletBlocked);
 
-    // ---- 5, 22: ferry cards keep to their own route, labelled by their own operator
-    const ferry = await page.evaluate(async () => {
+    // ---- 22: ferry rows carry no repeated operator tag (keep Bainbridge sailings check under fixed AM clock below)
+    const noRowTag = await page.evaluate(async () => {
       const A = window.__atlas;
       const stops = await fetch('data/stops.json').then((r) => r.json());
       const col = stops.stations.find((s) => /colman/i.test(s.name));
-      const bi = A.routeById('wsf-seattle-bainbridge-island'), br = A.routeById('wsf-seattle-bremerton');
       const stop = A.stopIndex(col.id);
-      const rows = A.routeDeparturesFor(bi, stop, (bi.patterns || [])[0]);
       const kt = A.routeById('kt-seattle-bremerton'), wsf = A.routeById('wsf-seattle-bremerton');
       const card = (r) => A.routeDeparturesCardHTML(r, stop, (r.patterns || [])[0], { list: [{ t: 600, isLive: false, toName: 'Bremerton', timeText: '10 min' }] });
-      return {
-        rows: rows.list.map((d) => d.toName), n: rows.list.length,
-        // the operator shows once in the route header, not as a tag on every departure row
-        noRowTag: ![kt, wsf].some((r) => /class="rd-agency|WSF Ferry|KITSAP|METRO BUS/i.test(card(r))),
-      };
+      return ![kt, wsf].some((r) => /class="rd-agency|WSF Ferry|KITSAP|METRO BUS/i.test(card(r)));
     });
-    check('the Bainbridge route card at Colman Dock lists only Bainbridge sailings', ferry.n === 0 || ferry.rows.every((n) => !/bremerton/i.test(n)), JSON.stringify(ferry.rows));
-    check('departure rows carry no repeated operator tag (Kitsap fast ferry, WSF Bremerton)', ferry.noRowTag);
+    check('departure rows carry no repeated operator tag (Kitsap fast ferry, WSF Bremerton)', noRowTag);
 
     // ---- 17: Night Owl comes from trips running between midnight and 5 AM
     const owl = await page.evaluate(() => {
@@ -139,6 +132,7 @@ async function run() {
       };
       const wl = one([{ route: raw77 }], 1, 'Route 77 suspended');
       T.load(wl);
+      out.scope.others = (A.stopIndex(stopId).routes || []).length > 1;
       out.scope.wholeButRunning = T.isRouteSuspended(r77, 3);
       T.load(one([{ route: raw77 }], 1, 'Route 77 trip to Downtown scheduled at 3:43 PM from Sand Point Way NE & 40th Ave NE (SB) is not operating today.'));
       out.scope.cancelRow = [!!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 43 * 60), !!T.cancelledAt(r77, 'Sand Point Way NE & 40th Av NE', 15 * 3600 + 58 * 60),
@@ -158,7 +152,7 @@ async function run() {
       S.trip.kind === 'trip' && S.trip.label === '1 trip cancelled' && !S.trip.route && S.tripFrom.kind === 'trip' && !S.tripFrom.route && S.tripFrom.stop === '', JSON.stringify([S.trip, S.tripFrom]));
     check('two trip ids read "2 trips cancelled"', S.tripIds.kind === 'trip' && S.tripIds.label === '2 trips cancelled' && !S.tripIds.route, JSON.stringify(S.tripIds));
     check('a relocated stop reads "Stop moved": the stop is moved, not closed, and the route runs', S.moved.kind === 'moved' && S.moved.label === 'Stop moved' && S.moved.stop === 'moved' && !S.moved.route, JSON.stringify(S.moved));
-    check('several stops skipped read "3 stops skipped" and close those stops only', S.skipped.kind === 'stops' && S.skipped.label === '3 stops skipped' && S.skipped.stop === 'closed' && !S.skipped.route, JSON.stringify(S.skipped));
+    check('stops one route skips read "3 stops skipped" and stay open for the other routes there', S.skipped.kind === 'stops' && S.skipped.label === '3 stops skipped' && S.skipped.stop === (S.others ? '' : 'closed') && !S.skipped.route, JSON.stringify(S.skipped));
     check('a detour reads "Detour" and keeps the route', S.detour.kind === 'detour' && !S.detour.route, JSON.stringify(S.detour));
     check('a shuttle for part of the line is part of the line, not the route', S.segment.kind === 'segment' && !S.segment.route, JSON.stringify(S.segment));
     check('a whole-route suspension strikes the route out while no bus runs', S.whole.kind === 'route' && S.whole.route === true, JSON.stringify(S.whole));
@@ -200,6 +194,15 @@ async function run() {
       return A.depRowsHTML(keys, ids);
     });
     check('at 11:53 AM no Cascades train is due in two minutes (that was the New York clock)', !/Amtrak[^<]*<[^]*?\b2 min\b/.test(am2.replace(/\s+/g, ' ')) || !/(^|[^0-9])2 min/.test(am2.replace(/<[^>]+>/g, ' ')));
+    const ferry = await amPage.evaluate(async () => {
+      const A = window.__atlas;
+      const stops = await fetch('data/stops.json').then((r) => r.json());
+      const col = stops.stations.find((s) => /colman/i.test(s.name));
+      const bi = A.routeById('wsf-seattle-bainbridge-island');
+      const rows = A.routeDeparturesFor(bi, A.stopIndex(col.id), (bi.patterns || [])[0]);
+      return { rows: rows.list.map((d) => d.toName), n: rows.list.length };
+    });
+    check('the Bainbridge route card at Colman Dock lists only Bainbridge sailings', ferry.n > 0 && ferry.rows.every((n) => !/bremerton/i.test(n)), JSON.stringify(ferry.rows));
     await amPage.context().close();
 
     // ---- 11: a holiday timetable with no Sounder is not "running every 36 min right now"

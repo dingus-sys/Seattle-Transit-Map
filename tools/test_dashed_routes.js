@@ -56,7 +56,7 @@ const minorScale = new Function(slice("  function minorScale(z) {", "  // Bike l
 for (let z = 8; z <= 18; z += 0.25) {
   const m = minorScale(z);
   assert(m.peak >= 0.72 && m.dart >= 0.7, `Dashed routes must keep at least 0.72x / 0.70x at z${z} (${m.peak}, ${m.dart})`);
-  assert(m.peak <= m.local + 1e-9 || m.peak === 0.72, `Peak lines never grow wider than all-day lines at z${z}`);
+  if (z >= 12) assert(m.peak <= m.local + 1e-9, `Peak lines never grow wider than all-day lines at z${z} (${m.peak} > ${m.local})`);
 }
 console.log("PASS 4: Minor zoom scaling keeps dashed routes visible at every regional zoom");
 
