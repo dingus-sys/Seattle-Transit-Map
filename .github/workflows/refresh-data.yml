@@ -43,6 +43,8 @@ jobs:
       - run: python tools/validate_data.py
       - run: python tools/check_schedule_release.py --feeds
       - run: python3 tools/check_stop_coverage.py --max-far 3   # stops on a route's own patterns sit on its drawn line
+      - run: python3 tools/check_times.py --max-share 0.2   # trips and stop times are the agencies' own, holidays too
+      - run: python3 tools/check_route_accuracy.py --max-bad 25   # each line is where its agency says it goes
       - run: python tools/check_parallel_copies.py   # routes on one street share one bundle
       - run: python3 tools/check_bikes.py   # one clean line per bike route: no doubles, breaks or angles
       - run: |
