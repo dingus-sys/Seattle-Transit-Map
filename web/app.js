@@ -6099,6 +6099,14 @@
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
     ));
   }
+  // Finding the rider can take seconds: by then they may have opened something else, or another trip
+  let savedTripSeq = 0;
+  function openSavedTrip(trip) {
+    const seq = ++savedTripSeq, from = panelView;
+    return Promise.all([resolveSavedEnd(trip.orig), resolveSavedEnd(trip.dest)]).then(([orig, dest]) => {
+      if (seq === savedTripSeq && panelView === from) openTripPlanner({ orig, dest });
+    });
+  }
   function bindFavListEvents() {
     for (const b of body().querySelectorAll("[data-route]")) {
       b.addEventListener("click", () => selectRoute(b.dataset.route));
@@ -6111,7 +6119,7 @@
       b.addEventListener("click", () => {
         const id = b.dataset.favTripPlan;
         const trip = (getFavs().trips || []).find((t) => t.id === id);
-        if (trip) Promise.all([resolveSavedEnd(trip.orig), resolveSavedEnd(trip.dest)]).then(([orig, dest]) => openTripPlanner({ orig, dest }));
+        if (trip) openSavedTrip(trip);
       });
     }
     for (const b of body().querySelectorAll("[data-del-trip]")) {
@@ -8656,7 +8664,7 @@
     if (!date || !Number.isFinite(date.getTime())) return "";
     const now = wallNow();
     const isToday = date.toDateString() === now.toDateString();
-    const tomorrow = new Date(now.getTime() + 86400000);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1); // not + 24 h: a day is 23 or 25 at a clock change
     const isTomorrow = date.toDateString() === tomorrow.toDateString();
 
     const timeStr = new Intl.DateTimeFormat("en-US", {
@@ -9736,7 +9744,8 @@
 
   function planNextDay(planningTime) {
     if (typeof pacificAt !== "function" || !(planningTime && planningTime.date instanceof Date)) return planningTime && planningTime.day;
-    return pacificAt(new Date(planningTime.date.getTime() + 86400000)).day;
+    // noon tomorrow: 24 h on from just after midnight is still today on the day the clocks go back
+    return pacificAt(new Date(planningTime.date.getTime() + (129600 - (planningTime.secs || 0)) * 1000)).day;
   }
 
   // Turn a RAPTOR journey into the itinerary shapes the panel draws (direct, transfer, multi).
