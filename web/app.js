@@ -12085,7 +12085,13 @@
       cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions") focusOff(); highlightStop(null);
       setTrailHoverName(null);
     });
-    map.on("rotate", pointCone); // the user can turn the map (Shift + arrow keys) while following
+    // The map can turn under us: by the user's hand, or a route fitted to the screen (north-up). In
+    // compass mode the heading has the last word, put back before the frame is drawn; follow mode
+    // leaves the map as turned, and the cone turns with it.
+    map.on("move", () => {
+      if (locateMode === "compass" && currentHeading != null) map.transform.bearing = currentHeading;
+      pointCone();
+    });
     map.on("dragstart", () => {
       if (locateMode !== "idle") {
         locateMode = "idle";
@@ -13239,10 +13245,23 @@
     el.querySelector(".user-heading-cone").style.transform = `rotate(${coneAngle}deg)`;
   }
 
+  // Compass mode writes the bearing to the transform itself. Every public camera call, setBearing
+  // included, begins with map.stop(): that ends the pan following the position, a zoom or a flight,
+  // and resets the gesture under the user's fingers, many times a second (Dec 23: the map stayed put
+  // as the position moved, and could not be pinched or dragged). Written here, the bearing rides
+  // along with whatever else is moving the map. No movestart is sent, as the user hasn't moved it,
+  // so hover cards and lit routes stay. map.transform is internal to MapLibre (web/page.html pins
+  // the version); tools/test_compass_follow.js fails if an upgrade takes this away.
+  function turnMap() {
+    map.transform.bearing = currentHeading;
+    map.fire("move"); // markers, popups and tiles follow at once
+    if (!map.isMoving()) map.fire("moveend"); // labels and layout settle, unless something is still moving the map
+  }
+
   function updateHeadingCone(heading) {
     if (heading == null || isNaN(heading)) return;
     currentHeading = heading;
-    if (locateMode === "compass" && map) map.setBearing(heading);
+    if (locateMode === "compass" && map) turnMap();
     pointCone();
   }
 
@@ -13358,7 +13377,7 @@
         btn.title = "Location: Compass lock";
         startOrientation();
         if (currentHeading != null && map) {
-          map.setBearing(currentHeading);
+          turnMap();
         }
       } else if (locateMode === "compass") {
         locateMode = "idle";

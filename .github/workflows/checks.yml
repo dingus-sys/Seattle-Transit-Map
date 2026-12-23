@@ -113,6 +113,7 @@ jobs:
           node tools/test_timetable_over.js      # past an agency's published timetable: routes stay, no departures
           node tools/test_stand_in_vehicles.js   # no internal vehicle id is shown; a timetable stand-in is not live
           node tools/test_heading_cone.js        # the location dot's cone points where the phone faces, however the map is turned
+          node tools/test_compass_follow.js      # compass mode follows the position and leaves pinch, drag, zoom and flights working
           node tools/test_audit_browser.js
           node tools/test_planner_edges.js
           node tools/test_snow_routes.js         # snow notices switch snow routing on; county layer mocked
