@@ -73,6 +73,8 @@ function feed(vehicles) {
     await routeMapLibre(page);
     const cors = { 'Access-Control-Allow-Origin': '*' };
     const json = (body) => (r) => r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    // nothing real gets in: the answers faked below are registered after this, so they win over it
+    await page.route(/workers\.dev/, (r) => r.abort());
     await page.route(/arrivals-and-departures-for-stop/, json({ code: 200, currentTime: NOW, data: { entry: { arrivalsAndDepartures: ARRIVALS } } }));
     // positions: one real coach and one stand-in parked at the start of its block
     const bus = feed([{ route: rt('sound-transit-594').split('_')[1], id: '9521', lat: 47.6097, lon: -122.3363 },
