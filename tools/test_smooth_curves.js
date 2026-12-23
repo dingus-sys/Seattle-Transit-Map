@@ -1,10 +1,9 @@
-// Curves draw as curves, joins don't spike, and the lines follow a zoom while it is under way.
+// Zoomed in, curves draw as curves and joins don't spike (further out the lines stay light: CURVE_Z in geom.js).
 // (Playwright is preinstalled in the cloud sandbox: NODE_PATH=$(npm root -g) node tools/test_smooth_curves.js)
 //  1. On gentle bends (a curved street, a trail) no drawn line turns more than SOFT_MAX degrees at
 //     one point between two pieces longer than a few pixels: the bend is spread over an arc. Turns
 //     over 50 degrees (intersections) may stay tight.
 //  2. The Burke-Gilman where it meets Montlake Blvd has no spike: no turn over 100 degrees.
-//  3. Zooming in from the region, the lines are laid out again before the zoom ends.
 const MAPLIBRE_JS = process.env.MAPLIBRE_JS || '';
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
 const { loadPlaywright } = require('./pw');
@@ -58,22 +57,6 @@ const check = (ok, name, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} - 
     const r = await worst(c, z, 'lines');
     check(r.soft <= SOFT_MAX, `transit lines bend smoothly: ${name}`, JSON.stringify(r));
   }
-
-  // 3. a long zoom in: the lines are laid out for the zoom reached before the zoom ends
-  const z = await page.evaluate(async () => {
-    const m = window.__map;
-    m.jumpTo({ center: [-122.33, 47.6], zoom: 10 });
-    await new Promise((r) => setTimeout(r, 400)); await window.__atlas.idle();
-    const before = window.__atlas.drawStats().applied;
-    let during = 0;
-    const seen = () => { if (m.isMoving()) during = window.__atlas.drawStats().applied - before; };
-    m.on('render', seen);
-    m.easeTo({ center: [-122.335, 47.607], zoom: 15, duration: 4000 });
-    await new Promise((r) => m.once('moveend', r));
-    m.off('render', seen);
-    return { during };
-  });
-  check(z.during >= 1, 'lines are laid out again while zooming in', JSON.stringify(z));
 
   console.log(`${pass}/${pass + fail} passed`);
   await browser.close();

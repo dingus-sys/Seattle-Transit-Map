@@ -1653,12 +1653,7 @@
         if (m.type !== "built") return;
         clearTimeout(watchdog);
         inFlight = null;
-        const during = duringIds.delete(m.id);
-        if (map.isMoving() && lastFeats.length) {
-          needsRebuild = true; drawStats.deferred++;
-          // a layout asked for during a zoom: its lines go on screen now (the tags wait for the end)
-          if (during && !queued) { applyLines(m); requestAnimationFrame(zoomLayout); }
-        }
+        if (map.isMoving() && lastFeats.length) { needsRebuild = true; drawStats.deferred++; }
         else if (!queued) applyBuild(m);
         if (queued) { const q = queued; queued = null; if (map.isMoving()) needsRebuild = true; else send(q); }
         settleBuilds();
@@ -1700,32 +1695,6 @@
     const request = { id: ++routeSeq, idxs, cb };
     if (routeFlight) queuedRoute = request;
     else sendRoute(request);
-  }
-  // While a zoom is under way the lines of the zoom it has reached go on screen as soon as the
-  // worker has them: the GPU mesh and the bike lines, nothing that retiles labels. Lines used to
-  // wait for the gesture to end, so zooming in from the region kept the overview's bands, its
-  // bike lines and its shapes (simplified for 30x further out) until well after it stopped.
-  function applyLines(m) {
-    if (m.id < appliedSeq || !ribbons || !map.getSource("net")) return;
-    appliedSeq = m.id;
-    routeCache.clear();
-    drawStats.applied++;
-    lastFeats = m.feats;
-    lastSelFeats = m.selFeats;
-    appliedSelIdx = m.selIdx;
-    vehIx = vehIxSel = hitIx = null; snapMemo.clear();
-    ribbons.update("net", m.mesh || KCTMRibbons.compile(m.feats));
-    ribbons.update("sel", m.selMesh || KCTMRibbons.compile(m.selFeats, { selected: true }));
-    lastBikes = m.bikes || [];
-    if (map.getSource("trails")) map.getSource("trails").setData({ type: "FeatureCollection", features: lastBikes });
-  }
-  // Ask for the layout of the zoom reached so far, once the last one is back and the zoom has
-  // moved on by ZOOM_STEP: a few layouts over a long zoom, none over a short one.
-  const ZOOM_STEP = 0.6, duringIds = new Set();
-  function zoomLayout() {
-    if (!ribbons || !worker || inFlight || queued || !map.isZooming()) return;
-    if (Math.abs(map.getZoom() - lastZ) < ZOOM_STEP) return;
-    rebuild(true);
   }
   function applyBuild(m) {
     if (m.id < appliedSeq || !map || !map.getSource("net")) return;
@@ -1845,11 +1814,11 @@
 
   // Ask for the lines of the current view. Only one request is in the worker at a time; while
   // it works, newer requests replace each other, so a fast zoom only lays out where it stops.
-  function rebuild(during = false) {
+  function rebuild() {
     if (!map || !map.getSource("net") || (!worker && !engine)) return;
     syncSnow();
-    if (!during && map.isMoving() && lastFeats.length) { needsRebuild = true; queued = null; return; }
-    needsRebuild = during;
+    if (map.isMoving() && lastFeats.length) { needsRebuild = true; queued = null; return; }
+    needsRebuild = false;
     const zNow = map.getZoom();
     const zs = zStep(zNow);
     // lanes are laid out for (nearly) the zoom on screen, so they follow a pinch closely
@@ -1884,7 +1853,6 @@
     lastParams = p;
     const msg = { id: ++buildSeq, p };
     buildZoom.set(msg.id, zNow);
-    if (during) duringIds.add(msg.id);
     if (!worker) {
       const t = performance.now();
       const out = engine.build(p); drawStats.requested++;
@@ -1896,7 +1864,6 @@
   // the final view, so the gesture never competes with a stream of obsolete geometry.
   function onZoom() {
     needsRebuild = true;
-    zoomLayout();
     if (labelZ == null || tagFade === 0) return;
     const dz = map.getZoom() - labelZ;
     if (dz < -TAG_OUT || dz > TAG_IN) setTagFade(0, 140);

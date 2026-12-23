@@ -82,7 +82,7 @@ node tools/test_hover_trace.js                # 4 checks: pointer walked along 1
                                               #   (no reachable card may be in the way: see Gotchas)
 node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
-node tools/test_smooth_curves.js              # 9 checks: gentle bends are arcs, no BG spike, lines laid out mid-zoom
+node tools/test_smooth_curves.js              # 8 checks: gentle bends are arcs, no BG spike
 node tools/test_pin.js                        # 8 checks: the searched-place pin's tip is on its point, stays there
                                               #   straight after a pan or zoom, lifts on hover and opens its card;
                                               #   the location dot stays on its point after a pan
@@ -255,11 +255,8 @@ inlines it all into one file for the artifact):
 - `ribbons.js` compiles the finished paths and their widths into a world-space GPU mesh in the
   worker. It is drawn as a custom MapLibre layer, with separate casing, color and pattern passes.
   Width and lane spacing use the same camera transform, so overzoomed parent tiles cannot pull
-  strands apart. During a gesture the current mesh follows the camera; a pan's layout waits for
-  moveend and keeps only the latest request, but a zoom is laid out again every `ZOOM_STEP` 0.6
-  zoom while it moves (`zoomLayout`, `applyLines`: only the mesh and the bike lines swap mid-zoom,
-  tags and the rest wait for moveend). Nov 29: "five seconds until the road thicknesses show" was
-  the overview layout stretched through the whole zoom. Vehicles don't re-render while zooming (their
+  strands apart. During a gesture the current mesh follows the camera; layout waits for
+  moveend and keeps only the latest request. Vehicles don't re-render while zooming (their
   15 fps setData kept MapLibre's workers busy), and with ribbons the `net` source carries only the
   arrow features (it re-tiled the whole layout for one symbol layer). `selectRoute` draws a cached
   hover path at once and flies right away. Simplified shapes and tag spacing use the

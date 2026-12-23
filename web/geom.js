@@ -202,17 +202,20 @@ const KCTMGeom = (() => {
       const sin = Math.abs(ax * by - ay * bx) / (la * lb), dot = ax * bx + ay * by;
       const cx = b[0] - a[0], cy = b[1] - a[1], L = Math.hypot(cx, cy) || 1;
       const dev = Math.abs(cx * (a[1] - p[1]) - (a[0] - p[0]) * cy) / L;
-      // (a bend this gentle, a third of the tolerance off the chord, can't be seen)
-      if (dot > 0 && ((sin < 0.02 && dev < tol) || (sin < 0.12 && dev < 0.35 * tol))) continue;
+      if (dot > 0 && sin < 0.02 && dev < tol) continue;
       out.push(p);
     }
     out.push(pts[pts.length - 1]);
     return out;
   }
+  // Curves are smoothed from the zoom where their corners can be seen. Further out a corner is under a
+  // pixel or two, and the arcs would only make the view heavier (a third more to draw at zoom 13-15).
+  const CURVE_Z = 15.75;
+  let smooth = false; // set for each layout, from its zoom
   const CURVE_DEV = 5; // metres: how far a smoothed bend may pass inside its corner point
   // how much of a bend is a curve to smooth (1) rather than a corner to keep tight (0): under ~34
   // degrees a curve, over ~55 an intersection
-  const gentleOf = (turn) => (turn <= 0.6 ? 1 : turn >= 0.95 ? 0 : (0.95 - turn) / 0.35);
+  const gentleOf = (turn) => (!smooth ? 0 : turn <= 0.6 ? 1 : turn >= 0.95 ? 0 : (0.95 - turn) / 0.35);
   // A curved street or path is many short straight pieces, each a few degrees off the last, and
   // the arc drawPath gives a corner is sized for a bundle turning at an intersection: on a bend
   // that gentle it is tiny, so once zoomed in every point of a curve showed as a little corner.
@@ -222,7 +225,7 @@ const KCTMGeom = (() => {
   // whole shape before anything is cut from it, so a bike line beside a band and the band itself
   // curve exactly alike.
   function curve(pts, S) {
-    if (pts.length < 3) return pts;
+    if (!smooth || pts.length < 3) return pts;
     const out = [pts[0]];
     for (let v = 1; v < pts.length - 1; v++) {
       const A = pts[v - 1], P = pts[v], B = pts[v + 1];
@@ -481,7 +484,7 @@ const KCTMGeom = (() => {
       // the line turns stays. (Douglas-Peucker at 0.1 line widths kept the line within a pixel of
       // itself but dropped the gentle arcs of a curve, which bend by less than that, and left
       // their corners: a curve drew as a chain of straight pieces.)
-      let simped = thin(clean, 0.1 * S, 1.2 * S);
+      let simped = smooth ? thin(clean, 0.1 * S, 1.2 * S) : simplify(clean, 0.1 * S);
       if (!water && !isLoop) simped = pruneBikeSpikes(simped, 140, Math.max(30, 3 * seg[s].hw));
       else if (!water && isLoop && simped.length >= 5) {
         simped = pruneBikeSpikes(simped, 140, 25);
@@ -1128,6 +1131,7 @@ const KCTMGeom = (() => {
       // size lines from the same zoom their lanes were laid out for (no gaps opening between them
       // while you zoom, before the next layout arrives)
       const zu = u / 2 ** z;
+      smooth = z >= CURVE_Z;
       const S = u * MPP0 / 2 ** z; // meters per unit at this zoom
       // line width per service type; all-day and rush-hour buses are drawn slimmer when zoomed out
       const W = (v) => CAT[v].w * ((p.wscale && p.wscale[v]) || 1);
@@ -1313,7 +1317,7 @@ const KCTMGeom = (() => {
       // bike routes: one line per piece, beside the bundle where it shares a transit street
       const bikes = [];
       if (p.bikes) {
-        const tol = (zs <= 11.5 ? 1.2 : 0.6) * mpp, ck = `${zs}`;
+        const tol = (zs <= 11.5 ? 1.2 : 0.6) * mpp, ck = `${zs}${smooth}`;
         for (const B of BIKES) {
           if (B.bb[2] < V[0] || B.bb[0] > V[2] || B.bb[3] < V[1] || B.bb[1] > V[3]) continue;
           const bw = p.bikes[B.k] || 1.3, steps = [], blay = [];
