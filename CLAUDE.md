@@ -349,11 +349,11 @@ stays on the main thread.
   published after <date>" (`timetableOver` in `app.js`; `schedDayKey` also keeps a date past the 90-day
   window from borrowing a sample day's trips). A feed read from its fallback mirror is never treated as
   ended, so a stale copy standing in for a failed download still fails the build.
-- An agency's published day off is recorded too (Mason and Jefferson cancel everything on MLK Day,
-  Jan 18, 2027; `schedule.json` `off`: route-id prefix to the dates its weekly calendar would run but
-  `calendar_dates.txt` takes all of it away). The release check accepts no trips on those, `--feeds`
-  confirms each against the feed, and any other empty date still fails, so another agency holiday
-  needs no entry in the check's own list (which skips MLK Day and Presidents' Day for everyone).
+- An agency's published days off are recorded too (`schedule.json` `off`: route-id prefix to the dates
+  its weekly calendar would run but `calendar_dates.txt` takes all of it away). The release check
+  accepts no trips on those, `--feeds` confirms each against the feed, and any other empty date still
+  fails. This covers cancellations no holiday list has (Jefferson runs nothing on Veterans Day);
+  MLK Day and Presidents' Day are also skipped outright by `moving_holiday`.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
 - The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,

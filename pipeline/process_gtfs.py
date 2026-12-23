@@ -950,7 +950,7 @@ def main():
     used_sched_stops = export_schedule(
         trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
         os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"),
-        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends, idle=idle, off=off,
+        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends, off=off, idle=idle,
     )
     # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
     # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
@@ -1024,7 +1024,7 @@ def timetable_ends(services, horizon):
 def days_off(services, horizon, cal):
     """{agency: [YYYYMMDD]} dates in the planner's window that the agency's own calendar cancels:
     its weekly calendar (calendar.txt) would run service that day and none runs, so
-    calendar_dates.txt took all of it away (Mason and Jefferson Transit on MLK Day). A date that is
+    calendar_dates.txt took all of it away (Jefferson Transit on Veterans Day). A date that is
     only empty (trips lost, a new pick not started) has no such service and isn't listed. The release
     check is told these. services: {agency: service ids of its routes}."""
     out = {}
@@ -1133,7 +1133,7 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
-def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, idle=frozenset(), off=None):
+def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, off=None, idle=frozenset()):
     """Timetable for estimated vehicle positions.
 
     idle: services of ended timetables. Their trips give their routes' paths and stops (live

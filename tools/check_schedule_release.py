@@ -164,7 +164,7 @@ def check_every_day(sch, routes):
     agency: Pierce Transit's December 13, 2026 feed, built on the 12th. Dates after the end of an
     agency's published timetable (sch["ends"]; check_ends holds it to the feed) have no trips to
     miss: Skagit Transit's stopped on January 3, 2027 with no later one yet. Nor have the dates its
-    calendar cancels (sch["off"]; check_days_off), for a holiday that isn't on the list here."""
+    calendar cancels (sch["off"]; check_days_off): Jefferson Transit on Veterans Day."""
     import datetime as dt
     start = min(ymd_date(v) for v in sch["dates"].values())
     ends, off = sch.get("ends", {}), sch.get("off", {})
