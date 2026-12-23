@@ -2217,6 +2217,9 @@
     return n >= 0 && n <= 6 ? n : null;
   }
   let RTMAP = new Map();
+  // Stops that live data knows by another number than the agency's own feed ("et-30342" is "97_1187"),
+  // both ways round; stops.json "live" lists them
+  const LIVESTOP = { live: new Map(), own: new Map() };
   function varint(r) { let x = 0, m = 1, b, n = 0; do { if (r.p >= r.b.length || n++ >= 10) throw new Error("truncated"); b = r.b[r.p++]; x += (b & 0x7f) * m; m *= 128; } while (b & 0x80); return x; }
   function skipField(r, wt) { if (wt === 0) varint(r); else if (wt === 1) r.p += 8; else if (wt === 2) { const n = varint(r); r.p += n; } else if (wt === 5) r.p += 4; else throw new Error("bad wire type"); }
   function parseVehicles(u8) {
@@ -2631,7 +2634,7 @@
         if (e.agency && !e.route && !e.stop && !e.trip) agencyWide = true;
         // a notice naming a route AND a stop, a trip or a direction is about that part of it, not the whole route
         if (e.route) { const r = RTMAP.get(`${ag}_${e.route}`); if (r) { routes.add(r.id); if (!e.trip && !e.stop && !e.dir) wholeRoutes.add(r.id); } }
-        if (e.stop) stops.add(`${STOP_PREFIX[ag] || ag}-${e.stop}`);
+        if (e.stop) stops.add(LIVESTOP.own.get(`${ag}_${e.stop}`) || `${STOP_PREFIX[ag] || ag}-${e.stop}`);
       }
       // some feeds put the whole notice in the title: its first line is the title
       let title = (a.header || "").trim(), desc = (a.desc || "").trim();
@@ -3186,12 +3189,15 @@
   const pathS = (v, now) => v.s0 + (v.s1 - v.s0) * Math.min(1, Math.max(0, (now - v.t0) / (v.dur || POLL_MS)));
   // A new fix for a vehicle on route r: which path it is on, and where along it. prev is the
   // vehicle as shown so far (or null), bearing its reported heading (or null).
+  // A bus whose GPS has no fix yet reports 0,0 (seven Metro buses at 9:30 AM on Dec 23): it isn't on the map
+  const realFix = (v) => v.lat > 45 && v.lat < 50 && v.lon > -126 && v.lon < -120;
   // A stop id from a live feed ("1_2010" or "2010", agency a) as this map names it ("kcm-2010")
   function ownStopId(id, a) {
     id = String(id || "");
     if (!id) return null;
     if (!ownStopId.rev) ownStopId.rev = Object.fromEntries(Object.entries((LIVE && LIVE.stopAgency) || {}).map(([k, v]) => [String(v), k]));
     const i = id.indexOf("_"), ag = i > 0 ? id.slice(0, i) : a, rest = i > 0 ? id.slice(i + 1) : id;
+    if (LIVESTOP.own.has(`${ag}_${rest}`)) return LIVESTOP.own.get(`${ag}_${rest}`);
     const key = ownStopId.rev[ag] || ownStopId.rev[a];
     return key ? `${key}-${rest}` : null;
   }
@@ -3341,7 +3347,7 @@
       live.fresh[a] = Date.now();
       for (const v of list) {
         try {
-          if (!v.route || (v.ts && wall - v.ts > 300) || schedVehicle(v.id)) continue;
+          if (!v.route || (v.ts && wall - v.ts > 300) || schedVehicle(v.id) || !realFix(v)) continue;
           const r = RTMAP.get(`${a}_${v.route}`);
           if (!r || LINEIDX[r.id] == null) continue;
           const id = `${a}_${v.id || v.trip}`, to = [v.lon, v.lat];
@@ -4551,6 +4557,7 @@
   let stopDepReqSeq = 0;
   // "kcm-75403" is OneBusAway's "1_75403": the same stop, the agency named a different way
   function obaStop(id) {
+    if (LIVESTOP.live.has(id)) return LIVESTOP.live.get(id);
     const i = String(id || "").indexOf("-");
     if (i < 0) return null;
     const a = LIVE && LIVE.stopAgency && LIVE.stopAgency[id.slice(0, i)];
@@ -13202,6 +13209,7 @@
     LINES = NET.lines.map((id) => RBY[id]);
     LINES.forEach((r, i) => { LINEIDX[r.id] = i; });
     RTMAP = new Map(ROUTES.flatMap((r) => (r.rt || []).map((k) => [k, r])));
+    for (const [own, live] of Object.entries(STOPS.live || {})) { LIVESTOP.live.set(own, live); LIVESTOP.own.set(live, own); }
     prepNetwork();
     startEngine(); // lays out the network in the background while the map loads
     for (const s of STOPS.stops) {

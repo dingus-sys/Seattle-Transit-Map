@@ -487,6 +487,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
 - Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
   (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
+  OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
+  OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
 - A feed can forget a holiday: Everett, Clallam, Island and the Monorail listed a full day on Christmas Day 2026 while
   their sites said no service. `config.CLOSED` takes those days off (`SHORT_DAYS` shortens one), from the agency's own words only; the
   build prints a warning for an agency whose feed treats a major holiday as an ordinary day.

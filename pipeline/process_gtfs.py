@@ -565,6 +565,69 @@ def active_services(cal, cal_dates, ymd):
     return on
 
 
+def renamed_ids(ours, theirs):
+    """({route id: live route id}, {stop id: live stop id}) where OneBusAway's copy of a feed names a route or
+    stop differently from the agency's own. Each argument is that feed's (routes, stops) tables. A route is
+    the same by its number, a stop by the number on its sign, within 60 m."""
+    label = lambda r: r.route_short_name.where(r.route_short_name != "", r.route_long_name).str.strip()  # noqa: E731
+    (r1, s1), (r2, s2) = ours, theirs
+    a, b = dict(zip(r1.route_id, label(r1))), dict(zip(r2.route_id, label(r2)))
+    named = defaultdict(list)
+    for i, name in b.items():
+        named[name].append(i)
+    routes = {i: named[name][0] for i, name in a.items() if b.get(i) != name and len(named[name]) == 1}
+    place = lambda s: {i: (float(x) * 75000, float(y) * 111000) for i, x, y in zip(s.stop_id, s.stop_lon, s.stop_lat) if x and y}  # noqa: E731
+    pa, pb = place(s1), place(s2)
+    near = lambda i, j: math.hypot(pa[i][0] - pb[j][0], pa[i][1] - pb[j][1]) <= 60  # noqa: E731
+    signed = defaultdict(list)
+    for j, code in zip(s2.stop_id, s2.stop_code):
+        if code and j in pb:
+            signed[code].append(j)
+    stops = {}
+    for i, code in zip(s1.stop_id, s1.stop_code):
+        if i not in pa or (i in pb and near(i, i)):
+            continue
+        same = [j for j in signed.get(code, ()) if near(i, j)]
+        if len(same) == 1:
+            stops[i] = same[0]
+    return routes, stops
+
+
+def live_ids(feeds=None):
+    """({"97_19": "97_4"}, {"et-30342": "97_1187"}): the ids live data uses where they aren't the feed's own.
+    Everett renumbered its routes and stops and OneBusAway didn't (Dec 23, 2026), so its buses, arrivals
+    and closed stops matched nothing on the map."""
+    routes, stops = {}, {}
+    for f in FEEDS if feeds is None else feeds:
+        own, copy = (os.path.join(FEED_DIR, f"{f['key']}{x}.zip") for x in ("", "_live"))
+        if not f.get("fallback") or not os.path.exists(own):
+            continue
+        try:
+            if not os.path.exists(copy) or os.environ.get("FRESH_FEEDS"):
+                fetch(f["fallback"], copy)
+            both = []
+            for path in (own, copy):
+                z = zipfile.ZipFile(path)
+                tables = [pd.read_csv(z.open(n), dtype=str, keep_default_na=False, encoding="utf-8-sig") for n in ("routes.txt", "stops.txt")]
+                for t, cols in zip(tables, (("route_short_name", "route_long_name"), ("stop_code",))):
+                    for c in cols:
+                        if c not in t:
+                            t[c] = ""
+                both.append(tables)
+            r, s = renamed_ids(*both)
+        except Exception as e:
+            print(f"::warning title=Live ids::{f['key']}: could not compare its ids with OneBusAway's ({e})")
+            continue
+        agency = dict(zip(both[0][0].route_id, both[0][0].get("agency_id", pd.Series("", both[0][0].index))))
+        for i, j in r.items():
+            ag = f["agency"].get(agency[i], f["default"])
+            routes[f"{ag}_{i}"] = f"{ag}_{j}"
+        stops.update({f"{f['key']}-{i}": f"{f['default']}_{j}" for i, j in s.items()})
+        if r or s:
+            print(f"  {f['key']}: live data names {len(r)} routes and {len(s)} stops differently")
+    return routes, stops
+
+
 def cancel_closed_days(cal, cal_dates, dates):
     """calendar_dates.txt with every service taken off the days the agency says it is closed (config.CLOSED)."""
     rows = [{"service_id": sid, "date": ymd, "exception_type": "2"}
@@ -870,6 +933,9 @@ def main():
     agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
     ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
     off = days_off(agency_services.to_dict(), horizon, cal)
+    live_routes, live_stops = live_ids()
+    for r in out_routes:  # live data looks a route up by any of these
+        r["rt"] += [live_routes[k] for k in r["rt"] if k in live_routes and live_routes[k] not in r["rt"]]
     for ag, ymd in holiday_doubts(agency_services.to_dict(), horizon, cal):
         print(f"::warning title=Holiday service::{ag}: the feed has ordinary service on {ymd}; "
               "check the agency's holiday page, and add the date to config.CLOSED if it runs none")
@@ -1036,7 +1102,8 @@ def main():
     with open(os.path.join(DATA, "routes.json"), "w") as f:
         json.dump({"meta": meta, "routes": out_routes, "stopNames": names}, f, separators=(",", ":"))
     with open(os.path.join(DATA, "stops.json"), "w") as f:
-        json.dump({"stops": out_stops, "stations": out_stations}, f, separators=(",", ":"))
+        # "live": stop ids live data names differently (see live_ids)
+        json.dump({"stops": out_stops, "stations": out_stations, **({"live": live_stops} if live_stops else {})}, f, separators=(",", ":"))
     with open(os.path.join(CACHE, "route_shapes.json"), "w") as f:
         json.dump(route_shapes, f)
     c = Counter(r["cat"] for r in out_routes)
