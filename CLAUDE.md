@@ -71,7 +71,8 @@ Run them from the repo root with the site served on :8765:
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
-node tools/test_hover_cards.js                # 13 checks: +N tag & stop safe bridge micro-traversals
+node tools/test_hover_cards.js                # 16 checks: +N tag & stop safe bridge micro-traversals, a card live
+                                              #   departures made taller stays on screen
 node tools/test_hover_dim.js                  # 11 checks: hover fades the rest to 0.5 (0.32 for dashed routes), selection's 0.38 wins
 node tools/test_hover_release.js              # 7 checks: the old highlight lets go within a few frames (limits in frames)
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
@@ -96,6 +97,8 @@ node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen,
                                               #   timetable fit
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
                                               #   a bus waiting at a stop with no heading still points the way it goes
+node tools/test_timetable_over.js             # 12 checks: past an agency's published timetable its routes stay, say
+                                              #   there is no timetable, and no date borrows their trips
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
@@ -107,6 +110,8 @@ python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gat
                                               #   Pierce's and Metro's calendars read date by date)
 python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built on the 12th, 13th and 14th
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
+node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
+                                              #   county paths drawn and filtered, card, route page, Snow Routes view
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
@@ -268,6 +273,8 @@ inlines it all into one file for the artifact):
   lit) and a click on it does what tapping the thing does. Onto another route, a stop, a tag or a
   bus, the new target takes the pointer at once; resting `TIP_REST` 200 ms on something hoverable in
   the bridge also lets the card go. Anywhere outside the bridge the old rules (let go at once) hold.
+  A card whose content changes where it stands (live departures are taller than the timetable rows) is
+  moved back on screen by `tipFit`; call it after any such change (Dec 22).
 - Strands inside a band: each band feature carries `so` ("idx:offset,..." in metres, right of the
   drawn direction), so `pickLine` picks the route strand under the pointer (`offsetIn`) and lights
   that whole route. `streetRoutes(f)` is every route on the edge of every type (rush-hour included),
@@ -334,14 +341,19 @@ stays on the main thread.
 - A published timetable can simply run out (Skagit's stopped Jan 3, 2027 with no next one, and the Dec 21
   refresh failed on Jan 4-5). The build records it (`schedule.json` `ends`: route-id prefix to last date,
   only when nothing runs in the horizon's last week), `check_schedule_release` accepts no trips after that
-  date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented. Once the
-  build date passes the end, the agency's routes leave the map (`validate_data.py` blocks that for its
-  required agencies only).
-- An agency's published day off is recorded too (Mason and Jefferson cancel everything on MLK Day,
-  Jan 18, 2027; `schedule.json` `off`: route-id prefix to the dates its weekly calendar would run but
-  `calendar_dates.txt` takes all of it away). The release check accepts no trips on those, `--feeds`
-  confirms each against the feed, and any other empty date still fails, so a new holiday needs no
-  entry in the check's own list.
+  date, and `--feeds` reads the feeds to confirm nothing later was lost. No trips are invented.
+  Once the build date passes the end, the routes stay on the map with no departures (the user's choice,
+  Dec 22): `ended_feeds` draws them from the feed's last 28 days (`routes.json` routes carry `ends`, no
+  `sched`; `schedule.json` keeps their paths and stops with no trips, so live buses still ride them),
+  `validate_data.agency_errors` accepts an ended agency's zero trips, and the page says "No timetable
+  published after <date>" (`timetableOver` in `app.js`; `schedDayKey` also keeps a date past the 90-day
+  window from borrowing a sample day's trips). A feed read from its fallback mirror is never treated as
+  ended, so a stale copy standing in for a failed download still fails the build.
+- An agency's published days off are recorded too (`schedule.json` `off`: route-id prefix to the dates
+  its weekly calendar would run but `calendar_dates.txt` takes all of it away). The release check
+  accepts no trips on those, `--feeds` confirms each against the feed, and any other empty date still
+  fails. This covers cancellations no holiday list has (Jefferson runs nothing on Veterans Day);
+  MLK Day and Presidents' Day are also skipped outright by `moving_holiday`.
 - The date picker holds a Pacific wall-clock value (`wallNow`, `wallToInstant`), so a browser in
   another time zone still plans for the Seattle time it shows.
 - The build's "today" is the Seattle date (`service_today`), not the machine's: a GitHub runner is on UTC,
@@ -360,6 +372,18 @@ stays on the main thread.
   closed/skipped (`stops`), the whole route (`route`), or delays. The card's heading is that label ("1 trip
   cancelled"). Only `route`, in force, with no bus of the route reporting a position, strikes a badge out
   or shows the suspended banner (one cancelled 67 trip used to suspend the whole 67 while four ran).
+
+- Snow routing (`snowSays`, `updateSnow`, `syncSnow` in `app.js`; Dec 22: it snowed, the map showed
+  disruptions but no snow routes). A notice in force that says a route is on its snow route puts a card on
+  the home panel and a banner on the route's page; advice before winter, "road conditions" reroutes, a
+  return to normal and plans for a later day don't count. Metro (and the Sound Transit buses it runs) get
+  King County GIS "Adverse Weather Reroutes" (`SNOW_GEO`) drawn dashed (`snow-*` layers), fetched only when
+  needed. Its STATUS is not a live flag: "Active" marks the newer of two versions of a piece, many routes
+  have only "Inactive" pieces that match the printed map, and `SHUTTLE_RTE` "Yes" pieces are shuttles.
+  Community Transit's live wording is "Snow route in effect"; its snow maps are pictures, so its route pages
+  link to them. A Metro route page links the route's own printed map (`metroMapPage`): the county's path can
+  miss a leg that map has (route 11's outbound E Madison / 23rd Ave). Metro's wording here comes from past notices. Not done: paths for other agencies, fading the
+  skipped part of the usual line.
 
 **Live data:** vehicle positions and service alerts from OneBusAway Puget Sound (GTFS-realtime,
 decoded by hand in `app.js`; agencies in `OBA_AGENCIES`), Intercity Transit's own feeds, and
@@ -423,6 +447,8 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - Playwright's `page.waitForFunction` takes a returned promise as a truthy answer and returns at once,
   so an `async` predicate never waits. Poll with `page.evaluate` in a loop instead (Dec 12: the offline
   check read the tile cache before the page had saved the street detail, and passed or failed by luck).
+- `tools/stress_test_routing.js` and others eval slices of `app.js` (e.g. from `depTimeSummary` to
+  `routeTitle`): a helper such a function calls has to live inside the slice.
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.

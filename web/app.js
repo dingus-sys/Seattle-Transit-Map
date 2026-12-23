@@ -250,6 +250,42 @@
     "ct-swift-blue", "ct-swift-green", "ct-swift-orange"
   ]);
   const isSnowRoute = (r) => !!(r && (SNOW_IDS.has(r.id) || r.cat === "link" || r.cat === "rapidride"));
+  // ---- snow routing. When it snows Metro moves routes onto snow routes and says so in its alerts
+  // ("Route 11 is operating on its snow route", "all service via designated snow routes"). Where each
+  // one goes is King County's "Adverse Weather Reroutes" layer, which a browser may read. Routes the
+  // alerts put on snow routing get that path drawn dashed over the map; until then the county is not asked.
+  const SNOW_GEO = "https://services.arcgis.com/Ej0PsM5Aw677QF1W/arcgis/rest/services/TRANSIT_REROUTES_LINE_646/FeatureServer/0/query?where=1%3D1&outFields=RTE_NUM,STATUS,SHUTTLE_RTE&outSR=4326&geometryPrecision=5&f=geojson";
+  const SNOW_PAGE = "https://kingcounty.gov/en/dept/metro/routes-and-service/snow-routes";
+  // whose snow route maps to point to, by the feed a notice came from
+  const SNOW_MAPS = { 1: { name: "Metro", url: SNOW_PAGE }, 29: { name: "Community Transit", url: "https://www.communitytransit.org/snow" } };
+  // Community Transit draws each route's snow map as a picture (red: not served), so the route links to it
+  const ctSnowMap = (r) => `https://www.communitytransit.org/docs/default-source/mappdfs/snowmaps/map${r.id.startsWith("ct-swift-") ? "Swift" : ""}${encodeURIComponent(r.label || r.short)}_snow.png`;
+  // Metro's own page for a route has its printed map, snow route included; "" for a route without one
+  const metroMapPage = (r) => {
+    const m = /^metro-(\d{1,3}|[a-h]-line)$/.exec(r.id);
+    return m ? `https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/${/^\d/.test(m[1]) ? m[1].padStart(3, "0") : m[1]}.html#route-map` : "";
+  };
+  const snow = { routes: new Set(), by: new Map(), all: false, esn: false, hidden: false, paths: null, loading: false, failed: 0, told: false, esnShown: false, key: "false|false|", drawKey: "", drawn: [] };
+  const snowOn = () => snow.all || snow.esn || snow.routes.size > 0;
+  // What a notice says about snow routing right now. Advice before winter, road conditions, a return
+  // to normal and plans for a later day don't count.
+  function snowSays(text) {
+    const out = { route: false, esn: false };
+    for (const s of String(text || "").split(/[.!?;\n]+/)) {
+      const route = /\bsnow[\s-]+(re-?)?rout(e|es|ed|ing)?\b/i.exec(s);
+      const esn = /\bemergency snow network\b|\bESN\b/i.exec(s);
+      const hit = route || esn;
+      if (!hit) continue;
+      const before = s.slice(0, hit.index), after = s.slice(hit.index + hit[0].length);
+      if (/\b(if|may|might|could|would|should|learn|check|review|prepare|sign up|plan ahead|know your|find your)\b/i.test(before)) continue;
+      if (/^\s*(may|might|could)\b/i.test(after)) continue;
+      if (/no longer|\b(returned|returning|returns|resumed|resumes|resuming|back)\b.{0,30}\b(regular|normal)\b/i.test(s)) continue;
+      if (/\bwill (operate|run|use|shift|switch|move|activate|begin|be)\b.*\b(tomorrow|on (mon|tues|wednes|thurs|fri|satur|sun)day|starting|beginning)\b|\b(tomorrow|on (mon|tues|wednes|thurs|fri|satur|sun)day)\b.*\bwill\b/i.test(s)) continue;
+      if (route) out.route = true;
+      if (esn && /\b(in effect|activated|active|operating|running|in place|implemented|is on)\b/i.test(s)) out.esn = true;
+    }
+    return out;
+  }
   const routeMatchesFilter = (r) => (!specialFilter ? true
     : specialFilter === "favs" ? isFav("route", r.id)
     : specialFilter === "nightowl" ? isNightOwl(r)
@@ -360,6 +396,8 @@
       ? (SCHED.variants[Number(String(at.day).slice(1))]?.base || (new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sat" ? "saturday" : new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase) === "Sun" ? "sunday" : "weekday"))
       : at.day;
     const dayName = at.special ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
+    const ended = timetableOver(r, at.ymd);
+    if (ended) return { active: false, ended, dayKey: baseKey, dayName, trips: 0, mid_n: 0, exact: true };
     if (SCHED?.byPat && SCHED.days?.[at.day]) {
       const ri = LINEIDX[r.id];
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
@@ -397,8 +435,26 @@
     if (!s) return { active: false, dayKey: baseKey, dayName, trips: 0, exact: false };
     return { ...s, active: true, dayKey: baseKey, dayName, exact: !at.special };
   };
+  // The last date of a route's published timetable, once `ymd` (today unless said) is past it: there
+  // is nothing to show until the agency publishes the next one. routes.json "ends" marks a route
+  // whose feed has run out; schedule.json "ends" the agencies whose feed is going to.
+  function timetableOver(r, ymd) {
+    const last = r && (r.ends || SCHED?.ends?.[r.id.split("-")[0]]);
+    return last && (ymd || pacificNow().ymd) > last ? last : null;
+  }
+  // every route calling at these stops is past its timetable: the last of those dates
+  function stopTimetableOver(stopIds) {
+    const rs = stopIds.flatMap((id) => stopIndex[id]?.routes || []).map((id) => RBY[id]).filter(Boolean);
+    const last = rs.map((r) => timetableOver(r));
+    return rs.length && last.every(Boolean) ? last.sort()[last.length - 1] : null;
+  }
+  function noTimetableText(last) {
+    const day = new Date(Date.UTC(+last.slice(0, 4), +last.slice(4, 6) - 1, +last.slice(6)));
+    return `No timetable published after ${day.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}`;
+  }
   const freqText = (r, at = pacificNow()) => {
     const s = depTimeSummary(r, at);
+    if (s?.ended) return "No timetable";
     if (!s || !s.active) return s ? `No ${s.dayName.toLowerCase()} service` : "Schedule";
     if (s.mid_n >= 3 && s.mid) return `${s.mid} min`;
     if (s.eve_n >= 3 && s.eve) return `${s.eve} min`;
@@ -668,6 +724,15 @@
       ["interpolate", ["linear"], ["zoom"], 13.2, 0.55, 15, 0.72, 17, 0.95]);
     for (const sl of HOVER_SLOTS) arrowLayer(`${sl}-arrows`, sl, 11, ["interpolate", ["linear"], ["zoom"], 11, 90, 15, 120, 17, 170]);
     arrowLayer("sel-arrows", "sel", 10.5, ["interpolate", ["linear"], ["zoom"], 11, 90, 15, 120, 17, 170]);
+    // snow paths (where a route goes while Metro has it on snow routing): icy dashes on a dark edge
+    const snowW = (a, b, c) => ["interpolate", ["linear"], ["zoom"], 10, a, 13, b, 16, c];
+    L.push({ id: "snow-case", type: "line", source: "snow", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": theme === "dark" ? "#eafcff" : "#06394a", "line-width": snowW(4.5, 7, 11) } });
+    L.push({ id: "snow-line", type: "line", source: "snow", layout: { "line-join": "round" },
+      paint: { "line-color": theme === "dark" ? "#0a6f86" : "#86eaff", "line-width": snowW(2.4, 4, 6.5), "line-dasharray": [1.5, 1.1] } });
+    L.push({ id: "snow-label", type: "symbol", source: "snow", minzoom: 12.5,
+      layout: { "symbol-placement": "line", "symbol-spacing": 260, "text-field": ["get", "label"], "text-font": F_BOLD, "text-size": 11.5, "text-offset": [0, -1.15] },
+      paint: { "text-color": theme === "dark" ? "#c9f6ff" : "#06394a", "text-halo-color": theme === "dark" ? "#06222c" : "#ffffff", "text-halo-width": 2 } });
     // network lines fade smoothly when another line is in focus
     for (const l of L) if (l.source === "net" && l.type === "line") l.paint["line-opacity-transition"] = { duration: 260 };
     return L;
@@ -1721,6 +1786,7 @@
   // it works, newer requests replace each other, so a fast zoom only lays out where it stops.
   function rebuild() {
     if (!map || !map.getSource("net") || (!worker && !engine)) return;
+    syncSnow();
     if (map.isMoving() && lastFeats.length) { needsRebuild = true; queued = null; return; }
     needsRebuild = false;
     const zNow = map.getZoom();
@@ -2426,6 +2492,7 @@
       const n = tripIds.size || Math.max(1, new Set(times.map((x) => x.t)).size);
       return { kind: "trip", label: cancel ? plural(n, "trip cancelled", "trips cancelled") : plural(n, "trip changed", "trips changed"), trips: times, n };
     }
+    if (snowSays(text).route) return { kind: "snow", label: "Snow route", trips: [], n: 0 };
     if (effect === EFFECT.DETOUR || /\b(detour(ed|s)?|re-?rout(ed|ing|e))\b/i.test(text)) return { kind: "detour", label: "Detour", trips: [], n: nStops };
     if (/\b(shuttle|bus bridge|single[- ]track(ing)?)\b/i.test(text) || (cancel && /\b(no|not running|suspended|closed)\b[^.]*\bbetween\b[^.]+\band\b/i.test(text))) {
       return { kind: "segment", label: /\bshuttle|bus bridge\b/i.test(text) ? "Shuttle for part of the line" : "Part of the line", trips: [], n: nStops };
@@ -2626,8 +2693,152 @@
       for (const id of a.routes) { if (!alerts.byRoute.has(id)) alerts.byRoute.set(id, []); alerts.byRoute.get(id).push(a); }
       for (const id of a.stops) { if (!alerts.byStop.has(id)) alerts.byStop.set(id, []); alerts.byStop.get(id).push(a); }
     }
+    updateSnow();
   }
   const routeAlerts = (id) => alerts.byRoute.get(id) || [];
+  // which routes the current notices put on snow routing
+  function updateSnow() {
+    const routes = new Set(), by = new Map();
+    let all = false, esn = false;
+    for (const a of alerts.list) {
+      if (!alertActive(a)) continue;
+      const says = snowSays(`${a.title}\n${a.desc}`);
+      if (says.esn) esn = true;
+      if (!says.route) continue;
+      if (a.routes.size) a.routes.forEach((id) => { routes.add(id); by.set(id, a.agency); });
+      else if (a.agency === "1") all = true; // Metro, naming no route: every route it has a snow path for
+    }
+    const key = [all, esn, [...routes].sort()].join("|");
+    if (key === snow.key) return;
+    const was = snowOn();
+    Object.assign(snow, { routes, by, all, esn, key });
+    if (!snowOn()) snow.hidden = false;
+    if (snowOn() && !was && !snow.told) {
+      snow.told = true;
+      showToast(snow.esn ? "Metro's Emergency Snow Network is in effect" : "Snow routes are running", 4200);
+    }
+    // the emergency network: show it, once, unless the rider is busy elsewhere (the home card has a
+    // button for it); they can turn that view off again
+    if (snow.esn && !snow.esnShown) {
+      snow.esnShown = true;
+      if (!specialFilter && !selected && panelView === "home") { setSpecialFilter("snow"); return; }
+    }
+    syncSnow();
+    refreshSnowPanel();
+  }
+  function refreshSnowPanel() {
+    const box = $("#routeSnow");
+    if (box && selected?.type === "route" && RBY[selected.id]) box.innerHTML = snowRouteHTML(RBY[selected.id]);
+    else if (!selected && panelView === "home") showHome(true);
+  }
+  // The county's layer -> route id -> its snow path. Left out: other routes' shuttles listed under a
+  // route, and an old version of a piece (not "Active") that starts and ends where a current one does.
+  function snowPathsFrom(geo) {
+    const RIDE = { 671: "a", 672: "b", 673: "c", 674: "d", 675: "e", 676: "f" };
+    const by = new Map();
+    for (const f of (geo && geo.features) || []) {
+      const p = f.properties || {}, g = f.geometry, n = p.RTE_NUM;
+      if (!g || p.SHUTTLE_RTE === "Yes") continue;
+      const id = [`metro-${n}`, `sound-transit-${n}`, RIDE[n] && `metro-${RIDE[n]}-line`].find((x) => x && RBY[x]);
+      if (!id) continue;
+      for (const c of g.type === "MultiLineString" ? g.coordinates : [g.coordinates]) {
+        if (c.length < 2) continue;
+        if (!by.has(id)) by.set(id, []);
+        by.get(id).push({ c, now: p.STATUS === "Active" });
+      }
+    }
+    const near = (a, b) => geoDist(a, b) < 200;
+    const sameEnds = (a, b) => { const z = a.length - 1, y = b.length - 1; return (near(a[0], b[0]) && near(a[z], b[y])) || (near(a[0], b[y]) && near(a[z], b[0])); };
+    const out = new Map();
+    for (const [id, segs] of by) {
+      const current = segs.filter((x) => x.now), seen = new Set(), keep = [];
+      const label = RBY[id].label || RBY[id].short || "";
+      for (const x of segs) {
+        if (!x.now && current.some((q) => sameEnds(x.c, q.c))) continue;
+        const k = x.c.join(";");
+        if (seen.has(k) || seen.has([...x.c].reverse().join(";"))) continue;
+        seen.add(k);
+        keep.push({ type: "Feature", properties: { id, label: `${label} snow route` }, geometry: { type: "LineString", coordinates: x.c } });
+      }
+      if (keep.length) out.set(id, keep);
+    }
+    return out;
+  }
+  async function loadSnowPaths() {
+    if (snow.paths || snow.loading || Date.now() - snow.failed < 60000) return;
+    snow.loading = true;
+    try {
+      const r = await fetch(SNOW_GEO, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error("snow paths unavailable");
+      const paths = snowPathsFrom(await r.json());
+      if (!paths.size) throw new Error("snow paths unavailable");
+      snow.paths = paths;
+      snow.failed = 0;
+    } catch (e) { snow.failed = Date.now(); }
+    snow.loading = false;
+    syncSnow();
+    refreshSnowPanel();
+  }
+  // the routes whose snow path is on the map now: the ones on snow routing (all of the filter's in the
+  // Snow Routes view), and only the open route's when a route is open
+  function snowDrawIds() {
+    if (!snow.paths) return [];
+    const byHand = specialFilter === "snow";
+    if (!byHand && (!snowOn() || snow.hidden)) return [];
+    const sel = selected && selected.type === "route" ? selected.id : null;
+    return [...snow.paths.keys()].filter((id) => (byHand || snow.all || snow.routes.has(id)) && (!sel || id === sel)
+      && routeMatchesFilter(RBY[id]) && (specialFilter || enabledCat(CAT[RBY[id].cat]?.base || RBY[id].cat))).sort();
+  }
+  function syncSnow() {
+    const src = map && map.getSource("snow");
+    if (!src) return;
+    if (specialFilter === "snow" || (snowOn() && !snow.hidden)) loadSnowPaths();
+    const ids = snowDrawIds(), key = ids.join();
+    if (key === snow.drawKey) return;
+    snow.drawKey = key;
+    snow.drawn = ids;
+    src.setData({ type: "FeatureCollection", features: ids.flatMap((id) => snow.paths.get(id)) });
+  }
+  const snowMapsLink = (code) => { const m = SNOW_MAPS[code]; return m ? `<a href="${m.url}" target="_blank" rel="noopener">${esc(m.name)}'s snow route maps</a>` : "the agency's snow route maps"; };
+  function snowCardHTML({ hide = true } = {}) {
+    if (!snowOn()) return "";
+    const rs = [...snow.routes].map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
+    // routes with no path to draw (before the county's layer is in, only the ones it can't have)
+    const bare = rs.filter((r) => (snow.paths ? !snow.paths.has(r.id) : snow.by.get(r.id) !== "1"));
+    const drawable = snow.all || (!!snow.paths && bare.length < rs.length);
+    const what = snow.esn ? "Metro is running only its snow network. Other routes are stopped until it lifts."
+      : snow.all ? "Metro has buses on their snow routes. Dashed lines show the county's snow paths."
+      : `These routes are on their snow routes.${drawable ? " Dashed lines show the county's snow paths." : ""}`;
+    const bareNote = [...new Set(bare.map((r) => snow.by.get(r.id)))].map((code) =>
+      `<p>There's no snow path to draw for ${drawable && code === "1" ? "some Metro routes" : esc(SNOW_MAPS[code]?.name || "some routes")}${code === "29" ? " here. Tap a route for its snow map, or see all their" : ": see"} ${code === "29" ? `<a href="${SNOW_MAPS[29].url}" target="_blank" rel="noopener">snow route maps</a>` : snowMapsLink(code)}.</p>`).join("");
+    const metro = snow.all || rs.some((r) => snow.by.get(r.id) === "1");
+    return `<div class="snow-card" role="status">
+      <h3><span class="snow-icon">${poiIconSVG("snow", 16)}</span>${snow.esn ? "Emergency Snow Network in effect" : "Snow routes are running"}</h3>
+      <p>${what}</p>
+      ${metro && snow.failed && !snow.paths ? `<p>Couldn't load the snow paths. See ${snowMapsLink("1")}.</p>` : ""}
+      ${rs.length && !snow.all ? `<div class="snow-badges">${rs.map((r) => `<button type="button" class="press" data-snow-route="${esc(r.id)}" aria-label="${esc(routeTitle(r))}">${badgeHTML(r)}</button>`).join("")}</div>` : ""}
+      ${bareNote}
+      ${snow.esn && specialFilter !== "snow" ? `<button type="button" class="fchip" id="snowShowNet">Show the snow network</button>` : ""}
+      ${hide && drawable ? `<button type="button" class="fchip" id="snowHide" aria-pressed="${!snow.hidden}">${snow.hidden ? "Show on map" : "Hide on map"}</button>` : ""}
+    </div>`;
+  }
+  function bindSnowCard(opts) {
+    $("#snowShowNet")?.addEventListener("click", () => setSpecialFilter("snow"), opts);
+    $("#snowHide")?.addEventListener("click", () => { snow.hidden = !snow.hidden; syncSnow(); showHome(true); }, opts);
+    for (const b of body().querySelectorAll("[data-snow-route]")) b.addEventListener("click", () => selectRoute(b.dataset.snowRoute), opts);
+  }
+  const onSnowRouting = (r) => snow.routes.has(r.id) || (snow.all && !!snow.paths?.has(r.id));
+  function snowRouteHTML(r) {
+    if (!onSnowRouting(r)) return "";
+    const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${esc(text)}</a>`;
+    const page = metroMapPage(r);
+    const own = page ? link(page, `Metro's route ${r.label || r.short} map`) : snowMapsLink(snow.by.get(r.id) || "1");
+    // the county's path can miss a leg the printed map has, so the agency's map is always one tap away
+    const what = snow.paths?.has(r.id) ? `Dashed lines show King County's snow path. Where it leaves the usual line, stops there may be skipped. Check ${own}: the county's path can miss parts.`
+      : snow.by.get(r.id) === "29" ? `${link(ctSnowMap(r), "Community Transit's snow map of this route")} shows the parts it won't serve, in red.`
+      : `There's no snow path to draw for it here: see ${own}.`;
+    return `<div class="snow-banner"><span class="snow-icon">${poiIconSVG("snow", 16)}</span><span><strong>On its snow route:</strong> ${what}</span></div>`;
+  }
   // the notice that cancels route r's trip leaving at clock time sec (seconds after midnight, Seattle)
   // from a stop named stopName: the time must match, and the stop too when the notice names one
   const normStop = (n) => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/\b(ave|av|avenue)\b/g, "av").replace(/\b(st|street)\b/g, "st").replace(/[^a-z0-9&]+/g, " ").trim();
@@ -3125,6 +3336,17 @@
   // after a service change, that date's own trips (the sample day nearest it, with the routes
   // that differ swapped for their real trips that day; see special_days in process_gtfs.py).
   function schedDayKey(ymd, wkey) {
+    // Past the dates the build looked ahead, a date borrows its sample day. Where that day has trips
+    // of a timetable that is over by then, the date gets a variant of its own without them.
+    if (SCHED?.special && SCHED.special[ymd] === undefined && Object.values(SCHED.ends || {}).some((last) => ymd > last)) {
+      const looked = (SCHED.looked ||= new Set());
+      if (!looked.has(ymd)) {
+        looked.add(ymd);
+        const running = new Set((SCHED.days[wkey] || []).map(([pi]) => SCHED.patterns[pi].r));
+        const drop = [...running].filter((ri) => timetableOver(ROUTES[ri], ymd));
+        if (drop.length) SCHED.special[ymd] = SCHED.variants.push({ base: wkey, drop, add: [] }) - 1;
+      }
+    }
     const v = SCHED && SCHED.special ? SCHED.special[ymd] : undefined;
     if (v === undefined || !SCHED.variants || !SCHED.variants[v]) return wkey;
     const k = "v" + v;
@@ -4358,6 +4580,8 @@
       return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
     }
     if (!rawList.length) {
+      const over = stopTimetableOver(stopIds);
+      if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       const foot = liveStatusLineHTML(status, "Published timetable");
       return `<div class="sc-foot">No departures in the next 90 minutes · ${esc(foot)}</div>`;
     }
@@ -4389,7 +4613,9 @@
   function repaintStopDeps(key, keys, stopIds) {
     if (tipKey !== key) return;
     const box = document.getElementById("scDeps");
-    if (box) box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    if (!box) return;
+    box.innerHTML = depRowsHTML(keys, stopIds, { mode: "tooltip", limit: 4 });
+    tipFit();
   }
   function stopCard(id, end, ids) {
     const all = (ids ? String(ids).split(",") : [id]).map((x) => stopIndex[x]).filter(Boolean);
@@ -4632,14 +4858,18 @@
 
     const heroText = heroEta
       ? heroEta.text
+      : ds?.ended ? "No timetable"
       : (!depData?.schedLoaded ? "Loading timetable…" : (ds && !ds.active ? `No ${ds.dayName.toLowerCase()} service` : "No departures right now"));
     const heroIsLive = !!(heroEta && heroEta.isLive && !stopClosed);
 
+    // past the timetable with nothing live: no departures to say where they came from
+    const noTimes = !!ds?.ended && !list.length;
     const staleBadgeMin = Math.max(feedStatus.staleMin || 0, ...list.filter((d) => d.stale).map((d) => d.ageMin || 0), 2);
     const statusBadgeText = stopClosed ? "Stop closed"
       : heroEta?.suspended ? "Suspended"
       : heroEta?.allCancelled ? "Cancelled"
       : hasLive ? "Live predictions"
+      : noTimes ? ""
       : depData?.hasStale ? `Stale live (${staleBadgeMin}m old)`
       : feedStatus.state === "rate_limited" ? "Rate-limited · Timetable"
       : feedStatus.state === "offline" ? "Offline · Timetable"
@@ -4683,6 +4913,15 @@
           </div>
         </button>`;
       }).join("");
+    } else if (ds?.ended) {
+      rowsHTML = `
+        <div class="rd-no-deps">
+          <span class="rd-no-deps-icon">${poiIconSVG("clock", 16)}</span>
+          <div class="rd-no-deps-text">
+            <strong>${esc(noTimetableText(ds.ended))}</strong>
+            <p>${esc(r.agency)} has not published later times. Check with them before you travel.</p>
+          </div>
+        </div>`;
     } else if (!depData?.schedLoaded) {
       rowsHTML = `
         <div class="rd-no-deps">
@@ -4720,15 +4959,15 @@
       : "Board at";
     const lastDepMeta = (!stopClosed && depData?.lastClock && list.length > 0)
       ? `<p class="rd-last-note">Last scheduled departure here today · <span class="num">${esc(depData.lastClock)}</span></p>` : "";
-    const statusFoot = liveStatusLineHTML(feedStatus, "Published timetable");
+    const statusFoot = noTimes ? "" : liveStatusLineHTML(feedStatus, "Published timetable");
 
     return `
       <div class="route-departures-card" id="routeDepsCard">
         <div class="rd-header-bar">
           <h3 class="rd-section-title">Next departures</h3>
-          <span class="rd-live-tag${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled ? " is-alert" : ""}">
+          ${statusBadgeText ? `<span class="rd-live-tag${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled ? " is-alert" : ""}">
             ${heroIsLive ? `<span class="pulse" aria-hidden="true"></span>` : ""}${esc(statusBadgeText)}
-          </span>
+          </span>` : ""}
         </div>
 
         <div class="rd-origin-bar${stopClosed ? " is-closed" : ""}">
@@ -4760,7 +4999,7 @@
             ${rowsHTML}
           </div>
           ${lastDepMeta}
-          <p class="rd-status-foot">${esc(statusFoot)}</p>
+          ${statusFoot ? `<p class="rd-status-foot">${esc(statusFoot)}</p>` : ""}
 
           <div class="rd-footer">
             <button type="button" class="rd-all-deps-btn press" id="rdAllDepsBtn" data-stop="${esc(stop.key || stop.id)}" title="View all routes serving this stop">
@@ -4957,7 +5196,8 @@
   const DIM_OWN = [["stops", "circle-opacity"], ["stops", "circle-stroke-opacity"], ["stop-name", "text-opacity"],
     ["stations", "circle-opacity"], ["stations", "circle-stroke-opacity"], ["arrows", "icon-opacity"],
     ["dart-fill", "fill-opacity"], ["dart-line", "line-opacity"], ["access-fill", "fill-opacity"], ["access-line", "line-opacity"],
-    ["flex-fill", "fill-opacity"], ["flex-line", "line-opacity"], ["flex", "text-opacity"]];
+    ["flex-fill", "fill-opacity"], ["flex-line", "line-opacity"], ["flex", "text-opacity"],
+    ["snow-case", "line-opacity"], ["snow-line", "line-opacity"], ["snow-label", "text-opacity"]];
   const dimBase = new Map();
   function dimPaint(id, prop, f, dur) {
     if (!map.getLayer(id)) return;
@@ -5411,6 +5651,7 @@
   function routeBadgesHTML(r, at = pacificNow()) {
     const w = depTimeSummary(r, at);
     if (!w) return "";
+    if (w.ended) return `<div class="freq-badge-row"><span class="freq-pill headway">${poiIconSVG("calendar", 13)} ${esc(noTimetableText(w.ended))}</span></div>`;
     const headwayText = !w.active ? `No ${w.dayName.toLowerCase()} service`
       : (w.mid_n >= 3 && w.mid) ? `Every ${w.mid} min`
       : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
@@ -5485,13 +5726,7 @@
     for (const b of bar.querySelectorAll(".fchip")) b.addEventListener("click", () => {
       if (b.dataset.special) {
         const k = b.dataset.f;
-        specialFilter = specialFilter === k ? null : k;
-        renderFilterBar();
-        refreshStations();
-        rebuild();
-        applyLayerToggles();
-        renderLive();
-        showHome(true);
+        setSpecialFilter(specialFilter === k ? null : k);
         return;
       }
       const grp = LAYER_GROUPS.find((g) => g.title === b.dataset.f);
@@ -5508,6 +5743,16 @@
       renderLive();
       if (!selected && panelView === "home") showHome(true);
     });
+  }
+
+  function setSpecialFilter(k) {
+    specialFilter = k;
+    renderFilterBar();
+    refreshStations();
+    rebuild();
+    applyLayerToggles();
+    renderLive();
+    showHome(true);
   }
 
   // Home is deliberately small: what's moving, what the lines mean, and one way in to the
@@ -5721,12 +5966,15 @@
           <span class="icon" style="background:#00c7be; color:#fff"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a.5.5 0 0 1 .5.5v1.293l.707-.707a.5.5 0 1 1 .708.708L8.707 2.5l1.207 1.207.708-.707a.5.5 0 0 1 .707.707l-.707.707H12a.5.5 0 0 1 0 1h-1.293l.707.707a.5.5 0 0 1-.708.708L9.5 6.707 8.293 7.914l.707.708a.5.5 0 0 1-.707.707l-.707-.707V10a.5.5 0 0 1-1 0V8.621l-.707.707a.5.5 0 0 1-.708-.707l.707-.708L5.293 6.707l-.707.708a.5.5 0 0 1-.708-.708L4.586 6H3.293a.5.5 0 0 1 0-1h1.293l-.707-.707a.5.5 0 0 1 .707-.707l.707.707L6.5 5.5l1.207-1.207-.707-.707a.5.5 0 1 1 .708-.708L8.414 3.5V.5A.5.5 0 0 1 8 0z"/></svg></span>
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
+        ${snowCardHTML({ hide: false })}
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
+        <p class="hint">Dashed lines show where routes go on their snow routes.</p>
         <h3 class="section">${snowRoutes.length} Snow Network routes</h3>
         ${routeRows(snowRoutes)}
       </div>`;
       setView(html);
       setPanelShell("home", "");
+      bindSnowCard(viewOpts());
       for (const b of body().querySelectorAll("[data-route]")) {
         b.addEventListener("click", () => selectRoute(b.dataset.route));
         previewOnHover(b);
@@ -5793,6 +6041,7 @@
 
     const html = `<div class="home-view">
       ${offlineBanner}
+      ${snowCardHTML()}
       ${favSectionHTML}
       <h3 class="section">Explore</h3>
       <ul class="group" role="list">
@@ -5828,6 +6077,7 @@
     } else setView(html);
     setPanelShell("home", "");
     const opts = viewOpts();
+    bindSnowCard(opts);
     $("#openAboutFromHome")?.addEventListener("click", () => { showAbout(); openSheet("half"); }, opts);
     $("#openLayers")?.addEventListener("click", () => { panelView = "layers"; showLayers(); openSheet("half"); }, opts);
     const homeTr = $("#openThroughRoutes");
@@ -6294,12 +6544,13 @@
     const rs = LINES.filter((r) => r && item.cats.includes(r.cat));
     if (!rs.length) return null;
     const med = (xs) => { xs = xs.filter((x) => x != null).sort((a, b) => a - b); return xs.length ? xs[(xs.length - 1) >> 1] : null; };
-    const wk = rs.map((r) => (r.sched && r.sched.weekday) || {});
+    const timed = rs.filter((r) => !timetableOver(r));
+    const wk = timed.map((r) => (r.sched && r.sched.weekday) || {});
     const mid = med(wk.map((w) => (w.mid_n >= 3 ? w.mid : null)));
     const span = med(wk.map((w) => w.span_h));
-    const wkend = rs.filter((r) => r.sched && ((r.sched.saturday && r.sched.saturday.trips) || (r.sched.sunday && r.sched.sunday.trips))).length;
+    const wkend = timed.filter((r) => r.sched && ((r.sched.saturday && r.sched.saturday.trips) || (r.sched.sunday && r.sched.sunday.trips))).length;
     const rail = ["link", "rail", "streetcar", "monorail"].includes(key);
-    return { n: rs.length, unit: rail ? (rs.length === 1 ? "line" : "lines") : rs.length === 1 ? "route" : "routes", mid, span, wkend };
+    return { n: rs.length, unit: rail ? (rs.length === 1 ? "line" : "lines") : rs.length === 1 ? "route" : "routes", mid, span, wkend, timed: timed.length };
   }
   function svcInfoHTML() {
     const P = LINE[theme];
@@ -6316,8 +6567,8 @@
       const bits = [];
       if (s.mid != null && s.mid < 60) bits.push(`Midday about every ${s.mid} min`);
       if (s.span) bits.push(`${bits.length ? "" : "Runs "}${Math.round(s.span)} hours a day`);
-      if (s.wkend === s.n) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
-      else if (s.wkend) bits.push(`${s.wkend} of ${s.n} run weekends`);
+      if (s.wkend && s.wkend === s.timed) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
+      else if (s.wkend) bits.push(`${s.wkend} of ${s.timed} run weekends`);
       else bits.push("weekdays only");
       return bits.join(" · ");
     };
@@ -6510,6 +6761,8 @@
   }
 
   function scheduleTable(r) {
+    const over = timetableOver(r);
+    if (over) return `<p class="hint">${esc(noTimetableText(over))}. The line stays on the map until ${esc(r.agency)} publishes its next timetable.</p>`;
     if (!r.sched) return `<p class="hint">No published schedule table available for this route.</p>`;
     const curSlot = getCurrentSchedSlot();
     const days = [["weekday", "Weekday"], ["saturday", "Sat"], ["sunday", "Sun"]];
@@ -6894,7 +7147,8 @@
           <span>Share</span>
         </button>
       </div>
-      ${snowBanner}
+      <div id="routeSnow">${snowRouteHTML(r)}</div>
+      ${onSnowRouting(r) ? "" : snowBanner}
       ${routeBadgesHTML(r)}
       ${throughRouteHTML}
       <div id="routeAlerts"></div>
@@ -6902,12 +7156,12 @@
       ${r.id.startsWith("wsf-") ? showFerryInfo([...new Set(pats.flatMap((p) => p.stops).filter((id) => /^wsf-\d+$/.test(id)).map((id) => +id.slice(4)))]) : ""}
       <details class="route-schedule-details">
         <summary>Service pattern and timetable</summary>
-        <div class="tiles">
+        ${w?.ended ? "" : `<div class="tiles">
           <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${w?.active && ((w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve)) ? "Every " : ""}${freq}</span></div>
           <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
-        </div>
+        </div>`}
         ${scheduleTable(r)}
-        <p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>
+        ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}
       </details>
       ${hillNotice}`;
     if (pats.length) {
@@ -7105,6 +7359,8 @@
     const sched = nextDepartures(keys, 45, 7200, now) || [];
     if (!live.length && !sched.length) {
       if (!SCHED && !live.length) return "";
+      const over = stopTimetableOver(stopIds);
+      if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       return `<div class="sc-foot">No departures in the next 2 hours · ${esc(liveStatusLineHTML(status, "Published timetable"))}</div>`;
     }
     const sameTrip = (lm, sd) => {
@@ -11429,6 +11685,7 @@
       }
       let catText = "";
       const w = depTimeSummary(r);
+      if (w?.ended) return `<div class="tt-service-info"><span class="tt-cat">${esc(CAT_NAME[r.cat] || "Transit route")}</span><span class="tt-run-pill part-time">${esc(noTimetableText(w.ended))}</span></div>`;
       const midMin = w && w.active && w.mid_n >= 3 ? w.mid : null;
       if (r.cat === "frequent") {
         catText = midMin ? `Frequent Bus · Every ${midMin} min all day` : "Frequent Bus · Every 10–15 min all day";
@@ -12254,6 +12511,19 @@
     tipPos.on = true;
     if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
   }
+  // the card changed size where it stands (live departures are taller than the timetable they
+  // replace): move it up or left as far as it takes to stay on screen, even while it waits to be
+  // clicked
+  function tipFit() {
+    const tip = $("#tip");
+    if (tip.hidden) return;
+    const x = Math.max(8, Math.min(tipPos.tx, window.innerWidth - tip.offsetWidth - 8));
+    const y = Math.max(8, Math.min(tipPos.ty, window.innerHeight - tip.offsetHeight - 8));
+    if (x === tipPos.tx && y === tipPos.ty) return;
+    tipPos.tx = x; tipPos.ty = y;
+    if (calm()) { tipPos.x = x; tipPos.y = y; }
+    if (!tipRAF) tipRAF = requestAnimationFrame(tipStep);
+  }
   function tipStep() {
     const tip = $("#tip");
     tipPos.x += (tipPos.tx - tipPos.x) * 0.38;
@@ -12364,7 +12634,8 @@
     tip.style.width = r0.width + "px"; tip.style.height = r0.height + "px";
     void tip.offsetWidth;
     tip.style.width = r1.width + "px"; tip.style.height = r1.height + "px";
-    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; }, 280);
+    // while it morphs its size is held, so content that arrived meanwhile is measured afterwards
+    tipMorph = setTimeout(() => { tip.classList.remove("tip-morph"); tip.style.width = tip.style.height = ""; tipFit(); }, 280);
   }
   function tipHide(now) {
     const tip = $("#tip");
@@ -12570,6 +12841,7 @@
           hovlabels0: { type: "geojson", data: empty },
           hovlabels1: { type: "geojson", data: empty },
           sellabels: { type: "geojson", data: empty, tolerance: 0.5 },
+          snow: { type: "geojson", data: empty, tolerance: 0.3, attribution: "Snow routes: King County GIS" },
           stations: { type: "geojson", data: empty },
           stops: { type: "geojson", data: empty },
           trails: { type: "geojson", data: empty, tolerance: 0.3 },
@@ -12633,6 +12905,8 @@
       hoverState: () => ({ key: hoverKey, slot: hSlot, v: hAnim.map((a) => +a.v.toFixed(3)), to: hAnim.map((a) => a.to) }),
       // test fixtures: run notices through the real alert code and read back what the page would style
       alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); } },
+      snowState: () => ({ routes: [...snow.routes].sort(), all: snow.all, esn: snow.esn, filter: specialFilter, drawn: snow.drawn,
+        segments: snow.drawn.reduce((n, id) => n + snow.paths.get(id).length, 0) }),
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
       routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id],
       planner: { timetableTripTimes, planTransitTrip, planArriveBy, currentVehWord, modeIcon, getSoonestBus },
@@ -12667,7 +12941,7 @@
         const layer = KCTMRibbons.createLayer(() => ({ ...BASE[theme], dim: netDim * hovDim.v, selected: !!(selected && selected.type === "route"), hover: hAnim.map((a) => a.v) }));
         try {
           map.addLayer(layer, transitLayers(BASE[theme])[0].id); ribbons = layer;
-          for (const L of transitLayers(BASE[theme])) if (L.type === "line") map.setLayoutProperty(L.id, "visibility", "none");
+          for (const L of transitLayers(BASE[theme])) if (L.type === "line" && L.source !== "snow") map.setLayoutProperty(L.id, "visibility", "none");
         } catch (err) { if (map.getLayer(layer.id)) map.removeLayer(layer.id); }
       }
       let glLostHover = null;

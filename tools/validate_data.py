@@ -7,10 +7,38 @@ import json
 import math
 import os
 import sys
+from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "site", "data")
+
+
+def agency_errors(routes, patterns, days, ends, weekday, required):
+    """Every key agency is on the map, with weekday trips unless its published timetable is over by
+    the sample weekday (schedule.json "ends"; check_schedule_release holds that to the agency's
+    feed), and no agency is filed as rush-hour only."""
+    errors = []
+    missing = required - {r.get("agencyShort") for r in routes}
+    if missing:
+        errors.append(f"Missing key agency feeds: {missing}")
+
+    wd_by_route = defaultdict(int)
+    for item in days.get("weekday", []):
+        if item and item[0] < len(patterns):
+            wd_by_route[patterns[item[0]]["r"]] += 1
+    by_agency = defaultdict(list)
+    for i, r in enumerate(routes):
+        by_agency[r.get("agencyShort", r.get("agency", ""))].append((i, r))
+    for ag, items in sorted(by_agency.items()):
+        wd_trips = sum(wd_by_route[i] for i, _ in items)
+        over = all(ends.get(r["id"].split("-")[0], weekday) < weekday for _, r in items)
+        peak_only = sum(1 for _, r in items if r.get("cat") == "peak")
+        if ag in required and wd_trips == 0 and not over:
+            errors.append(f"Agency {ag} has 0 weekday trips")
+        if len(items) > 3 and peak_only == len(items):
+            errors.append(f"Agency {ag} misclassified as 100% peak ({peak_only}/{len(items)} routes)")
+    return errors
 
 
 def main():
@@ -56,30 +84,12 @@ def main():
         print(f"PASS: {len(stops)} stops, {len(stations)} stations verified")
 
     # 2. Key agencies representation + per-agency weekday/category integrity
-    from collections import defaultdict
     required_agencies = {"Metro", "Sound Transit", "CT", "PT", "WSF", "KT", "IT", "Everett", "WTA", "Skagit"}
+    errors += agency_errors(routes, patterns, days, sched_data.get("ends", {}), sched_data["dates"]["weekday"],
+                            required_agencies)
     agencies = {r.get("agencyShort") for r in routes if r.get("agencyShort")}
-    missing_agencies = required_agencies - agencies
-    if missing_agencies:
-        errors.append(f"Missing key agency feeds: {missing_agencies}")
-    else:
+    if not required_agencies - agencies:
         print(f"PASS: Key transit agencies verified: {sorted(agencies & required_agencies)}")
-
-    pat_route = [p["r"] for p in patterns]
-    wd_by_route = defaultdict(int)
-    for item in days.get("weekday", []):
-        if item and item[0] < len(pat_route):
-            wd_by_route[pat_route[item[0]]] += 1
-    by_agency = defaultdict(list)
-    for i, r in enumerate(routes):
-        by_agency[r.get("agencyShort", r.get("agency", ""))].append((i, r))
-    for ag, items in sorted(by_agency.items()):
-        wd_trips = sum(wd_by_route[i] for i, _ in items)
-        peak_only = sum(1 for _, r in items if r.get("cat") == "peak")
-        if ag in required_agencies and wd_trips == 0:
-            errors.append(f"Agency {ag} has 0 weekday trips")
-        if len(items) > 3 and peak_only == len(items):
-            errors.append(f"Agency {ag} misclassified as 100% peak ({peak_only}/{len(items)} routes)")
 
     # 3. Timetable schedule integrity
     if len(patterns) < 900:

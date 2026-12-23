@@ -146,8 +146,11 @@ def agency_counts(sch, routes, ymd):
 
 
 def moving_holiday(d):
-    """Thanksgiving, Memorial Day, Labor Day: agencies may run a reduced or no timetable."""
+    """Thanksgiving, Memorial Day, Labor Day, Martin Luther King Jr. Day, Presidents' Day: agencies
+    may run a reduced or no timetable (Mason and Jefferson Transit run nothing on the last two)."""
     if d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28:
+        return True
+    if d.month in (1, 2) and d.weekday() == 0 and 15 <= d.day <= 21:  # third Monday
         return True
     if d.month == 5 and d.weekday() == 0 and d.day >= 25:
         return True
@@ -161,7 +164,7 @@ def check_every_day(sch, routes):
     agency: Pierce Transit's December 13, 2026 feed, built on the 12th. Dates after the end of an
     agency's published timetable (sch["ends"]; check_ends holds it to the feed) have no trips to
     miss: Skagit Transit's stopped on January 3, 2027 with no later one yet. Nor have the dates its
-    calendar cancels (sch["off"]; check_days_off): Mason and Jefferson Transit on January 18, 2027."""
+    calendar cancels (sch["off"]; check_days_off): Jefferson Transit on Veterans Day."""
     import datetime as dt
     start = min(ymd_date(v) for v in sch["dates"].values())
     ends, off = sch.get("ends", {}), sch.get("off", {})
