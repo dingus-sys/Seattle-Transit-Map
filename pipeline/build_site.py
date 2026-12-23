@@ -130,13 +130,21 @@ def build_artifact(page, css, js, geom, ribbons, logos):
     return sub(sub(body, "/*MODE*/", "bundled"), "/*LIVE*/", "")
 
 
+def without_comment_lines(js):
+    """The script without its whole-line comments, a tenth of app.js that no visitor needs. The lines stay,
+    empty, so an error's line number is still the one in web/. tools/test_build.py checks that none of
+    them is text inside a template literal."""
+    return re.sub(r"^[ \t]*//.*$", "", js, flags=re.M)
+
+
 def build_website(page, css, js, geom, ribbons, logos, with_key):
     """index.html plus app.css, app.js, geom.js and logos/ beside it."""
     mlcss = maplibre_css()
     # ribbons.js goes into geom.js: the page and the layout worker each need both, and a worker's
     # importScripts of a second file was a second download of it in Check map's performance
     # suite (Dec 12); one file is one request on the page and none in the worker
-    engine = ribbons.rstrip() + "\n" + geom
+    engine = without_comment_lines(ribbons.rstrip() + "\n" + geom)
+    js = without_comment_lines(js)
     for name, text in (("app.css", css), ("app.js", js), ("geom.js", engine), ("maplibre-gl.css", mlcss)):
         with open(os.path.join(SITE, name), "w") as output:
             output.write(text)
