@@ -13889,13 +13889,14 @@
         else await r.arrayBuffer();
       }
       // drop archives of another tile build, and detail blocks no longer remembered
-      const keepDetail = new Set(detailList().map(archiveURL));
+      // (asked again for each one: a place remembered while this ran was saved, then thrown away here)
+      const kept = (rel) => detailList().some((n) => archiveURL(n) === rel);
       for (const req of await tc.keys()) {
         const u = new URL(req.url), path = u.pathname.replace(/^.*\/tiles\//, "");
         if (!/\.txt$/.test(path)) continue;
         const name = path.replace(/\.txt$/, ""), rel = archiveURL(name);
         const stale = u.searchParams.get("v") !== (MANIFEST.version || null);
-        if (stale || (name !== "base" && !keepDetail.has(rel) && !want.has(rel))) await tc.delete(req);
+        if (stale || (name !== "base" && !want.has(rel) && !kept(rel))) await tc.delete(req);
       }
     }
     // the detail blocks of the places looked at closely, newest first, as many as fit OFFLINE_DETAIL_MB

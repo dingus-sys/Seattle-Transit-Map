@@ -103,6 +103,7 @@ node tools/test_timetable_over.js             # 12 checks: past an agency's publ
 node tools/test_audit_fixes.js                # 11 checks: one per bug the Mac audit fixed (tools/audit_fixes/), three at a time
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
+node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
 node tools/test_day_and_saved_trip.js         # 11 checks: "tomorrow" at a clock change; a saved trip's late location
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
