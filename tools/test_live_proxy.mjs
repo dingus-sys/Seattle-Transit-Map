@@ -21,5 +21,9 @@ const cases = [
   ["inherited name refused", await go("/constructor/api/where/vehicles-for-agency/1.json", O), (x) => x[0] === 404 && !x[2]],
   ["__proto__ refused", await go("/__proto__/x", O), (x) => x[0] === 404 && !x[2]],
 ];
+globalThis.fetch = async () => new Response("slow down", { status: 429, headers: { "Retry-After": "30" } });
+const busy = await mod.default.fetch(new Request("https://w.example/oba/api/where/vehicles-for-agency/1.json?key=proxy", { headers: O }), env);
+cases.push(["a page can read how long to wait", [busy.status, busy.headers.get("Retry-After")],
+  (x) => x[0] === 429 && x[1] === "30" && /Retry-After/i.test(busy.headers.get("Access-Control-Expose-Headers") || "")]);
 let ok = 0; for (const [n, x, f] of cases) { const p = f(x); ok += p; console.log(p ? "PASS" : "FAIL", n, x[0], x[1]); }
 console.log(`${ok}/${cases.length} passed`); process.exit(ok === cases.length ? 0 : 1);

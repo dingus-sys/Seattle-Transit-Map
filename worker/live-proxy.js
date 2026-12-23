@@ -108,6 +108,7 @@ export default {
     }
     headers.set("Cache-Control", "no-store");
     headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Expose-Headers", "Retry-After");  // else the page can't read how long to wait
     headers.set("Vary", "Origin");
     // the key is never echoed back: upstream bodies don't include it, and no upstream URL is returned
     return new Response(res.body, { status: res.status, headers });
