@@ -53,6 +53,7 @@ jobs:
           node tools/test_overflow_tag_corridor.js
           node tools/test_audit_planner.js   # planner rules on small exact timetables
           node tools/test_live_proxy.mjs     # the key proxy swaps in keys and refuses other sites
+          node tools/test_headways.js        # "every N min" on holiday timetables, by the published rule
           node tools/test_offline_keep.js    # a street block saved during a tidy-up is kept
           node tools/test_day_and_saved_trip.js   # "tomorrow" at a clock change; a saved trip's late location
           node tools/test_alert_scope.js     # real agency notices: what each takes away, and which close a stop
