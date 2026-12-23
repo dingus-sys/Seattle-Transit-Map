@@ -158,6 +158,10 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     await page.waitForTimeout(250);
 
     // ---- station line grouping & WSF ferry terminal
+    // Trains don't run all night: on the real clock there are no departures to group between about
+    // 1 and 5 AM Seattle time, so ask as at 2 PM today (1 or 3 PM in summer, when trains run too).
+    const seattleDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+    await page.clock.setFixedTime(new Date(`${seattleDay}T14:00:00-08:00`));
     await page.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
     await page.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
     await page.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 1, null, { timeout: 10000 }).catch(() => {});
