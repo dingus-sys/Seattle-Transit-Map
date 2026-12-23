@@ -20,6 +20,7 @@ const params = (z) => ({ z, zs: z, zNow: z, u: 2.4, capU: 14, selIdx: -1,
 let checks = 0;
 const check = (name, fn) => { fn(); checks++; console.log('PASS', name); };
 check('network has valid route memberships, coordinates and directions', () => {
+  assert(net.edges.length > 0 && lines.length > 0);
   for (const e of net.edges) {
     assert(e.c.length >= 2 && e.l.length > 0);
     assert.equal(new Set(e.l).size, e.l.length);
@@ -29,11 +30,13 @@ check('network has valid route memberships, coordinates and directions', () => {
   }
 });
 check('route ordering removes crossings without adding new ones', () => {
+  assert(engine.strandStats.before > 0);
   assert(engine.strandStats.after <= engine.strandStats.before);
   assert(engine.strandStats.after <= 10, JSON.stringify(engine.strandStats));
 });
 for (const z of [10, 12, 14, 16, 18]) check(`all routes draw with finite, usable geometry at zoom ${z}`, () => {
   const b = engine.build(params(z));
+  assert(b.feats.length > 0);
   const drawn = new Set();
   for (const f of b.feats) {
     assert(f.geometry.coordinates.length >= 2);

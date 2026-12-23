@@ -26,7 +26,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, FEEDS, RAIL_REGION, REGION, SITE  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -258,6 +258,9 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
     ag = rd("agency.txt")
     feed_tz = MAP_TZ
+    # the agency most of these routes belong to: Amtrak's feed lists a charter operator first, and the
+    # map's list of sources read "Temporary Amtrak Chartered Vehicle"
+    own = routes.agency_id.mode().iloc[0] if len(routes) else ""
     if ag is not None and "agency_timezone" in ag and len(ag):
         mine = ag[ag.agency_id.isin(set(routes.agency_id))] if "agency_id" in ag and routes.agency_id.ne("").any() else ag
         feed_tz = (mine if len(mine) else ag).agency_timezone.mode().iloc[0] or MAP_TZ
@@ -280,6 +283,7 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         cal["service_id"] = cal.service_id.map(p(1))
     if cal_dates is not None:
         cal_dates["service_id"] = cal_dates.service_id.map(p(1))
+    cal_dates = cancel_closed_days(cal, cal_dates, CLOSED.get(key, ()))
     if max_date is not None:
         if cal is not None and len(cal):
             cal["end_date"] = cal["end_date"].where(cal["end_date"] <= max_date, max_date)
@@ -325,6 +329,8 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         if id_tag is None:
             print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
     st = repair_time_jumps(st)
+    for ymd, hours in SHORT_DAYS.get(key, {}).items():
+        trips, st, cal_dates = shorten_day(trips, st, cal, cal_dates, ymd, hours)
     transfers = None
     tx = rd("transfers.txt")
     if tx is not None and "min_transfer_time" in tx:
@@ -348,7 +354,10 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             shp = shp[shp.shape_id.isin(set(trips.shape_id))].copy()
         shapes = shp
     fi = rd("feed_info.txt")
-    name = ag.agency_name.iloc[0] if ag is not None and len(ag) else key
+    name = key
+    if ag is not None and len(ag):
+        mine = ag[ag.agency_id == own] if "agency_id" in ag else ag
+        name = (mine if len(mine) else ag).agency_name.iloc[0]
     ver = (fi.feed_version.iloc[0] if fi is not None and "feed_version" in fi and len(fi) else "")
     return {
         "routes": routes, "trips": trips, "cal": cal, "cal_dates": cal_dates,
@@ -554,6 +563,116 @@ def active_services(cal, cal_dates, ymd):
         on |= set(cd[cd.exception_type == "1"].service_id)
         on -= set(cd[cd.exception_type == "2"].service_id)
     return on
+
+
+def renamed_ids(ours, theirs):
+    """({route id: live route id}, {stop id: live stop id}) where OneBusAway's copy of a feed names a route or
+    stop differently from the agency's own. Each argument is that feed's (routes, stops) tables. A route is
+    the same by its number, a stop by the number on its sign, within 60 m."""
+    label = lambda r: r.route_short_name.where(r.route_short_name != "", r.route_long_name).str.strip()  # noqa: E731
+    (r1, s1), (r2, s2) = ours, theirs
+    a, b = dict(zip(r1.route_id, label(r1))), dict(zip(r2.route_id, label(r2)))
+    named = defaultdict(list)
+    for i, name in b.items():
+        named[name].append(i)
+    routes = {i: named[name][0] for i, name in a.items() if b.get(i) != name and len(named[name]) == 1}
+    place = lambda s: {i: (float(x) * 75000, float(y) * 111000) for i, x, y in zip(s.stop_id, s.stop_lon, s.stop_lat) if x and y}  # noqa: E731
+    pa, pb = place(s1), place(s2)
+    near = lambda i, j: math.hypot(pa[i][0] - pb[j][0], pa[i][1] - pb[j][1]) <= 60  # noqa: E731
+    signed = defaultdict(list)
+    for j, code in zip(s2.stop_id, s2.stop_code):
+        if code and j in pb:
+            signed[code].append(j)
+    stops = {}
+    for i, code in zip(s1.stop_id, s1.stop_code):
+        if i not in pa or (i in pb and near(i, i)):
+            continue
+        same = [j for j in signed.get(code, ()) if near(i, j)]
+        if len(same) == 1:
+            stops[i] = same[0]
+    return routes, stops
+
+
+def live_ids(feeds=None):
+    """({"97_19": ["97_4"]}, {"et-30342": "97_336"}): the ids live data uses where they aren't the map's own.
+    Everett renumbered its routes and stops and OneBusAway didn't, so its buses, arrivals and closed stops
+    matched nothing on the map (Dec 23, 2026). Nor did Sounder's stations, whose ids safe_id changes
+    ("S_KE_SB"), or Metro's notices about Sound Transit routes it runs, filed under Metro ("1_100236")."""
+    routes, stops = {}, {}
+    with_live = {str(a) for a in OBA_AGENCIES} | {x["agency"] for x in LIVE_FEEDS}
+    for f in FEEDS if feeds is None else feeds:
+        own, copy = (os.path.join(FEED_DIR, f"{f['key']}{x}.zip") for x in ("", "_live"))
+        if f["default"] not in with_live or not os.path.exists(own):
+            continue
+        try:
+            if f.get("fallback") and (not os.path.exists(copy) or os.environ.get("FRESH_FEEDS")):
+                fetch(f["fallback"], copy)
+            both = []
+            for path in (own, copy if f.get("fallback") else own):
+                z = zipfile.ZipFile(path)
+                tables = [pd.read_csv(z.open(n), dtype=str, keep_default_na=False, encoding="utf-8-sig") for n in ("routes.txt", "stops.txt")]
+                for t, cols in zip(tables, (("route_short_name", "route_long_name"), ("stop_code",))):
+                    for c in cols:
+                        if c not in t:
+                            t[c] = ""
+                both.append(tables)
+            r, s = renamed_ids(*both)
+        except Exception as e:
+            print(f"::warning title=Live ids::{f['key']}: could not compare its ids with OneBusAway's ({e})")
+            continue
+        agency = dict(zip(both[0][0].route_id, both[0][0].get("agency_id", pd.Series("", both[0][0].index))))
+        for i in agency:
+            ag = f["agency"].get(agency[i], f["default"])
+            names = {f"{a}_{j}" for a in (ag, f["default"]) for j in (i, r.get(i, i))} - {f"{ag}_{i}"}
+            if names:
+                routes[f"{ag}_{i}"] = sorted(names)
+        for i in both[0][1].stop_id:
+            mine, live = safe_id(f["key"], i), f"{f['default']}_{s.get(i, i)}"
+            if mine != f"{f['key']}-{s.get(i, i)}":
+                stops[mine] = live
+        if r or s:
+            print(f"  {f['key']}: live data names {len(r)} routes and {len(s)} stops differently")
+    return routes, stops
+
+
+def cancel_closed_days(cal, cal_dates, dates):
+    """calendar_dates.txt with every service taken off the days the agency says it is closed (config.CLOSED)."""
+    rows = [{"service_id": sid, "date": ymd, "exception_type": "2"}
+            for ymd in dates for sid in sorted(active_services(cal, cal_dates, ymd))]
+    if not rows:
+        return cal_dates
+    return pd.concat([x for x in (cal_dates, pd.DataFrame(rows)) if x is not None and len(x)], ignore_index=True)
+
+
+def shorten_day(trips, st, cal, cal_dates, ymd, hours):
+    """The day's service cut to the hours the agency gives (config.SHORT_DAYS): the trips that leave
+    inside them run that date as a service of its own, and the ordinary services don't."""
+    running = active_services(cal, cal_dates, ymd)
+    first, last = (int(h) * 3600 + int(m) * 60 for h, m in (x.split(":") for x in hours))
+    leaves = st.sort_values("stop_sequence").groupby("trip_id").dep.first()
+    keep = trips[trips.service_id.isin(running) & trips.trip_id.map(leaves).between(first, last)]
+    if not len(keep):
+        return trips, st, cal_dates
+    tag = f"~{ymd}"
+    calls = st[st.trip_id.isin(set(keep.trip_id))]
+    sid = keep.service_id.iloc[0] + tag
+    trips = pd.concat([trips, keep.assign(trip_id=keep.trip_id + tag, service_id=sid)], ignore_index=True)
+    st = pd.concat([st, calls.assign(trip_id=calls.trip_id + tag)], ignore_index=True)
+    cal_dates = cancel_closed_days(cal, cal_dates, [ymd])
+    return trips, st, pd.concat([cal_dates, pd.DataFrame([{"service_id": sid, "date": ymd, "exception_type": "1"}])], ignore_index=True)
+
+
+def holiday_doubts(services, horizon, cal):
+    """[(agency, YYYYMMDD)] major holidays the agency's feed treats as any other day of the week: more often
+    forgotten than true, so worth a look at its holiday page. services: {agency: service ids of its routes}."""
+    out = []
+    for ymd, _, running in horizon:
+        d = dt.datetime.strptime(ymd, "%Y%m%d").date()
+        if ymd[4:] in ("1225", "0101") or (d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28):
+            weekly = active_services(cal, None, ymd)
+            out += [(ag, ymd) for ag, sids in sorted(services.items())
+                    if ag not in EVERY_DAY and sids & running and sids & running == sids & weekly]
+    return out
 
 
 def slugify(s):
@@ -821,6 +940,13 @@ def main():
     agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
     ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
     off = days_off(agency_services.to_dict(), horizon, cal)
+    live_routes, live_stops = live_ids()
+    taken = {k for r in out_routes for k in r["rt"]}
+    for r in out_routes:  # live data looks a route up by any of these
+        r["rt"] += sorted({x for k in r["rt"] for x in live_routes.get(k, ())} - taken)
+    for ag, ymd in holiday_doubts(agency_services.to_dict(), horizon, cal):
+        print(f"::warning title=Holiday service::{ag}: the feed has ordinary service on {ymd}; "
+              "check the agency's holiday page, and add the date to config.CLOSED if it runs none")
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
     KX, KY = 75000.0, 111000.0
@@ -984,7 +1110,8 @@ def main():
     with open(os.path.join(DATA, "routes.json"), "w") as f:
         json.dump({"meta": meta, "routes": out_routes, "stopNames": names}, f, separators=(",", ":"))
     with open(os.path.join(DATA, "stops.json"), "w") as f:
-        json.dump({"stops": out_stops, "stations": out_stations}, f, separators=(",", ":"))
+        # "live": stop ids live data names differently (see live_ids)
+        json.dump({"stops": out_stops, "stations": out_stations, **({"live": live_stops} if live_stops else {})}, f, separators=(",", ":"))
     with open(os.path.join(CACHE, "route_shapes.json"), "w") as f:
         json.dump(route_shapes, f)
     c = Counter(r["cat"] for r in out_routes)

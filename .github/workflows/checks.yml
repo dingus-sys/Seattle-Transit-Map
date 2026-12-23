@@ -53,6 +53,9 @@ jobs:
           node tools/test_overflow_tag_corridor.js
           node tools/test_audit_planner.js   # planner rules on small exact timetables
           node tools/test_live_proxy.mjs     # the key proxy swaps in keys and refuses other sites
+          node tools/test_offline_keep.js    # a street block saved during a tidy-up is kept
+          node tools/test_day_and_saved_trip.js   # "tomorrow" at a clock change; a saved trip's late location
+          node tools/test_alert_scope.js     # real agency notices: what each takes away, and which close a stop
           node tools/test_dashed_routes.js
           node tools/test_ferry_labels.js
           node tools/test_poi_interaction.js
@@ -109,8 +112,10 @@ jobs:
           node tools/test_hover_bold_no_dim.js
           node tools/test_legend_icon.js
           node tools/test_ferry_routing.js
+          node tools/test_live_direction.js   # every live vehicle, trains included, points its way from the first poll
           node tools/test_small_agency_live.js   # Island, WTA and Skagit vehicles land on their routes
           node tools/test_timetable_over.js      # past an agency's published timetable: routes stay, no departures
+          node tools/test_audit_fixes.js        # one check for each bug the Mac audit fixed (tools/audit_fixes/)
           node tools/test_stand_in_vehicles.js   # no internal vehicle id is shown; a timetable stand-in is not live
           node tools/test_heading_cone.js        # the location dot's cone points where the phone faces, however the map is turned
           node tools/test_compass_follow.js      # compass mode follows the position and leaves pinch, drag, zoom and flights working
@@ -124,6 +129,8 @@ jobs:
           node tools/run_browser_check.js tools/mobile_check.js
           node tools/run_browser_check.js tools/browser_check.js
           node tools/run_browser_check.js tools/route_check.js
+          node tools/test_theme_switch_panels.js   # a panel switched to dark matches one opened in dark
+          node tools/test_stale_subtitle.js        # the "may be out of date" note counts Seattle days
           EOF
       - name: Offline and Pages-prefix checks
         if: ${{ !cancelled() }}

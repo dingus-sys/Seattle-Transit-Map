@@ -57,6 +57,23 @@ async function run() {
     const summary = (await page.textContent('#panelBody')).replace(/\s+/g, ' ');
     check('Tomorrow 8:00 AM chosen in a New York browser plans for 8:00 AM Seattle time',
       /Tomorrow · 8:00/.test(disp) && /Depart at \w+, \w+ \d+, 8:00 AM/.test(summary), disp);
+    // the time picker shows the chosen minute itself: 9:58 rounded to the nearest five minutes
+    // read ":00" under hour 9, and changing the hour then set 9:00
+    {
+      const box2 = await page.evaluate(() => {
+        const at = new Date(Date.now() + 2 * 86400000);
+        const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at).map((x) => [x.type, x.value]));
+        return `${p.year}-${p.month}-${p.day}T09:58`;
+      });
+      const inp = await page.$('#dirTimeInput');
+      if (inp) { await inp.evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, box2); }
+      if (await page.$eval('#dirCustomPicker', (e) => e.hidden)) await page.click('#dirTimeTriggerBtn');
+      await page.waitForTimeout(300);
+      const sel = await page.evaluate(() => ({ h: document.querySelector('#calHourSelect')?.value, m: document.querySelector('#calMinuteSelect')?.value }));
+      check('the time picker shows 9:58 as 9 : 58, not 9 : 00', sel.h === '9' && sel.m === '58', JSON.stringify(sel));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+    }
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     await page.keyboard.press('Escape');
@@ -124,6 +141,34 @@ async function run() {
     const head = await page.evaluate(() => document.querySelector('#panelBody h2, #panelBody h1')?.textContent?.trim() || '');
     check('a link to an unknown route clears the route shown before', !/^Route 10/.test(head), head);
     check('no page errors', page.errors.length === 0, page.errors.slice(0, 2).join(' | '));
+
+    // ---- a trip card counts minutes one way: its chip and its "Leave in" button agree. At 12:14:40
+    // the chip rounded 7 min 20 s to "in 7 min" while the button said "8 min · 12:22 PM" (Dec 17).
+    // The clock stands still at 40 s past the minute, where the two old rules always differed.
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 820 }, timezoneId: 'America/Los_Angeles' });
+    const p2 = await ctx2.newPage();
+    await p2.clock.setFixedTime(new Date('2026-12-16T12:14:40-08:00'));
+    if (MAPLIBRE_JS) await p2.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await p2.route('https://tiles.openfreemap.org/**', (r) => r.abort());
+    await p2.route(/pugetsound\.onebusaway|transit-proxy|workers\.dev/, (r) => r.abort());
+    await p2.route('https://photon.komoot.io/**', (r) => r.fulfill({ contentType: 'application/json', body: '{"features":[]}' }));
+    await p2.goto(SITE + '/index.html', { waitUntil: 'load' });
+    await p2.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden === true, null, { timeout: 60000 });
+    await p2.click('#planTripBtn');
+    await p2.waitForTimeout(300);
+    // from a bus stop, so the card's "leave" time is the bus's own time
+    for (const [sel, text] of [['#dirOrig', 'Ballard'], ['#dirDest', 'Capitol Hill Station']]) {
+      await p2.fill(sel, text); await p2.waitForTimeout(500); await p2.keyboard.press('Enter'); await p2.waitForTimeout(400);
+    }
+    await p2.waitForFunction(() => document.querySelectorAll('.trip-card').length > 0, null, { timeout: 60000 });
+    const counts = await p2.evaluate(() => [...document.querySelectorAll('.trip-card')].map((c) => {
+      const pill = (c.querySelector('.trip-soonest-pill')?.textContent || '').replace(/\s+/g, ' ').match(/in (\d+) min · (\d+:\d\d [AP]M)/);
+      const run = (c.querySelector('.trip-run.is-on')?.textContent || '').replace(/\s+/g, ' ').match(/(\d+) min\s*(\d+:\d\d [AP]M)/);
+      return pill && run && pill[2] === run[2] ? [pill[2], +pill[1], +run[1]] : null;
+    }).filter(Boolean));
+    check("a trip card's chip and its Leave-in button give the same minutes for the same clock time",
+      counts.length > 0 && counts.every(([, a, b]) => a === b), JSON.stringify(counts));
+    await ctx2.close();
   } finally {
     await browser.close();
   }

@@ -40,7 +40,12 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   check('map key lists visible line types', (await page.locator('.key-grid li').count()) >= 8, String(await page.locator('.key-grid li').count()));
   check('filter bar has 8 chips', (await page.locator('.fchip').count()) === 8, String(await page.locator('.fchip').count()));
   await page.click('.fchip[data-f="Buses"]'); await page.waitForTimeout(400);
-  check('Buses chip hides buses', !(await page.evaluate(() => ['rapid', 'frequent', 'local'].some((k) => document.querySelector('.fchip[data-f="Buses"]').classList.contains('on')))));
+  const busesHidden = await page.evaluate(() => {
+    const on = document.querySelector('.fchip[data-f="Buses"]')?.classList.contains('on');
+    const busFeats = (window.__map.getSource('net')?._data?.features || []).filter((f) => ['rapidride', 'frequent', 'local'].includes(f.properties.cat)).length;
+    return !on && busFeats === 0;
+  });
+  check('Buses chip hides buses', busesHidden);
   await page.click('.fchip[data-f="Buses"]'); await page.waitForTimeout(400);
   check('Buses chip brings them back', await page.locator('.fchip[data-f="Buses"].on').count() === 1);
   await page.click('#openLayers'); await page.waitForTimeout(500);
@@ -104,10 +109,11 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   await page.locator('.layer[data-key="peak"] .switch').click();
   await page.waitForTimeout(300);
   check('toggle rush hour off', !(await page.locator('#lyr-peak').isChecked()));
+  const freqBefore = await page.evaluate(() => window.__map.getSource('net')._data.features.filter((f) => f.properties.cat === 'frequent').length);
   await page.locator('.layer[data-key="frequent"]').click();
   await page.waitForTimeout(300);
   const freqFeats = await page.evaluate(() => window.__map.getSource('net')._data.features.filter((f) => f.properties.cat === 'frequent').length);
-  check('frequent lines hidden when off', freqFeats === 0, String(freqFeats));
+  check('frequent lines hidden when off', freqBefore > 0 && freqFeats === 0, `${freqBefore} -> ${freqFeats}`);
   await page.locator('.layer[data-key="frequent"]').click();
   await page.waitForTimeout(300);
 

@@ -103,6 +103,7 @@ node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus s
                                               #   a bus waiting at a stop with no heading still points the way it goes
 node tools/test_timetable_over.js             # 12 checks: past an agency's published timetable its routes stay, say
                                               #   there is no timetable, and no date borrows their trips
+node tools/test_audit_fixes.js                # 11 checks: one per bug the Mac audit fixed (tools/audit_fixes/), three at a time
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
 node tools/test_heading_cone.js               # 14 checks: faked compass readings: the location dot's cone is drawn at
@@ -111,6 +112,12 @@ node tools/test_heading_cone.js               # 14 checks: faked compass reading
 node tools/test_compass_follow.js             # 13 checks: with compass readings every 33 ms the map still follows the
                                               #   position, pinches, drags, zooms and flies, keeps hover cards, and
                                               #   holds the heading while a route is fitted
+node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
+node tools/test_day_and_saved_trip.js         # 11 checks: "tomorrow" at a clock change; a saved trip's late location
+node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
+                                              #   level, and only a notice that takes a stop away closes it
+node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
+                                              #   poll (status asked for every agency with unknown ways); same fix, late status
 node tools/test_live_proxy.mjs                # 11 checks: the key proxy swaps in keys, refuses other sites and paths
 node tools/test_small_agency_live.js          # 3 checks: Island, WTA and Skagit (via the proxy) vehicles land on their routes
 node tools/stress_test_routing.js             # 19 planner tests: every leg timetabled, 2-min buffers, walk caps
@@ -422,7 +429,12 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   `nextStop`, which only paths of its direction reach ahead of it, and OneBusAway's `orientation`
   along the trip, from the status call when it is the same trip and under 2 min old), the marker
   glides along the path between fixes (never a straight line that cuts corners), faces along the
-  path, and shows no pointer until the direction is known. Small backward GPS drift holds still; a
+  path, and shows no pointer until the direction is known. No OneBusAway feed sends a heading or a stop
+  (Nov 29: 0 of ~550 vehicles), so before a vehicle moves only the vehicle status (next stop, orientation)
+  says its way: each round asks the status of the turn's agency plus up to four agencies that have
+  vehicles of unknown way (not asked in the last minute). Sound Transit used to come one round in 13,
+  so every Link train was a bare circle for minutes after the page opened. A status that arrives while
+  the fix hasn't changed still sets the direction. Small backward GPS drift holds still; a
   big jump teleports. A bus missing from one answer is kept 60 s, and markers fade in and out over
   500 ms. Live and estimated vehicles share one 180 s freshness window (no swap at 90 s).
 - A vehicle heading a known way is one shape (`vdir:` image, `veh-dir`, turned to the heading): the
@@ -497,6 +509,18 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   should stay within ~60 m of its drawn edges, its edges should be one connected piece, and its
   stops within ~80 m. Routes folded onto the next street over (one-way pairs) are expected to
   show up to ~130 m off.
+  `python3 tools/check_route_accuracy.py` does the paths and pieces against the agencies' own feeds in
+  about a minute (it downloads them): Dec 23, 448 of 463 routes clean. What it lists is mostly the two
+  sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
+- Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
+  (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
+  OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
+  OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
+  Sounder's stations (`S_KE_SB`, which `safe_id` rewrites) and Metro's notices about 542/545 are in it too.
+- A feed can forget a holiday: Everett, Clallam, Island and the Monorail listed a full day on Christmas Day 2026 while
+  their sites said no service. `config.CLOSED` takes those days off (`SHORT_DAYS` shortens one), from the agency's own words only; the
+  build prints a warning for an agency whose feed treats a major holiday as an ordinary day.
 - Trains: a line goes on a stretch of track when it covers 70% of it, so a line that ends partway
   along a long stretch needs a junction there (`split_at_line_ends` in `build_graph.py`), or it is
   drawn past its end (Sounder N) or not at all (Sounder S to Lakewood).

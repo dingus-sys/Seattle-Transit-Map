@@ -417,10 +417,10 @@ class TestTier1FeatureCoverage(E2EBaseTestCase):
 
     # --- Feature F7: WebGL Ribbon Layouts & GPU Shaders ---
     def test_t1_f7_01_ribbon_check_runner_passes(self):
-        """F7: tools/ribbon_check.js passes all 8 shader mesh checks."""
+        """F7: tools/ribbon_check.js passes all 9 shader mesh checks."""
         res = run_node_script(ROOT / "tools" / "ribbon_check.js")
         self.assertEqual(res.returncode, 0, f"ribbon_check.js failed:\n{res.stderr}")
-        self.assertIn("8/8 passed", res.stdout)
+        self.assertIn("9/9 passed", res.stdout)
 
     def test_t1_f7_02_ribbon_stride_and_mesh_format(self):
         """F7: Ribbon meshes compile with standard stride 10 vertex layout."""
@@ -463,8 +463,8 @@ class TestTier1FeatureCoverage(E2EBaseTestCase):
         self.assertIn('partnerIds = ["metro-14"]', self.app_js)
 
     def test_t1_f8_04_through_route_ui_guidance_strings(self):
-        """F8: Through-route UI displays 'Stay on the bus' guidance."""
-        self.assertIn("Stay on the bus", self.app_js)
+        """F8: Through-route UI displays 'Stay on board' guidance."""
+        self.assertIn("Stay on board", self.app_js)
         self.assertIn("data-tr-route", self.app_js)
 
     def test_t1_f8_05_non_metro_routes_rejected(self):
@@ -896,7 +896,7 @@ class TestTier2BoundaryAndCornerCases(E2EBaseTestCase):
     def test_t2_f8_05_through_route_search_support(self):
         """F8 Boundary: Search indexing includes through-routes guide."""
         self.assertIn("guide-through-routes", self.app_js)
-        self.assertIn("Stay on the Bus", self.app_js)
+        self.assertIn("Stay on board", self.app_js)
 
     # --- Feature F9: Badges & Suspended Boundaries ---
     def test_t2_f9_01_zero_trips_suspended_route(self):
@@ -1254,7 +1254,7 @@ class TestTier4RealWorldScenarios(E2EBaseTestCase):
         r14 = self.routes_by_id["metro-14"]
         self.assertEqual(r1.get("agencyShort"), "Metro")
         self.assertEqual(r14.get("agencyShort"), "Metro")
-        self.assertIn("Stay on the bus", self.app_js)
+        self.assertIn("Stay on board", self.app_js)
 
     def test_t4_06_regional_multiscale_cartography_compilation(self):
         """T4 Scenario 6: Full Regional Network Multiscale Cartography Workflow."""
@@ -1264,7 +1264,7 @@ class TestTier4RealWorldScenarios(E2EBaseTestCase):
 
         res_ribbon = run_node_script(ROOT / "tools" / "ribbon_check.js")
         self.assertEqual(res_ribbon.returncode, 0)
-        self.assertIn("8/8 passed", res_ribbon.stdout)
+        self.assertIn("9/9 passed", res_ribbon.stdout)
 
 
 if __name__ == "__main__":

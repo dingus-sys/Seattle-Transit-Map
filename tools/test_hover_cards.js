@@ -250,7 +250,7 @@ async function run() {
       await page.screenshot({ path: 'shots/hover-stop-card.png' });
       const stopBounds = await page.evaluate(() => {
         const r = document.querySelector('#tip').getBoundingClientRect();
-        return r.left >= 0 && r.right <= 1280 && r.top >= 0 && r.bottom <= 820;
+        return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= 1280 && r.top >= 0 && r.bottom <= 820;
       });
       check('Stop card is fully visible on screen without clipping', stopBounds);
 

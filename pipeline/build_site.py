@@ -71,7 +71,7 @@ def data_version():
 def sub(text, old, new):
     """Replace a placeholder in the page template, and fail loudly if the template lost it."""
     if old not in text:
-        raise SystemExit(f"build_site: web/page.html no longer contains {old!r}")
+        raise SystemExit(f"build_site: a web/ template no longer contains {old!r}")
     return text.replace(old, new)
 
 
@@ -130,13 +130,21 @@ def build_artifact(page, css, js, geom, ribbons, logos):
     return sub(sub(body, "/*MODE*/", "bundled"), "/*LIVE*/", "")
 
 
+def without_comment_lines(js):
+    """The script without its whole-line comments, a tenth of app.js that no visitor needs. The lines stay,
+    empty, so an error's line number is still the one in web/. tools/test_build.py checks that none of
+    them is text inside a template literal."""
+    return re.sub(r"^[ \t]*//.*$", "", js, flags=re.M)
+
+
 def build_website(page, css, js, geom, ribbons, logos, with_key):
     """index.html plus app.css, app.js, geom.js and logos/ beside it."""
     mlcss = maplibre_css()
     # ribbons.js goes into geom.js: the page and the layout worker each need both, and a worker's
     # importScripts of a second file was a second download of it in Check map's performance
     # suite (Dec 12); one file is one request on the page and none in the worker
-    engine = ribbons.rstrip() + "\n" + geom
+    engine = without_comment_lines(ribbons.rstrip() + "\n" + geom)
+    js = without_comment_lines(js)
     for name, text in (("app.css", css), ("app.js", js), ("geom.js", engine), ("maplibre-gl.css", mlcss)):
         with open(os.path.join(SITE, name), "w") as output:
             output.write(text)
@@ -197,7 +205,7 @@ def main():
     for _, _, data in logos:
         sw_hasher.update(data)
     sw_ver = sw_hasher.hexdigest()[:10]
-    sw_src = read("sw.js").replace("/*SW_VERSION*/", sw_ver)
+    sw_src = sub(read("sw.js"), "/*SW_VERSION*/", sw_ver)
     with open(os.path.join(SITE, "sw.js"), "w") as fp:
         fp.write(sw_src)
     print(f"site/index.html {len(full)/1e3:.0f} KB (+ app.js {len(js)/1e3:.0f} KB, app.css {len(css)/1e3:.0f} KB, "
