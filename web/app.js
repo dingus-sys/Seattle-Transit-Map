@@ -304,6 +304,21 @@
     const w = r.sched.weekday, sa = r.sched.saturday, su = r.sched.sunday;
     return !!(w && sa && su && (sa.mid_n > 0 || sa.trips > 5) && (su.mid_n > 0 || su.trips > 5));
   };
+  // The days a route runs, short for a pill and in full for the timetable; null when its timetable has no
+  // day of service (school routes in a break), which says nothing about the days it does run.
+  const runDays = (r) => {
+    if (isEveryday(r)) return { pill: "7 days · Every day", full: "Runs every day (7 days/wk)" };
+    const on = (d) => (r?.sched?.[d]?.trips || 0) > 0;
+    const wk = on("weekday"), sa = on("saturday"), su = on("sunday");
+    if (wk && sa && su) return { pill: "7 days · Part-time", full: "Runs every day · Few trips on some days" };
+    if (wk && sa) return { pill: "Mon–Sat · Part-time", full: "Runs Mon–Sat · No Sunday" };
+    if (wk && su) return { pill: "No Saturday · Part-time", full: "Runs Sun–Fri · No Saturday" };
+    if (wk) return { pill: "Mon–Fri only · Part-time", full: "Part-time (Mon–Fri only · No weekends)" };
+    if (sa && su) return { pill: "Weekends only", full: "Runs weekends only" };
+    if (sa) return { pill: "Saturday only", full: "Runs Saturdays only" };
+    if (su) return { pill: "Sunday only", full: "Runs Sundays only" };
+    return null;
+  };
   // is the notice in force this moment? (an advance notice is kept a little before its start so it can be
   // shown, but nothing is styled as suspended until it begins)
   const alertActive = (a, nowSec = Date.now() / 1000) => {
@@ -2673,7 +2688,9 @@
   function wsfIslandRoutes(head) {
     const out = [];
     if (/port\s*townsend|coupeville|keystone|\bpt\s*\/\s*cou|\bcou\s*\/\s*pt/i.test(head)) out.push("wsf-coupeville-port-townsend");
-    const named = ["friday", "lopez", "orcas", "shaw"].filter((n) => new RegExp(`\\b${n}`, "i").test(head));
+    // "Friday" alone is the day ("Friday sailings"): the harbor is "Friday Harbor", "Friday Hbr" or "Lopez/Friday"
+    const named = [["friday", /\bfriday\s+h(arbor|br)|\/\s*friday\b|\bfriday\s*\//i], ["lopez", /\blopez/i], ["orcas", /\borcas/i], ["shaw", /\bshaw/i]]
+      .filter(([, re]) => re.test(head)).map(([n]) => n);
     const sj = ROUTES.filter((r) => /^wsf-(anacortes|friday-harbor|lopez-island|orcas-island|shaw-island)/.test(r.id)).map((r) => r.id);
     if (named.length) out.push(...sj.filter((id) => named.some((n) => id.includes(n))));
     else if (/san\s*juans?|\bana(cortes)?\b|\bsj\b|inter-?island/i.test(head) && !/sidney/i.test(head)) out.push(...sj);
@@ -5967,16 +5984,13 @@
       : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
       : (w.am_n || w.pm_n) ? "Rush hour only"
       : `${nWord(w.trips, "trip")} (${w.dayName})`;
-    const spanText = !w.active ? `Runs ${r.sched?.weekday ? "weekdays" : "other days"}`
+    const spanText = !w.active ? (runDays(r)?.full || "Runs other days")
       : w.span_h >= 22 ? "24 hours · Night Owl"
       : w.last ? `Last trip ${w.last.replace(" ", " ")}` : "";
     const peakText = (w.active && w.am_n && w.am && w.mid && w.am < w.mid) ? `Peak: every ${w.am} min` : "";
     const everyday = isEveryday(r);
-    const runsPill = everyday
-      ? `<span class="freq-pill everyday" title="Runs 7 days a week">${poiIconSVG("calendar", 13)} 7 days · Every day</span>`
-      : (r.sched?.saturday && (r.sched.saturday.mid_n > 0 || r.sched.saturday.trips > 5))
-        ? `<span class="freq-pill parttime" title="Runs Monday through Saturday, no Sunday service">${poiIconSVG("clock", 13)} Mon–Sat · Part-time</span>`
-        : `<span class="freq-pill parttime" title="Part-time service (Monday–Friday only)">${poiIconSVG("clock", 13)} Mon–Fri only · Part-time</span>`;
+    const days = runDays(r);
+    const runsPill = days ? `<span class="freq-pill ${everyday ? "everyday" : "parttime"}" title="${esc(days.full)}">${poiIconSVG(everyday ? "calendar" : "clock", 13)} ${esc(days.pill)}</span>` : "";
     const isNight = w.active && isLateNightSpan(w);
     const spanIcon = isNight
       ? `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg>`
@@ -12191,13 +12205,9 @@
         catText = `${CAT_NAME[r.cat] || "Transit route"}`;
       }
 
-      const runText = isEveryday(r)
-        ? "Runs every day (7 days/wk)"
-        : (r.sched?.saturday && (r.sched.saturday.mid_n > 0 || r.sched.saturday.trips > 5))
-          ? "Runs Mon–Sat · No Sunday"
-          : "Part-time (Mon–Fri only · No weekends)";
+      const runText = runDays(r)?.full;
 
-      return `<div class="tt-service-info"><span class="tt-cat">${esc(catText)}</span><span class="tt-run-pill ${isEveryday(r) ? "everyday" : "part-time"}">${esc(runText)}</span></div>`;
+      return `<div class="tt-service-info"><span class="tt-cat">${esc(catText)}</span>${runText ? `<span class="tt-run-pill ${isEveryday(r) ? "everyday" : "part-time"}">${esc(runText)}</span>` : ""}</div>`;
     }
     let moveRaf = 0, lastMoveEvent = null;
     // is anything the pointer can hover (a bus, a tag, a stop, a route, a bike route) at pt?
