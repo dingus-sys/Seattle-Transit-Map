@@ -120,6 +120,7 @@ jobs:
           node tools/test_stand_in_vehicles.js   # no internal vehicle id is shown; a timetable stand-in is not live
           node tools/test_audit_browser.js
           node tools/test_planner_edges.js
+          node tools/test_planner_enter.js       # Enter on an address before its lookup answers
           node tools/test_snow_routes.js         # snow notices switch snow routing on; county layer mocked
           node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
           node tools/test_rider_audit.js         # 545 search, bike key buttons and names, "there in" on trip cards

@@ -108,7 +108,8 @@ node tools/test_audit_fixes.js                # 11 checks: one per bug the Mac a
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
 node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
-node tools/test_day_and_saved_trip.js         # 11 checks: "tomorrow" at a clock change; a saved trip's late location
+node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock change; saved trips (late location, same
+                                              #   trip from elsewhere); the timetable's 3-6 AM banner
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
 node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
@@ -126,6 +127,7 @@ python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
 node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
                                               #   county paths drawn and filtered, card, route page, Snow Routes view
+node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png

@@ -5807,25 +5807,16 @@
     }
     return added;
   }
+  // "Your location" is one end wherever the rider was when it was saved; the rest go by where they are
+  const sameEnd = (a, b) => (a.isLocation && b.isLocation) || (Math.abs(a.lat - b.lat) < 0.001 && Math.abs(a.lon - b.lon) < 0.001);
+  const favTripIndex = (trips, orig, dest) => trips.findIndex((t) => sameEnd(t.orig, orig) && sameEnd(t.dest, dest));
   function isFavTrip(orig, dest) {
-    if (!orig || !dest) return false;
-    const f = getFavs();
-    return (f.trips || []).some((t) =>
-      Math.abs(t.orig.lat - orig.lat) < 0.001 &&
-      Math.abs(t.orig.lon - orig.lon) < 0.001 &&
-      Math.abs(t.dest.lat - dest.lat) < 0.001 &&
-      Math.abs(t.dest.lon - dest.lon) < 0.001
-    );
+    return Boolean(orig && dest) && favTripIndex(getFavs().trips || [], orig, dest) >= 0;
   }
   function toggleFavTrip(orig, dest, it) {
     const f = getFavs();
     const trips = f.trips || [];
-    const idx = trips.findIndex((t) =>
-      Math.abs(t.orig.lat - orig.lat) < 0.001 &&
-      Math.abs(t.orig.lon - orig.lon) < 0.001 &&
-      Math.abs(t.dest.lat - dest.lat) < 0.001 &&
-      Math.abs(t.dest.lon - dest.lon) < 0.001
-    );
+    const idx = favTripIndex(trips, orig, dest);
     let added = false;
     if (idx >= 0) {
       trips.splice(idx, 1);
@@ -6147,9 +6138,10 @@
   // Finding the rider can take seconds: by then they may have opened something else, or another trip
   let savedTripSeq = 0;
   function openSavedTrip(trip) {
-    const seq = ++savedTripSeq, from = panelView;
+    const typed = () => ["#dirOrig", "#dirDest"].map((s) => $(s)?.value).join("\n");
+    const seq = ++savedTripSeq, from = panelView, serial = tripSerial, text = typed();
     return Promise.all([resolveSavedEnd(trip.orig), resolveSavedEnd(trip.dest)]).then(([orig, dest]) => {
-      if (seq === savedTripSeq && panelView === from) openTripPlanner({ orig, dest });
+      if (seq === savedTripSeq && panelView === from && tripSerial === serial && typed() === text) openTripPlanner({ orig, dest });
     });
   }
   function bindFavListEvents() {
@@ -7100,6 +7092,15 @@
     return `Next service: ${fmt}`;
   }
 
+  // 3 to 6 AM: whether the day's first trip has left, is close, or is hours away
+  function earlyStatus(first, decHour) {
+    const m = /^(\d+):(\d+) ([AP])M$/.exec(first);
+    const at = m ? (+m[1] % 12) + (m[3] === "P" ? 12 : 0) + +m[2] / 60 : 24;
+    const hours = "Early morning hours (3a–6a).";
+    if (at >= 3 && at <= decHour) return { title: `Running since ${first}`, detail: `${hours} The first departure of the day was at ${first}.`, active: true };
+    return { title: at - decHour <= 1 && at > decHour ? `Service begins soon at ${first}` : `Service begins at ${first}`, detail: `${hours} First departure of the day is at ${first}.`, active: at - decHour <= 1 && at > decHour };
+  }
+
   function scheduleTable(r) {
     const over = timetableOver(r);
     if (over) return `<p class="hint">${esc(noTimetableText(over))}. The line stays on the map until ${esc(r.agency)} publishes its next timetable.</p>`;
@@ -7121,9 +7122,10 @@
       statusDetail = `This route does not operate on ${curSlot.dayKey === "sunday" ? "Sundays" : curSlot.dayKey === "saturday" ? "Saturdays" : "weekdays"}.`;
     } else if (curSlot.period === "early") {
       if (curSchedDay.first) {
-        statusTitle = `Service begins soon at ${curSchedDay.first}`;
-        statusDetail = `Early morning hours (3a–6a). First departure of the day is at ${curSchedDay.first}.`;
-        isServiceActive = true;
+        const s = earlyStatus(curSchedDay.first, curSlot.decHour);
+        statusTitle = s.title;
+        statusDetail = s.detail;
+        isServiceActive = s.active;
       } else {
         statusTitle = "No service during early morning hours";
         statusDetail = "Service resumes later today.";
@@ -11387,7 +11389,9 @@
     }).join("") + `<div class="dir-provider-note" style="padding:6px 12px;font-size:var(--fs-caption2);color:var(--muted);border-top:1px solid var(--hairline);text-align:center">Address suggestions via Photon · OpenStreetMap data</div>`;
   }
 
+  let dirEnterFor = null; // the words Enter was pressed on while their address lookup was still out
   function renderDirSuggestions(query) {
+    dirEnterFor = null;
     const box = $("#dirSuggestions");
     if (!box) return;
     const q = (query || "").trim();
@@ -11419,7 +11423,7 @@
           desc: `Saved trip · ${t.duration ? `${t.duration} min · ` : ""}${t.summary || ""}`,
           action: () => {
             hideDirSuggestionsBox();
-            openTripPlanner({ orig: t.orig, dest: t.dest });
+            openSavedTrip(t);
           }
         });
       }
@@ -11516,6 +11520,11 @@
           announce("No matching places found.");
         }
         paintDirSuggestions(box, currentDirSuggestions);
+        if (dirEnterFor === q) {
+          dirEnterFor = null;
+          if (poiItems.length) poiItems[0].action();
+          else showToast(currentDirSuggestions[0]?.name || "No matching address found");
+        }
       }, 220);
     }
   }
@@ -11651,6 +11660,7 @@
           e.preventDefault();
           const pick = currentDirSuggestions[Math.max(0, activeDirSugIdx)] || currentDirSuggestions[0];
           if (pick) pick.action();
+          else if (input.value.trim().length >= 3) { dirEnterFor = input.value.trim(); showToast("Locating address…"); } // its lookup is still out
           else if (input.value.trim()) showToast(`No places match “${input.value.trim().slice(0, 40)}”`);
         }
       });
