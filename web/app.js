@@ -13105,11 +13105,14 @@
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
-          const tText = d.t < 60 ? "now" : `${Math.round(d.t / 60)} min`;
+          // a trip the agency has cancelled, by its live feed or by a notice, gets no countdown
+          const secsDay = d.secsOfDay != null ? d.secsOfDay : d.atMs ? Math.round(pacificAt(new Date(d.atMs)).secs / 60) * 60 : null;
+          const cancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay));
+          const tText = cancelled ? "Cancelled" : d.t < 60 ? "now" : `${Math.round(d.t / 60)} min`;
           return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
             <span class="nearby-headsign">${esc(to)}</span>
-            <span class="nearby-time${d.live ? " live" : ""}">${dot}${esc(tText)}</span>
+            <span class="nearby-time${d.live && !cancelled ? " live" : ""}">${cancelled ? "" : dot}${esc(tText)}</span>
           </div>`;
         }).join("")}</div>`;
       } else {
