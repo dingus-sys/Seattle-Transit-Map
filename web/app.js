@@ -13900,12 +13900,12 @@
       const want = new Set(names.filter((n) => MANIFEST.archives[n]).map(archiveURL));
       for (const u of [...want, "fonts/glyphs.json"]) {
         if (await tc.match(u)) continue;
-        // through the service worker when it controls the page (it keeps what it fetches);
-        // the page keeps it itself otherwise
+        // a service worker that controls the page keeps what it fetches, but says nothing when that
+        // fails: the page looks, and keeps it itself when it isn't there
         const r = await fetch(u);
         if (!r.ok) continue;
-        if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) await tc.put(u, r);
-        else await r.arrayBuffer();
+        const file = await r.arrayBuffer(), type = r.headers.get("Content-Type") || "text/plain";
+        if (!(await tc.match(u))) await tc.put(u, new Response(file, { headers: { "Content-Type": type } }));
       }
       // drop archives of another tile build, and detail blocks no longer remembered
       // (asked again for each one: a place remembered while this ran was saved, then thrown away here)
