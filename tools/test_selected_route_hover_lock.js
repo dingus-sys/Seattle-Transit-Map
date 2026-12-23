@@ -47,7 +47,10 @@ const mockEnv = {
 const routeBadgesMatch = appJs.match(/function routeBadgesHTML\(r, at = pacificNow\(\)\) \{([\s\S]*?)\n  \}/);
 assert(routeBadgesMatch, "routeBadgesHTML function must exist in web/app.js");
 
-const routeBadgesHTML = new Function("r", "at", "esc", "isEveryday", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary", routeBadgesMatch[1]);
+// the app's own runDays, which reads isEveryday beside it
+const daysCode = appJs.slice(appJs.indexOf("const isEveryday = "), appJs.indexOf("// is the notice in force this moment?"));
+const runDays = new Function(daysCode + "; return runDays;")();
+const routeBadgesHTML = new Function("r", "at", "esc", "isEveryday", "runDays", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary", routeBadgesMatch[1]);
 
 const r988 = {
   id: "metro-988",
@@ -68,7 +71,7 @@ const r988 = {
   },
 };
 
-const html988 = routeBadgesHTML(r988, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
+const html988 = routeBadgesHTML(r988, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
 
 // Must contain "Last trip 3:34 PM" (with narrow space or normal space)
 assert(/Last trip 3:34[ \s]PM/.test(html988), "Route 988 pill must contain 'Last trip 3:34 PM'");
@@ -97,7 +100,7 @@ const rOwl = {
   },
 };
 
-const htmlOwl = routeBadgesHTML(rOwl, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
+const htmlOwl = routeBadgesHTML(rOwl, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
 assert(htmlOwl.includes("24 hours · Night Owl"), "Night Owl route must contain '24 hours · Night Owl'");
 assert(htmlOwl.includes("M6 .278a.768"), "Night Owl route must contain the moon icon");
 
