@@ -490,6 +490,7 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
   OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
   OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
+  Sounder's stations (`S_KE_SB`, which `safe_id` rewrites) and Metro's notices about 542/545 are in it too.
 - A feed can forget a holiday: Everett, Clallam, Island and the Monorail listed a full day on Christmas Day 2026 while
   their sites said no service. `config.CLOSED` takes those days off (`SHORT_DAYS` shortens one), from the agency's own words only; the
   build prints a warning for an agency whose feed treats a major holiday as an ordinary day.

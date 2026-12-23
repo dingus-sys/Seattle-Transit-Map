@@ -26,7 +26,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, CLOSED, EVERY_DAY, FEEDS, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -594,19 +594,21 @@ def renamed_ids(ours, theirs):
 
 
 def live_ids(feeds=None):
-    """({"97_19": "97_4"}, {"et-30342": "97_1187"}): the ids live data uses where they aren't the feed's own.
-    Everett renumbered its routes and stops and OneBusAway didn't (Dec 23, 2026), so its buses, arrivals
-    and closed stops matched nothing on the map."""
+    """({"97_19": ["97_4"]}, {"et-30342": "97_336"}): the ids live data uses where they aren't the map's own.
+    Everett renumbered its routes and stops and OneBusAway didn't, so its buses, arrivals and closed stops
+    matched nothing on the map (Dec 23, 2026). Nor did Sounder's stations, whose ids safe_id changes
+    ("S_KE_SB"), or Metro's notices about Sound Transit routes it runs, filed under Metro ("1_100236")."""
     routes, stops = {}, {}
+    with_live = {str(a) for a in OBA_AGENCIES} | {x["agency"] for x in LIVE_FEEDS}
     for f in FEEDS if feeds is None else feeds:
         own, copy = (os.path.join(FEED_DIR, f"{f['key']}{x}.zip") for x in ("", "_live"))
-        if not f.get("fallback") or not os.path.exists(own):
+        if f["default"] not in with_live or not os.path.exists(own):
             continue
         try:
-            if not os.path.exists(copy) or os.environ.get("FRESH_FEEDS"):
+            if f.get("fallback") and (not os.path.exists(copy) or os.environ.get("FRESH_FEEDS")):
                 fetch(f["fallback"], copy)
             both = []
-            for path in (own, copy):
+            for path in (own, copy if f.get("fallback") else own):
                 z = zipfile.ZipFile(path)
                 tables = [pd.read_csv(z.open(n), dtype=str, keep_default_na=False, encoding="utf-8-sig") for n in ("routes.txt", "stops.txt")]
                 for t, cols in zip(tables, (("route_short_name", "route_long_name"), ("stop_code",))):
@@ -619,10 +621,15 @@ def live_ids(feeds=None):
             print(f"::warning title=Live ids::{f['key']}: could not compare its ids with OneBusAway's ({e})")
             continue
         agency = dict(zip(both[0][0].route_id, both[0][0].get("agency_id", pd.Series("", both[0][0].index))))
-        for i, j in r.items():
+        for i in agency:
             ag = f["agency"].get(agency[i], f["default"])
-            routes[f"{ag}_{i}"] = f"{ag}_{j}"
-        stops.update({f"{f['key']}-{i}": f"{f['default']}_{j}" for i, j in s.items()})
+            names = {f"{a}_{j}" for a in (ag, f["default"]) for j in (i, r.get(i, i))} - {f"{ag}_{i}"}
+            if names:
+                routes[f"{ag}_{i}"] = sorted(names)
+        for i in both[0][1].stop_id:
+            mine, live = safe_id(f["key"], i), f"{f['default']}_{s.get(i, i)}"
+            if mine != f"{f['key']}-{s.get(i, i)}":
+                stops[mine] = live
         if r or s:
             print(f"  {f['key']}: live data names {len(r)} routes and {len(s)} stops differently")
     return routes, stops
@@ -934,8 +941,9 @@ def main():
     ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
     off = days_off(agency_services.to_dict(), horizon, cal)
     live_routes, live_stops = live_ids()
+    taken = {k for r in out_routes for k in r["rt"]}
     for r in out_routes:  # live data looks a route up by any of these
-        r["rt"] += [live_routes[k] for k in r["rt"] if k in live_routes and live_routes[k] not in r["rt"]]
+        r["rt"] += sorted({x for k in r["rt"] for x in live_routes.get(k, ())} - taken)
     for ag, ymd in holiday_doubts(agency_services.to_dict(), horizon, cal):
         print(f"::warning title=Holiday service::{ag}: the feed has ordinary service on {ymd}; "
               "check the agency's holiday page, and add the date to config.CLOSED if it runs none")

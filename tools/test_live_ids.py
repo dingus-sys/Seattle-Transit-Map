@@ -8,7 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+import unittest.mock
+import zipfile
 
 import pandas as pd
 
@@ -40,6 +43,20 @@ class RenamedIds(unittest.TestCase):
 
     def test_a_feed_the_live_service_copies_as_it_is_needs_nothing(self):
         self.assertEqual(pg.renamed_ids(self.OURS, self.OURS), ({}, {}))
+
+
+class LiveIds(unittest.TestCase):
+    """A feed whose stop ids safe_id changes, holding a route it runs for another agency."""
+    FEED = {"key": "kcm", "default": "1", "agency": {"1": "1", "40": "40"}, "url": ""}
+
+    def test_ids_the_map_rewrites_and_routes_run_for_another_agency(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(pg, "FEED_DIR", d):
+            with zipfile.ZipFile(os.path.join(d, "kcm.zip"), "w") as z:
+                z.writestr("routes.txt", "route_id,agency_id,route_short_name\n100236,40,545\n7,1,7\n")
+                z.writestr("stops.txt", "stop_id,stop_lon,stop_lat\nS_KE_SB,-122.23,47.38\n75403,-122.3,47.6\n")
+            r, s = pg.live_ids([self.FEED])
+        self.assertEqual(r, {"40_100236": ["1_100236"]})
+        self.assertEqual(s, {"kcm-S-KE-SB": "1_S_KE_SB"})
 
 
 class PageTranslates(unittest.TestCase):
