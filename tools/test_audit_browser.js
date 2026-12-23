@@ -60,24 +60,17 @@ async function run() {
     check('Annapolis to Bremerton transit offers only real vehicles', Array.isArray(water.options));
     check('a walk across Lake Washington or Sinclair Inlet is refused, a city walk is not', water.landOk && water.lakeBlocked && water.inletBlocked);
 
-    // ---- 5, 22: ferry cards keep to their own route, labelled by their own operator
-    const ferry = await page.evaluate(async () => {
+    // ---- 22: ferry rows carry no repeated operator tag (keep Bainbridge sailings check under fixed AM clock below)
+    const noRowTag = await page.evaluate(async () => {
       const A = window.__atlas;
       const stops = await fetch('data/stops.json').then((r) => r.json());
       const col = stops.stations.find((s) => /colman/i.test(s.name));
-      const bi = A.routeById('wsf-seattle-bainbridge-island'), br = A.routeById('wsf-seattle-bremerton');
       const stop = A.stopIndex(col.id);
-      const rows = A.routeDeparturesFor(bi, stop, (bi.patterns || [])[0]);
       const kt = A.routeById('kt-seattle-bremerton'), wsf = A.routeById('wsf-seattle-bremerton');
       const card = (r) => A.routeDeparturesCardHTML(r, stop, (r.patterns || [])[0], { list: [{ t: 600, isLive: false, toName: 'Bremerton', timeText: '10 min' }] });
-      return {
-        rows: rows.list.map((d) => d.toName), n: rows.list.length,
-        // the operator shows once in the route header, not as a tag on every departure row
-        noRowTag: ![kt, wsf].some((r) => /class="rd-agency|WSF Ferry|KITSAP|METRO BUS/i.test(card(r))),
-      };
+      return ![kt, wsf].some((r) => /class="rd-agency|WSF Ferry|KITSAP|METRO BUS/i.test(card(r)));
     });
-    check('the Bainbridge route card at Colman Dock lists only Bainbridge sailings', ferry.n === 0 || ferry.rows.every((n) => !/bremerton/i.test(n)), JSON.stringify(ferry.rows));
-    check('departure rows carry no repeated operator tag (Kitsap fast ferry, WSF Bremerton)', ferry.noRowTag);
+    check('departure rows carry no repeated operator tag (Kitsap fast ferry, WSF Bremerton)', noRowTag);
 
     // ---- 17: Night Owl comes from trips running between midnight and 5 AM
     const owl = await page.evaluate(() => {
@@ -200,6 +193,15 @@ async function run() {
       return A.depRowsHTML(keys, ids);
     });
     check('at 11:53 AM no Cascades train is due in two minutes (that was the New York clock)', !/Amtrak[^<]*<[^]*?\b2 min\b/.test(am2.replace(/\s+/g, ' ')) || !/(^|[^0-9])2 min/.test(am2.replace(/<[^>]+>/g, ' ')));
+    const ferry = await amPage.evaluate(async () => {
+      const A = window.__atlas;
+      const stops = await fetch('data/stops.json').then((r) => r.json());
+      const col = stops.stations.find((s) => /colman/i.test(s.name));
+      const bi = A.routeById('wsf-seattle-bainbridge-island');
+      const rows = A.routeDeparturesFor(bi, A.stopIndex(col.id), (bi.patterns || [])[0]);
+      return { rows: rows.list.map((d) => d.toName), n: rows.list.length };
+    });
+    check('the Bainbridge route card at Colman Dock lists only Bainbridge sailings', ferry.n > 0 && ferry.rows.every((n) => !/bremerton/i.test(n)), JSON.stringify(ferry.rows));
     await amPage.context().close();
 
     // ---- 11: a holiday timetable with no Sounder is not "running every 36 min right now"

@@ -162,7 +162,8 @@ async function offlineVisit(ctx, label, check, { expectBase = true, url = '/', r
   }
   check(`${label}: the transit network draws`, st.feats > 500, `${st.feats} features`);
   check(`${label}: no start-up error`, !st.startup);
-  check(`${label}: the page title stays`, st.title === 'Puget Sound Transit Map', st.title);
+  // the map's own page, not the browser's offline page (a deep link puts the route's name first)
+  check(`${label}: the page is the map's own`, /(^|· )Puget Sound Transit Map$/.test(st.title), st.title);
   check(`${label}: the base map comes from the saved archive`, /^atlas:/.test(regional.src), regional.src);
   check(`${label}: water and roads draw at the regional view`, regional.water > 0 && regional.roads > 0, JSON.stringify(regional));
   // downtown at street zoom: the saved detail block

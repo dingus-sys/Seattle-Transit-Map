@@ -104,13 +104,13 @@ const angle = (a, b) => Math.abs((((b - a) % 360) + 540) % 360 - 180);
     check('it never vanishes (not even when one answer leaves it out)', !missing.length, `${missing.length} of ${after.length} moments missing`);
     const seen = after.filter((x) => x.v);
     const proj = seen.map((x) => ({ ...x, p: project(x.v.c[0], x.v.c[1]) }));
-    const off = Math.max(...proj.map((x) => x.p.d));
-    check('it stays on its route\'s line', off < 25, `farthest ${off.toFixed(1)} m off the path`);
+    const off = proj.length ? Math.max(...proj.map((x) => x.p.d)) : Infinity;
+    check('it stays on its route\'s line', seen.length >= 2 && off < 25, `seen=${seen.length}, farthest ${off.toFixed(1)} m off the path`);
     let back = 0, jump = 0, jumpAt = '';
     for (let k = 1; k < proj.length; k++) { const ds = proj[k].p.s - proj[k - 1].p.s; back = Math.min(back, ds); if (ds > jump) { jump = ds; jumpAt = `poll ${proj[k].i}, ${(proj[k - 1].p.s - S0).toFixed(0)} -> ${(proj[k].p.s - S0).toFixed(0)} m`; } }
     if (process.env.DBG) console.log(proj.map((x) => `${x.i}:${(x.p.s - S0).toFixed(0)}/${x.v.b}`).join(' '));
-    check('it never drives backwards', back > -3, `largest step back ${(-back).toFixed(1)} m`);
-    check('it moves in small steps, not jumps', jump < 25, `largest step ${jump.toFixed(1)} m in 0.25 s, ${jumpAt}`);
+    check('it never drives backwards', proj.length >= 2 && back > -3, `samples=${proj.length}, largest step back ${(-back).toFixed(1)} m`);
+    check('it moves in small steps, not jumps', proj.length >= 2 && jump < 25, `samples=${proj.length}, largest step ${jump.toFixed(1)} m in 0.25 s, ${jumpAt}`);
     const pointed = proj.filter((x) => x.v.b >= 0);
     // along the route there: the line's direction at the bus, or (turning a corner) just before or
     // after it; the drawn line is simplified at this zoom, so a bend on it can differ by up to 45°

@@ -54,7 +54,7 @@ const transferSvg = poiIconSVG("transfer", 19);
 assert(transferSvg.includes("M7 3 3 7l4 4M3 7h12a4 4 0 0 1 4 4v1"), "transfer icon must have classic top arrow and loop");
 assert(transferSvg.includes("M17 21l4-4-4-4m4 4H9a4 4 0 0 1-4-4v-1"), "transfer icon must have classic bottom arrow and loop");
 assert(transferSvg.includes("fill=\"currentColor\""), "transfer icon must have solid filled arrowheads");
-console.log("PASS 6: Stay on the Bus uses classic looping transfer arrows logo with filled heads");
+console.log("PASS 6: Stay on board uses classic looping transfer arrows logo with filled heads");
 
 // Test 7: real browser DOM verification if site is served (or Playwright run)
 const SITE = process.env.SITE || "http://127.0.0.1:8765";

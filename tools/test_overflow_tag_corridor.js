@@ -9,7 +9,7 @@ console.log('=== TEST SUITE: Corridor Tag Overflow (+N) & Route Highlighting ===
 // 1. Verify drawBadge populates all routes sorted by priority/route order in `more` and tracks `overflow` and `extra`
 assert(appJs.includes('const seenIdx = new Set(), sorted = [];') && appJs.includes('const all = sorted.map((r) => LINEIDX[r.id]);'),
   'drawBadge must construct deduplicated sorted route indices');
-assert(appJs.includes('groups[groups.length - 1].refs.push({ more: all, overflow: all.slice(MAX - 1), extra });'),
+assert(appJs.includes('.refs.push({ more: all, overflow: all.slice(MAX - 1), extra });'),
   'drawBadge must store all routes in `more` and overflow in `overflow` with extra count');
 console.log('PASS 1: drawBadge stores all corridor routes in ref.more and tracks overflow + extra');
 
@@ -27,7 +27,8 @@ assert(tagHoverSection.includes('${' + 'allRoutes.length} routes share this stre
 console.log('PASS 3: Hovering +N lights up all corridor routes with glow and displays total corridor count');
 
 // 4. Verify clicking +N opens corridor picker with ALL routes and lights them up
-const tagClickSection = appJs.substring(appJs.lastIndexOf('const tg = tagAt(e.point);'), appJs.lastIndexOf('const tg = tagAt(e.point);') + 600);
+const tagClickAt = appJs.indexOf('// a number on a route tag opens that route; "+3" lists the rest');
+const tagClickSection = appJs.substring(tagClickAt, tagClickAt + 800);
 assert(tagClickSection.includes('const corridorList = (tg.item.more || []).map((i) => LINES[i]).filter(Boolean).sort(tagOrder);'),
   'Clicking +N must extract all routes from tg.item.more');
 assert(tagClickSection.includes('showCorridor(corridorList);'),

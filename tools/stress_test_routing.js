@@ -76,6 +76,7 @@ const glyphBlock = appCode.slice(appCode.indexOf('  function poiIconSVG('), appC
 const freqBlock = appCode.slice(appCode.indexOf('  const depTimeSummary = '), appCode.indexOf('  const routeTitle = '));
 const tpBlock = appCode.slice(appCode.indexOf('  const isPatTimepoint = '), appCode.indexOf('  function stopDirectionLastClock('));
 const block = appCode.slice(appCode.indexOf('let plannerStopsCache = null;'), appCode.indexOf('  function renderTripOnMap('));
+const minsBlock = (appCode.match(/^  const minsUntil = .*$/m) || [''])[0]; // the page's one rule for "in N min"
 
 const routingModule = new Function(
   'SCHED', 'DEP', 'ROUTES', 'RBY', 'LINEIDX', 'STOPS', 'NET', 'stopIndex', 'pacificNow', 'CLOCK', 'liveDepartures', 'stopIdsOf', 'walkable', 'patternDest', 'placeName',
@@ -84,6 +85,7 @@ const routingModule = new Function(
   function setNetDim() {}
   function focusOff() {}
   function highlightDartArea() {}
+  ${minsBlock}
   ${glyphBlock}
   ${freqBlock}
   ${tpBlock}

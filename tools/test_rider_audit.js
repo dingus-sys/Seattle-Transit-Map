@@ -73,6 +73,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     const dupDescs = await page.$$eval('#results > .result .desc', (els) => els.map((e) => e.textContent.trim()));
     check('disambiguates distant same-title Photon addresses', dupDescs.some((d) => /98104/.test(d)) && dupDescs.some((d) => /98004/.test(d)), dupDescs.join(' | '));
     photonMode = 'error';
+    geocodes = [];
     await input.fill('545 Pine');
     await page.waitForRequest(/photon\.komoot\.io/, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(300);
@@ -128,13 +129,15 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     if (got && cards.length) {
       const transit = cards.filter((c) => !/Walk only/.test(c.text));
       check('leaving now: the big number is labelled as the trip', cards.every((c) => /\d+ min trip/.test(c.text)), cards[0].text.slice(0, 80));
-      check('leaving now: each transit card says when you are there from now', transit.every((c) => /there in \d+ min/.test(c.text) && /minutes from now/.test(c.aria)), (transit[0] || {}).text);
-      // Dec 11: three identical 255 cards at 9:23, 9:53 and 10:23 PM, each saying "in 4 min · 8:58 PM"
-      const rides = transit.map((c) => c.ride);
-      check('one card per ride: later times of the same ride are on its card, not cards of their own', new Set(rides).size === rides.length, rides.join(' || '));
-      const mins = (t) => { const m = /(\d{1,2}):(\d{2})\s*([AP]M)/i.exec(t || ''); return m ? ((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : null; };
-      const early = transit.filter((c) => { const leave = mins(c.arrive), bus = mins((/\(([^)]+)\)/.exec(c.leaves) || [])[1]); return leave != null && bus != null && (bus - leave + 1440) % 1440 > 720; });
-      check("each card's departure is its own trip's, never before you leave", early.length === 0, early.map((c) => c.arrive + ' / ' + c.leaves).join(' | '));
+      if (transit.length) {
+        check('leaving now: each transit card says when you are there from now', transit.every((c) => /there in \d+ min/.test(c.text) && /minutes from now/.test(c.aria)), (transit[0] || {}).text);
+        // Dec 11: three identical 255 cards at 9:23, 9:53 and 10:23 PM, each saying "in 4 min · 8:58 PM"
+        const rides = transit.map((c) => c.ride);
+        check('one card per ride: later times of the same ride are on its card, not cards of their own', new Set(rides).size === rides.length, rides.join(' || '));
+        const mins = (t) => { const m = /(\d{1,2}):(\d{2})\s*([AP]M)/i.exec(t || ''); return m ? ((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : null; };
+        const early = transit.filter((c) => { const leave = mins(c.arrive), bus = mins((/\(([^)]+)\)/.exec(c.leaves) || [])[1]); return leave != null && bus != null && (bus - leave + 1440) % 1440 > 720; });
+        check("each card's departure is its own trip's, never before you leave", early.length === 0, early.map((c) => c.arrive + ' / ' + c.leaves).join(' | '));
+      }
       const idx = cards.findIndex((c) => c.runs > 1);
       if (idx >= 0) {
         const card = (await page.$$('.trip-card'))[idx];
@@ -157,13 +160,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     await page.click('#dirClose');
     await page.waitForTimeout(250);
 
-    // ---- station line grouping & WSF ferry terminal
-    await page.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
-    await page.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
-    await page.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 1, null, { timeout: 10000 }).catch(() => {});
-    const stGroups = await page.$$eval('#stopPanelDeps .dep-group-head', (els) => els.map((e) => e.textContent.trim()));
-    check('Westlake Station groups departures cleanly by line/direction', stGroups.length >= 2, stGroups.slice(0, 4).join(' | '));
-
+    // ---- WSF ferry terminal
     await page.evaluate(() => { location.hash = 'station-seattle-wsf-7'; });
     await page.waitForFunction(() => /Colman Dock/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
     const ferryText = await page.$eval('#panelBody', (el) => el.textContent || '');
@@ -211,6 +208,12 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
           const isStale = obaMode === 'stale';
           const base = Date.parse('2026-12-12T18:47:00-08:00');
           const reqStop = decodeURIComponent((url.match(/for-stop\/([^.?]+)/) || [])[1] || '1_21765');
+          const oneOld = obaMode === 'one-old';
+          if (oneOld) {
+            // a fresh prediction first, then a bus that hasn't reported for 4 min
+            const mk = (trip, min, age, veh) => ({ routeId: '40_100236', tripId: trip, scheduledDepartureTime: base + min * 60000, predicted: true, predictedDepartureTime: base + min * 60000, tripHeadsign: 'Redmond', vehicleId: veh, lastUpdateTime: base - age });
+            return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 200, currentTime: base, data: { references: { routes: [], trips: [], stops: [], situations: [] }, entry: { stopId: reqStop, arrivalsAndDepartures: [mk('fresh-1', 6, 10000, '9522'), mk('old-1', 31, 240000, '9523')] } } }) });
+          }
           const arrivals = (reqStop === '1_21765' || isStale) ? [{
             routeId: '40_100236', tripId: 'live-545-1948',
             scheduledDepartureTime: Date.parse('2026-12-12T19:48:00-08:00'),
@@ -270,22 +273,37 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       const afterRace = await fp.evaluate(() => ({
         card: document.getElementById('routeDepsCardSlot')?.textContent || '',
         focused: document.activeElement?.textContent || '',
-        alpha: parseFloat(getComputedStyle(document.getElementById('panel')).backgroundColor.split(',')[3] || '1'),
+        bg: getComputedStyle(document.getElementById('panel')).backgroundColor,
       }));
       check('Slow Stop-A response never overwrites Stop-B & focus stays on selected stop', !/STALE STOP A OVERWRITE/.test(afterRace.card) && /4th Ave & Pike St/.test(afterRace.card) && /Pike St/.test(afterRace.focused));
-      check('Dark theme reduced-motion keeps panel background opaque', Number.isNaN(afterRace.alpha) || afterRace.alpha >= 0.99, String(afterRace.alpha));
+      const panelAlpha = afterRace.bg.startsWith('rgba(') ? parseFloat(afterRace.bg.split(',')[3]) : /^rgb\(/.test(afterRace.bg) ? 1 : 0;
+      check('Dark theme reduced-motion keeps panel background opaque', panelAlpha >= 0.99, afterRace.bg);
 
       obaMode = 'stale';
       await fp.locator('#stoplist button').nth(2).click();
       await fp.waitForTimeout(400);
       const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('Stale OBA prediction (>120s) shows Live (3m old) & Stale live (3m old)', /Stale live \(3m old\)/.test(staleTxt) && /Live \(3m old\)/.test(staleTxt), staleTxt.slice(0, 200));
+      check('Stale OBA prediction (>120s) shows Live (3 min old) & Stale live (3 min old)', /Stale live \(3 min old\)/.test(staleTxt) && /Live \(3 min old\)/.test(staleTxt), staleTxt.slice(0, 200));
+
+      obaMode = 'one-old';
+      await fp.locator('#stoplist button').nth(3).click();
+      await fp.waitForTimeout(400);
+      const oneOldTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
+      check('One old prediction among fresh ones: the card is not "(stale)", that row is', !/\(stale\)/.test(oneOldTxt) && /Stale live|\d min old/.test(oneOldTxt), oneOldTxt.slice(0, 260));
 
       obaMode = '429';
       await fp.locator('#stoplist button').nth(1).click();
       await fp.waitForTimeout(400);
       const err429 = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('HTTP 429 falls back cleanly to scheduled timetable with rate-limited notice', /Rate-limited/i.test(err429), err429.slice(0, 180));
+      check('HTTP 429 falls back cleanly to scheduled timetable with a too-many-requests notice', /too many requests/i.test(err429), err429.slice(0, 180));
+
+      obaMode = 'mixed';
+      await fp.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
+      await fp.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
+      await fp.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 2, null, { timeout: 10000 }).catch(() => {});
+      const stGroups = await fp.$$eval('#stopPanelDeps .dep-group-head', (els) => els.map((e) => e.textContent.trim()));
+      check('Westlake Station groups departures cleanly by line/direction', stGroups.length >= 2, stGroups.slice(0, 4).join(' | '));
+
       check('Fixed-clock dark suite has zero page errors', fErr.length === 0, fErr.join(' | '));
       await fixedCtx.close();
     }

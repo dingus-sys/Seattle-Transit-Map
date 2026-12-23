@@ -11,16 +11,17 @@ const appCode = fs.readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
 const glyphBlock = appCode.slice(appCode.indexOf('  function poiIconSVG('), appCode.indexOf('  function poiKindFromBadge('));
 const freqBlock = appCode.slice(appCode.indexOf('  const depTimeSummary = '), appCode.indexOf('  const routeTitle = '));
 const tpBlock = appCode.slice(appCode.indexOf('  const isPatTimepoint = '), appCode.indexOf('  function stopDirectionLastClock('));
+const nextDepBlock = appCode.slice(appCode.indexOf('  function nextDepartures('), appCode.indexOf('  const placeName = '));
 const block = appCode.slice(appCode.indexOf('let plannerStopsCache = null;'), appCode.indexOf('  function renderTripOnMap('));
 
 const H = 3600;
 // stops 0.05 degrees (3.8 km) apart: nobody walks between them, so only the vehicles connect them
 const SP = 0.05;
-const stopAt = (id, i) => ({ id, name: id.toUpperCase(), lat: 47.6, lon: -122.3 + i * SP, kind: 'stop', key: id, routes: [] });
+const stopAt = (id, i, coords) => ({ id, name: id.toUpperCase(), lat: coords ? coords[0] : 47.6, lon: coords ? coords[1] : -122.3 + i * SP, kind: 'stop', key: id, routes: [] });
 
 // world: { stops: [id], routes: [{id, cat}], patterns: [{r, s:[ids], f:[], w?, h?}], days: {weekday:[[pi,s0,du]], prev:[...]}, through?, xfer? }
 function planner(world, nowSecs = 8 * H) {
-  const stops = world.stops.map((id, i) => stopAt(id, i));
+  const stops = world.stops.map((id, i) => stopAt(id, i, world.coords && world.coords[id]));
   const stopIndex = Object.fromEntries(stops.map((s) => [s.id, s]));
   const routes = world.routes.map((r) => ({ short: r.id, label: r.id, agency: 'Test', agencyShort: 'T', name: r.id, patterns: [], sched: {}, ...r }));
   const RBY = Object.fromEntries(routes.map((r) => [r.id, r]));
@@ -41,7 +42,7 @@ function planner(world, nowSecs = 8 * H) {
   const placeName = (sid) => (stopIndex[sid] && stopIndex[sid].name) || '';
   const patternDest = (p) => (p && (p.h || placeName(p.s[p.s.length - 1]))) || '';
   const pacificNow = () => ({ secs: nowSecs, day: 'weekday', prev: 'prev', date: new Date() });
-  const mod = new Function('SCHED', 'DEP', 'ROUTES', 'RBY', 'LINEIDX', 'STOPS', 'NET', 'stopIndex', 'pacificNow', 'CLOCK', 'liveDepartures', 'stopIdsOf', 'walkable', 'patternDest', 'placeName', `
+  const mod = new Function('SCHED', 'DEP', 'ROUTES', 'RBY', 'LINEIDX', 'STOPS', 'NET', 'stopIndex', 'pacificNow', 'pacificAt', 'CLOCK', 'liveDepartures', 'stopIdsOf', 'walkable', 'patternDest', 'placeName', `
     let map = null, selected = null, netDim = 1;
     function setNetDim() {}
     function focusOff() {}
@@ -49,9 +50,10 @@ function planner(world, nowSecs = 8 * H) {
     ${glyphBlock}
     ${freqBlock}
     ${tpBlock}
+    ${nextDepBlock}
     ${block}
-    return { planTransitTrip, planArriveBy, raptorNetwork, raptorTrips, raptorEnds, raptorSearch };
-  `)(SCHED, DEP, routes, RBY, LINEIDX, { stops, stations: [] }, { lines: [], edges: [] }, stopIndex, pacificNow, CLOCK, () => null, (s) => [s.id], () => true, patternDest, placeName);
+    return { planTransitTrip, planArriveBy, raptorNetwork, raptorTrips, raptorEnds, raptorSearch, nextDepartures };
+  `)(SCHED, DEP, routes, RBY, LINEIDX, { stops, stations: [] }, { lines: [], edges: [] }, stopIndex, pacificNow, world.pacificAt || ((dt) => ({ day: 'weekday', prev: 'prev', date: dt })), CLOCK, () => null, (s) => [s.id], () => true, patternDest, placeName);
   return { ...mod, stopIndex };
 }
 const at = (stopId, i) => ({ lat: 47.6, lon: -122.3 + i * SP, name: stopId });
@@ -147,6 +149,45 @@ test('Arrive by from now still offers a sailing that has not left', () => {
   const req = { secs: 12 * H + 1200, day: 'weekday', prev: 'prev', date: new Date(Date.now() + 25 * 60000) };
   const plan = P.planArriveBy(at('dock1', 0), at('dock2', 1), req);
   assert.equal(plan.options.length, 1);
+});
+
+test('raptorSearch keeps direct ride egress when same-round footpath improves arrival time at destination stop', () => {
+  // s1 and s2 are ~75 m apart (footpath ~60 s). Route a reaches s1 at 08:05 so walking s1->s2 arrives
+  // at 08:06, beating Route b's direct 08:15 arrival at s2. Only s2 has egress to the destination.
+  const world = {
+    stops: ['s0', 's1', 's2'],
+    coords: { s0: [47.6, -122.3], s1: [47.6, -122.25], s2: [47.6, -122.249] },
+    routes: [{ id: 'a', cat: 'local' }, { id: 'b', cat: 'local' }],
+    patterns: [
+      { r: 0, s: ['s0', 's1'], f: [0, 1], h: 'Stop 1' },
+      { r: 1, s: ['s0', 's2'], f: [0, 1], h: 'Stop 2' },
+    ],
+    days: { weekday: [[0, 8 * H, 300], [1, 8 * H, 900]], prev: [] },
+  };
+  const custom = planner(world);
+  const net = custom.raptorNetwork();
+  const s0i = net.stopIx.get('s0');
+  const s2i = net.stopIx.get('s2');
+  const T = custom.raptorTrips(net, 'weekday', 'prev', 'weekday');
+  const raw = custom.raptorSearch(net, T, [[s0i, 0, 0]], new Map([[s2i, [60, 50]]]), 8 * H - 60);
+  const r1 = raw.find((x) => x.k === 1 && x.egressStop === s2i);
+  assert.ok(r1 && r1.legs.length === 1 && r1.legs[0].pi === 1,
+    `expected round-1 direct ride to s2 even when s1->s2 footpath beat b at s2; got ${JSON.stringify(raw)}`);
+});
+
+test('nextDepartures finds post-midnight next-day departures at 23:30 PM', () => {
+  const fridayNight = new Date('2026-12-19T07:30:00Z'); // 23:30 PST Friday
+  const world = {
+    stops: ['s0', 's1'],
+    routes: [{ id: 'r1', cat: 'local' }],
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1], h: 'Terminal' }],
+    days: { weekday: [[0, 10 * H, 600]], saturday: [[0, 20 * 60, 600]], prev: [] },
+    pacificAt: (dt) => ({ day: dt.getTime() > fridayNight.getTime() + 12 * H * 1000 ? 'saturday' : 'weekday', prev: 'prev', date: dt }),
+  };
+  const P = planner(world, 23 * H + 1800);
+  const deps = P.nextDepartures(['s0'], 4, 5400, { day: 'weekday', prev: 'prev', secs: 23 * H + 1800, date: fridayNight });
+  assert.ok(deps && deps.length === 1 && Math.abs(deps[0].t - 3000) < 5,
+    `expected 00:20 Saturday departure (~3000 s after 23:30 Friday); got ${JSON.stringify(deps)}`);
 });
 
 let failed = 0;

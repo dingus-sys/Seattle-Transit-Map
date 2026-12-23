@@ -65,7 +65,8 @@ const SITE = process.env.SITE || 'http://127.0.0.1:8765';
     check('choosing a route dims the network to 0.38', Math.abs(s.net - 0.38) < 1e-9, `net=${s.net}`);
     await hover(pts[1]);
     s = await st();
-    check('with a route chosen, hovering another line adds no extra fade', s.dim.to === 1 && Math.abs(s.net - 0.38) < 1e-9, `hover to=${s.dim.to}, net=${s.net}`);
+    // Hovering an unselected background line while a route is selected keeps focus on the chosen route
+    check('with a route chosen, hovering another line neither steals focus nor fades further', s.hov.key === '' && s.dim.to === 1 && Math.abs(s.net - 0.38) < 1e-9, `hov=${JSON.stringify(s.hov.key)}, hover to=${s.dim.to}, net=${s.net}`);
     await away();
     await page.click('#back');
     await page.waitForTimeout(900);

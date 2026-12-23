@@ -33,6 +33,8 @@ def restore_spans(g, routes):
         def mine():
             return [(k, LineString(e["c"])) for k, e in g.edges.items() if slug in e["lines"]]
 
+        if not mine():  # nothing drawn to anchor a restored span to
+            continue
         drawn = unary_union([line for _, line in mine()])
         cover = drawn.buffer(160)
         for part in shape.geoms:

@@ -348,6 +348,21 @@ check('F6: Bus routes never adopt ferry water edges or dedicated train tracks du
   assert.equal(hasWater, false, 'Bus route must not have ferry edges in its geometry');
 });
 
+// F6b: a trip that leaves first but is overtaken is still found (raptorEarliest)
+check('F6b: earliest trip search finds an overtaken trip, ahead or behind where it lands', () => {
+  const i = appJsCode.indexOf('function raptorEarliest');
+  let d = 0, e = i;
+  for (let k = appJsCode.indexOf('{', i); k < appJsCode.length; k++) { if (appJsCode[k] === '{') d++; else if (appJsCode[k] === '}' && --d === 0) { e = k + 1; break; } }
+  const earliest = new Function(appJsCode.slice(i, e) + '; return raptorEarliest;')();
+  const T = (trips) => ({ s0: trips.map((x) => x[0]), du: trips.map((x) => x[1]) });
+  // trip 0 leaves at 0 and takes 10; trip 1 leaves at 1 and takes 7 (overtakes it). At t = 9 only
+  // trip 0 still reaches the end (at 10)
+  assert.equal(earliest(T([[0, 10], [1, 7]]), 1, 9), 0, 'the slower trip that left first');
+  assert.equal(earliest(T([[0, 5], [5, 5], [10, 5]]), 1, 9), 1, 'sorted trips');
+  assert.equal(earliest(T([[0, 5], [5, 5]]), 1, 11), -1, 'nothing left');
+  assert.equal(earliest(T([[0, 6], [1, 4], [2, 9], [3, 3]]), 1, 5), 1, 'the earliest arrival at or after t');
+});
+
 // F7: Extended Planning Date Range & Calendar
 check('F7: Extended planning horizon supports up to 90 days forward without 48-hour cutoff', () => {
   const match = appJsCode.match(/const PLANNER_MAX_AHEAD_MS = ([0-9 *]+);/);
