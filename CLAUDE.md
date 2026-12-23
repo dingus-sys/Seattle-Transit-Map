@@ -485,6 +485,11 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   `python3 tools/check_route_accuracy.py` does the paths and pieces against the agencies' own feeds in
   about a minute (it downloads them): Dec 23, 448 of 463 routes clean. What it lists is mostly the two
   sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
+- Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
+  (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- A feed can forget a holiday: Everett, Clallam and Island listed a full weekday on Christmas Day 2026 while
+  their sites said no service. `config.CLOSED` takes those days off, from the agency's own words only; the
+  build prints a warning for an agency whose feed treats a major holiday as an ordinary day.
 - Trains: a line goes on a stretch of track when it covers 70% of it, so a line that ends partway
   along a long stretch needs a junction there (`split_at_line_ends` in `build_graph.py`), or it is
   drawn past its end (Sounder N) or not at all (Sounder S to Lakewood).

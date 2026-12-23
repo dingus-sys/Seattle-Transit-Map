@@ -56,6 +56,41 @@ class BuildRecordsDaysOff(unittest.TestCase):
         self.assertEqual(self.days_off(cal, swapped), {})
 
 
+class ClosedByTheAgency(unittest.TestCase):
+    """Everett, Clallam and Island say they run nothing on Christmas Day; their feeds list a full weekday."""
+    XMAS, NEW_YEAR = "20261225", "20270101"
+    CAL = calendar(("wk", "1111100", "20260908", "20271231"), ("sat", "0000010", "20260908", "20271231"))
+
+    def test_the_day_is_cancelled_and_recorded_as_off(self):
+        cd = pg.cancel_closed_days(self.CAL, None, [self.XMAS])
+        self.assertEqual(pg.active_services(self.CAL, cd, self.XMAS), set())
+        self.assertEqual(pg.active_services(self.CAL, cd, "20261224"), {"wk"})
+        horizon = [(d, "weekday", pg.active_services(self.CAL, cd, d)) for d in ("20261224", self.XMAS)]
+        self.assertEqual(pg.days_off({"et": {"wk", "sat"}}, horizon, self.CAL), {"et": [self.XMAS]})
+
+    def test_the_feeds_own_exceptions_are_kept_and_an_open_day_adds_none(self):
+        own = exceptions(("wk", self.NEW_YEAR, "2"), ("sat", self.NEW_YEAR, "1"))
+        cd = pg.cancel_closed_days(self.CAL, own, [self.XMAS])
+        self.assertEqual(pg.active_services(self.CAL, cd, self.NEW_YEAR), {"sat"})
+        self.assertIs(pg.cancel_closed_days(self.CAL, own, []), own)
+
+    def test_a_forgotten_holiday_is_flagged_and_a_handled_one_is_not(self):
+        def doubts(cd, ag="mason"):
+            days = [self.XMAS, "20261228"]
+            return pg.holiday_doubts({ag: {"wk", "sat"}}, [(d, "weekday", pg.active_services(self.CAL, cd, d)) for d in days], self.CAL)
+        self.assertEqual(doubts(None), [("mason", self.XMAS)])
+        self.assertEqual(doubts(exceptions(("wk", self.XMAS, "2"), ("sat", self.XMAS, "1"))), [])
+        self.assertEqual(doubts(pg.cancel_closed_days(self.CAL, None, [self.XMAS])), [])
+        self.assertEqual(doubts(None, "wsf"), [])
+
+    def test_the_closures_are_dates_of_known_feeds(self):
+        from config import CLOSED, FEEDS
+        self.assertLessEqual(set(CLOSED), {f["key"] for f in FEEDS})
+        for dates in CLOSED.values():
+            for ymd in dates:
+                pd.Timestamp(ymd)
+
+
 class Gate(unittest.TestCase):
     """Two agencies with 20 trips each a day, except on the dates `empty` takes them off."""
 

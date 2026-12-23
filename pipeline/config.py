@@ -83,6 +83,22 @@ FEEDS = [
      "agency": {"14": "wta"}, "default": "wta"},
 ]
 
+# Days an agency says it runs no buses but its feed forgets to cancel (Dec 23, 2026: 1,215 trips of these
+# three were listed on Christmas Day). By feed key; take a date only from the agency's own words, and
+# leave it here once past: a build for another date still needs it. The build warns about an agency
+# whose feed treats a major holiday as an ordinary day (process_gtfs.holiday_doubts).
+#   et       rider alert of Dec 18, 2026: "Dec. 25 - There will be no bus service" (Jan 1 is in the feed)
+#   clallam  clallamtransit.com/hours-of-operation, 2026 and 2027 holiday tables
+#   island   islandtransit.org/Hours-of-Operation: no service New Year's Day, Memorial Day, Independence
+#            Day, Labor Day, Thanksgiving, Christmas
+CLOSED = {
+    "et": ["20261225"],
+    "clallam": ["20261225", "20270101"],
+    "island": ["20261225", "20270101", "20270531", "20270705", "20270906", "20271125", "20271225"],
+}
+# These run every day of the year, by the timetable in their feeds
+EVERY_DAY = {"wsf", "amtrak"}
+
 # Live vehicle positions (OneBusAway Puget Sound, GTFS-realtime). The key is read from
 # the OBA_API_KEY environment variable or pipeline/local_secrets.json at build time and
 # ends up in the published page, as it must for a browser to call the API directly.

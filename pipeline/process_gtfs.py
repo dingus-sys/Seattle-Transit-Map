@@ -26,7 +26,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, FEEDS, RAIL_REGION, REGION, SITE  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, RAIL_REGION, REGION, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -283,6 +283,7 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         cal["service_id"] = cal.service_id.map(p(1))
     if cal_dates is not None:
         cal_dates["service_id"] = cal_dates.service_id.map(p(1))
+    cal_dates = cancel_closed_days(cal, cal_dates, CLOSED.get(key, ()))
     if max_date is not None:
         if cal is not None and len(cal):
             cal["end_date"] = cal["end_date"].where(cal["end_date"] <= max_date, max_date)
@@ -562,6 +563,28 @@ def active_services(cal, cal_dates, ymd):
     return on
 
 
+def cancel_closed_days(cal, cal_dates, dates):
+    """calendar_dates.txt with every service taken off the days the agency says it is closed (config.CLOSED)."""
+    rows = [{"service_id": sid, "date": ymd, "exception_type": "2"}
+            for ymd in dates for sid in sorted(active_services(cal, cal_dates, ymd))]
+    if not rows:
+        return cal_dates
+    return pd.concat([x for x in (cal_dates, pd.DataFrame(rows)) if x is not None and len(x)], ignore_index=True)
+
+
+def holiday_doubts(services, horizon, cal):
+    """[(agency, YYYYMMDD)] major holidays the agency's feed treats as any other day of the week: more often
+    forgotten than true, so worth a look at its holiday page. services: {agency: service ids of its routes}."""
+    out = []
+    for ymd, _, running in horizon:
+        d = dt.datetime.strptime(ymd, "%Y%m%d").date()
+        if ymd[4:] in ("1225", "0101") or (d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28):
+            weekly = active_services(cal, None, ymd)
+            out += [(ag, ymd) for ag, sids in sorted(services.items())
+                    if ag not in EVERY_DAY and sids & running and sids & running == sids & weekly]
+    return out
+
+
 def slugify(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
@@ -827,6 +850,9 @@ def main():
     agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
     ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
     off = days_off(agency_services.to_dict(), horizon, cal)
+    for ag, ymd in holiday_doubts(agency_services.to_dict(), horizon, cal):
+        print(f"::warning title=Holiday service::{ag}: the feed has ordinary service on {ymd}; "
+              "check the agency's holiday page, and add the date to config.CLOSED if it runs none")
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
     KX, KY = 75000.0, 111000.0
