@@ -170,7 +170,8 @@ const OVERLAP_SHARE = 0.03; // ...and at most this much runs over it
         hv.st.hover === target.b && whole && hv.other === 0 && !hv.dash && hv.dim.ids && hv.dim.ids.includes('__bike') && hv.dim.v <= 0.36,
         `${hv.lit.length}/${hv.inView.length} of its lines in view lit, ${hv.other} other lines lit, map at ${hv.dim.v.toFixed(2)}; pointer on ${JSON.stringify(hv.cur)}`);
       await page.mouse.move(clear.x, clear.y, { steps: 3 });
-      await page.waitForTimeout(700);
+      // (0.1-0.4 s; a busy machine takes longer)
+      await page.waitForFunction(() => window.__atlas.bikeState().hover == null && window.__atlas.hoverDim().v > 0.95, null, { timeout: 3000 }).catch(() => {});
       const off = await page.evaluate(() => ({ st: window.__atlas.bikeState(), dim: window.__atlas.hoverDim() }));
       check(`${name}: leaving the bike line lets go`, off.st.hover == null && off.dim.v > 0.95, `map at ${off.dim.v.toFixed(2)}`);
       // 3. tap and Escape
