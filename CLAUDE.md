@@ -482,6 +482,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   should stay within ~60 m of its drawn edges, its edges should be one connected piece, and its
   stops within ~80 m. Routes folded onto the next street over (one-way pairs) are expected to
   show up to ~130 m off.
+  `python3 tools/check_route_accuracy.py` does the paths and pieces against the agencies' own feeds in
+  about a minute (it downloads them): Dec 23, 448 of 463 routes clean. What it lists is mostly the two
+  sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
 - Trains: a line goes on a stretch of track when it covers 70% of it, so a line that ends partway
   along a long stretch needs a junction there (`split_at_line_ends` in `build_graph.py`), or it is
   drawn past its end (Sounder N) or not at all (Sounder S to Lakewood).

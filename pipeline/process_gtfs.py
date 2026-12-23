@@ -258,6 +258,9 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
     ag = rd("agency.txt")
     feed_tz = MAP_TZ
+    # the agency most of these routes belong to: Amtrak's feed lists a charter operator first, and the
+    # map's list of sources read "Temporary Amtrak Chartered Vehicle"
+    own = routes.agency_id.mode().iloc[0] if len(routes) else ""
     if ag is not None and "agency_timezone" in ag and len(ag):
         mine = ag[ag.agency_id.isin(set(routes.agency_id))] if "agency_id" in ag and routes.agency_id.ne("").any() else ag
         feed_tz = (mine if len(mine) else ag).agency_timezone.mode().iloc[0] or MAP_TZ
@@ -348,7 +351,10 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             shp = shp[shp.shape_id.isin(set(trips.shape_id))].copy()
         shapes = shp
     fi = rd("feed_info.txt")
-    name = ag.agency_name.iloc[0] if ag is not None and len(ag) else key
+    name = key
+    if ag is not None and len(ag):
+        mine = ag[ag.agency_id == own] if "agency_id" in ag else ag
+        name = (mine if len(mine) else ag).agency_name.iloc[0]
     ver = (fi.feed_version.iloc[0] if fi is not None and "feed_version" in fi and len(fi) else "")
     return {
         "routes": routes, "trips": trips, "cal": cal, "cal_dates": cal_dates,
