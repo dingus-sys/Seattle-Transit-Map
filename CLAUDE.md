@@ -463,6 +463,9 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   through the service worker skip Playwright's `page.route`. A test that must not see it needs
   `serviceWorkers: 'block'` and a route abort for `*.workers.dev` (Dec 23: live departures changed a stop
   card's height and failed `test_hover_trace.js` on CI).
+- A check of what runs "now" can fail at night: a station view lists the next two hours, and groups them
+  only when two or more directions have a train due. Hold the clock (`page.clock.setFixedTime`), as
+  `test_rider_audit.js` does at noon (Dec 23: CI ran it at 2:35 AM Seattle time and it failed; `main` too).
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.

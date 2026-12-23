@@ -158,6 +158,10 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
     await page.waitForTimeout(250);
 
     // ---- station line grouping & WSF ferry terminal
+    // at noon, not now: the view lists the next two hours, and late at night that is no train or one way only
+    const noon = new Date();
+    noon.setUTCHours(20, 0, 0, 0);
+    await page.clock.setFixedTime(noon);
     await page.evaluate(() => { location.hash = 'station-westlake-st-c03'; });
     await page.waitForFunction(() => /Westlake/i.test(document.querySelector('#taskHeadTitle')?.textContent || ''), null, { timeout: 10000 });
     await page.waitForFunction(() => document.querySelectorAll('#stopPanelDeps .dep-group').length >= 1, null, { timeout: 10000 }).catch(() => {});
