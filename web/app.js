@@ -7937,7 +7937,7 @@
     });
   }
   // a station's name without the words for what it is: "Kent Station" means Kent Sounder Station, not Kent Des Moines
-  const plainStation = (n) => n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim();
+  function plainStation(n) { return n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim(); }
   function search(q) {
     q = q.trim().toLowerCase();
     if (!q) { const empty = []; empty.related = []; return empty; }
