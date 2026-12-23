@@ -26,7 +26,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, CLOSED, EVERY_DAY, FEEDS, RAIL_REGION, REGION, SITE  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -329,6 +329,8 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         if id_tag is None:
             print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
     st = repair_time_jumps(st)
+    for ymd, hours in SHORT_DAYS.get(key, {}).items():
+        trips, st, cal_dates = shorten_day(trips, st, cal, cal_dates, ymd, hours)
     transfers = None
     tx = rd("transfers.txt")
     if tx is not None and "min_transfer_time" in tx:
@@ -570,6 +572,24 @@ def cancel_closed_days(cal, cal_dates, dates):
     if not rows:
         return cal_dates
     return pd.concat([x for x in (cal_dates, pd.DataFrame(rows)) if x is not None and len(x)], ignore_index=True)
+
+
+def shorten_day(trips, st, cal, cal_dates, ymd, hours):
+    """The day's service cut to the hours the agency gives (config.SHORT_DAYS): the trips that leave
+    inside them run that date as a service of its own, and the ordinary services don't."""
+    running = active_services(cal, cal_dates, ymd)
+    first, last = (int(h) * 3600 + int(m) * 60 for h, m in (x.split(":") for x in hours))
+    leaves = st.sort_values("stop_sequence").groupby("trip_id").dep.first()
+    keep = trips[trips.service_id.isin(running) & trips.trip_id.map(leaves).between(first, last)]
+    if not len(keep):
+        return trips, st, cal_dates
+    tag = f"~{ymd}"
+    calls = st[st.trip_id.isin(set(keep.trip_id))]
+    sid = keep.service_id.iloc[0] + tag
+    trips = pd.concat([trips, keep.assign(trip_id=keep.trip_id + tag, service_id=sid)], ignore_index=True)
+    st = pd.concat([st, calls.assign(trip_id=calls.trip_id + tag)], ignore_index=True)
+    cal_dates = cancel_closed_days(cal, cal_dates, [ymd])
+    return trips, st, pd.concat([cal_dates, pd.DataFrame([{"service_id": sid, "date": ymd, "exception_type": "1"}])], ignore_index=True)
 
 
 def holiday_doubts(services, horizon, cal):

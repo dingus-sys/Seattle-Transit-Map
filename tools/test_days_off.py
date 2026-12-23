@@ -83,9 +83,21 @@ class ClosedByTheAgency(unittest.TestCase):
         self.assertEqual(doubts(pg.cancel_closed_days(self.CAL, None, [self.XMAS])), [])
         self.assertEqual(doubts(None, "wsf"), [])
 
+    def test_a_short_day_keeps_only_the_trips_inside_its_hours(self):
+        eve = "20261224"
+        trips = pd.DataFrame([{"trip_id": t, "service_id": "wk", "route_id": "m"} for t in ("a", "b", "c")])
+        st = pd.DataFrame([{"trip_id": t, "stop_sequence": i, "dep": h * 3600 + i * 120}
+                           for t, h in (("a", 6), ("b", 12), ("c", 20)) for i in (1, 2)])
+        trips, st, cd = pg.shorten_day(trips, st, self.CAL, None, eve, ("7:30", "18:00"))
+        def on(d):
+            return sorted(trips[trips.service_id.isin(pg.active_services(self.CAL, cd, d))].trip_id)
+        self.assertEqual(on(eve), ["b~20261224"])
+        self.assertEqual(on("20261223"), ["a", "b", "c"])
+        self.assertEqual(st[st.trip_id == "b~20261224"].dep.tolist(), [43320, 43440])
+
     def test_the_closures_are_dates_of_known_feeds(self):
-        from config import CLOSED, FEEDS
-        self.assertLessEqual(set(CLOSED), {f["key"] for f in FEEDS})
+        from config import CLOSED, FEEDS, SHORT_DAYS
+        self.assertLessEqual(set(CLOSED) | set(SHORT_DAYS), {f["key"] for f in FEEDS})
         for dates in CLOSED.values():
             for ymd in dates:
                 pd.Timestamp(ymd)
