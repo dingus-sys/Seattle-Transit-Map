@@ -402,6 +402,22 @@
       : `--badge-c:${color};border-color:${color};color:${color}`;
     return `<span class="badge${roundCls}${sizeCls}${partTimeCls}${suspCls}${codeCls}" style="${style}" aria-hidden="true">${isIconTag(r) ? carSVG() : `<span class="bt">${esc(tagLabel(r))}</span>`}</span>`;
   };
+  // Departures in a period in the busier direction, the rule the published headways use (summarize_day in
+  // process_gtfs.py). Trips are counted over each hop from one stop to the next, since a stop can serve
+  // both ways; a pattern's middle hop stands for it, so a loop both ways run at the end doesn't count twice.
+  function periodDepartures(trips, h0, h1) {
+    const sub = trips.filter(([, s0]) => s0 >= h0 * 3600 && s0 < h1 * 3600), n = new Map(), hops = new Map();
+    for (const [pi] of sub) {
+      if (!hops.has(pi)) hops.set(pi, SCHED.patterns[pi].s.slice(1).map((b, i) => `${SCHED.patterns[pi].s[i]}>${b}`));
+      for (const h of new Set(hops.get(pi))) n.set(h, (n.get(h) || 0) + 1);
+    }
+    let most = 0;
+    for (const list of hops.values()) {
+      const c = list.map((h) => n.get(h)).sort((a, b) => a - b);
+      most = Math.max(most, c[c.length >> 1] || 0);
+    }
+    return most;
+  }
   const depTimeSummary = (r, at = pacificNow()) => {
     if (!r) return null;
     const dtBase = (at.date instanceof Date ? at.date : new Date());
@@ -425,19 +441,13 @@
       const sorted = trips.slice().sort((a, b) => a[1] - b[1]);
       const starts = sorted.map((t) => t[1]);
       const winHeadway = (h0, h1) => {
-        const sub = starts.filter((s) => s >= h0 * 3600 && s < h1 * 3600);
-        if (sub.length < 2) return [null, sub.length];
-        const diffs = [];
-        for (let k = 1; k < sub.length; k++) if (sub[k] - sub[k - 1] > 60) diffs.push((sub[k] - sub[k - 1]) / 60);
-        if (!diffs.length) return [null, sub.length];
-        diffs.sort((a, b) => a - b);
-        const dirScale = (r.patterns && r.patterns.length >= 2) ? 2 : 1;
-        return [Math.max(1, Math.round(diffs[Math.floor(diffs.length / 2)] * dirScale)), Math.round(sub.length / dirScale)];
+        const c = periodDepartures(trips, h0, h1);
+        return [c ? Math.round((h1 - h0) * 60 / c) : null, c];
       };
       const [am, am_n] = winHeadway(6, 9);
       const [mid, mid_n] = winHeadway(9, 15);
       const [pm, pm_n] = winHeadway(15, 18);
-      const [eve, eve_n] = winHeadway(18, 23);
+      const [eve, eve_n] = winHeadway(18, 22);
       const firstS = starts[0], lastS = starts[starts.length - 1];
       return {
         active: true, dayKey: baseKey, dayName, trips: starts.length,
@@ -2164,13 +2174,12 @@
     try {
       // every panel page draws some colours from the theme in script (the legend's line samples,
       // route badges), so redraw whichever is open; the trip planner keeps what was typed
-      if (!selected && panelView !== "directions") {
-        showHome(true);
-      } else if (selected?.type === "route") {
-        if (RBY[selected.id]) showRoute(RBY[selected.id]);
-      } else if (selected?.type === "stop") {
-        if (stopIndex[selected.id]) showStop(stopIndex[selected.id]);
-      }
+      // (a route or stop can stay selected under another page, such as Layers: that page is redrawn. A
+      // place's card is left alone)
+      if (selected && panelView === selected.type) {
+        if (panelView === "route" && RBY[selected.id]) showRoute(RBY[selected.id]);
+        else if (panelView === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
+      } else if (panelView === "home" ? !selected : /^(layers|alerts|through-routes|legend|about|corridor|nearby)$/.test(panelView)) showHome(true);
     } catch {}
     map.triggerRepaint();
   }
