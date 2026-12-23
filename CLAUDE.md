@@ -128,6 +128,7 @@ python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside t
 node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
                                               #   county paths drawn and filtered, card, route page, Snow Routes view
 node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
+node tools/test_stop_live_match.js             # 7 checks: live and timetable buses matched on a stop page, "Kent Station", late trains
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
