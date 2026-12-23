@@ -2158,6 +2158,16 @@
   const live = { vehicles: new Map(), timer: 0, last: 0, error: false, polling: false, anim: 0, count: 0, pauseUntil: 0,
     status: new Map(), statusTurn: 0 };
   const plainId = (x) => String(x || "").replace(/^\d+_/, "");
+  // OneBusAway names a "vehicle" for a trip even with no bus on it, and not every name is a bus
+  // number (Dec 22, 4th & University: "Live · 8:46 PM · #block_15105_schedBasedVehicle"):
+  //   block_15105_schedBasedVehicle  a prediction engine's stand-in for block 15105, timed from the timetable
+  //   8327520, H:123:0:Weekday:...   the trip's block number, until a bus is assigned to it
+  //   942.539186                     a Link train: really tracked, under a key no rider sees
+  // Only a number painted on a bus is ever shown.
+  const busNumber = (id) => (/^\d{1,5}$/.test(id || "") ? String(id) : "");
+  const schedVehicle = (id) => /schedBasedVehicle$/i.test(id || "");
+  // no bus behind this id: the engine's stand-in, or an id that is no bus number and has no position
+  const standInVehicle = (id, tracked) => !!id && (schedVehicle(id) || (!busNumber(id) && !tracked));
   const liveState = () => live; // for the test scripts
   // How busy a vehicle is. GTFS-realtime calls this occupancy_status (0-8); OneBusAway's REST
   // feed gives the same thing as the enum's name. NO_DATA_AVAILABLE (7) and NOT_BOARDABLE (8)
@@ -3153,7 +3163,8 @@
               if (d?.code === 429) live.pauseUntil = Date.now() + retryDelayMs(r);
               for (const x of (d.data && d.data.list) || []) {
                 const ts = x.tripStatus;
-                if (!ts) continue;
+                // a stand-in is no bus: it was counted as one running on time
+                if (!ts || standInVehicle(plainId(x.vehicleId), x.location || ts.lastKnownLocation)) continue;
                 const o = ts.orientation; // degrees counterclockwise from east, along the trip's own path
                 live.status.set(a + "_" + plainId(x.vehicleId), { dev: ts.scheduleDeviation, predicted: !!ts.predicted, upd: x.lastUpdateTime, got: Date.now(),
                   occ: occCode(ts.occupancyStatus), occN: ts.occupancyCount, occCap: ts.occupancyCapacity,
@@ -3191,7 +3202,7 @@
       live.fresh[a] = Date.now();
       for (const v of list) {
         try {
-          if (!v.route || (v.ts && wall - v.ts > 300)) continue;
+          if (!v.route || (v.ts && wall - v.ts > 300) || schedVehicle(v.id)) continue;
           const r = RTMAP.get(`${a}_${v.route}`);
           if (!r || LINEIDX[r.id] == null) continue;
           const id = `${a}_${v.id || v.trip}`, to = [v.lon, v.lat];
@@ -4391,12 +4402,17 @@
   const tidyHeadsign = (s) => String(s || "").replace(/\s+/g, " ").trim();
   function readDeparture(x) {
     if (x.departureEnabled === false) return null;  // the end of the line: buses arrive, they don't leave
-    const at = x.predictedDepartureTime > 0 ? x.predictedDepartureTime : x.scheduledDepartureTime;
+    const id = x.vehicleId ? plainId(x.vehicleId) : "", ts = x.tripStatus || {};
+    const noBus = standInVehicle(id, ts.lastKnownLocation || ts.lastLocationUpdateTime > 0);
+    // With no bus behind it, a time is live news only where the agency's feed has moved it off the
+    // timetable. The engine's stand-in takes its times from the timetable to begin with.
+    const timetabled = noBus && (schedVehicle(id) || x.predictedDepartureTime === x.scheduledDepartureTime);
+    const at = (timetabled && x.scheduledDepartureTime) || (x.predictedDepartureTime > 0 ? x.predictedDepartureTime : x.scheduledDepartureTime);
     const r = RTMAP.get(x.routeId);
     if (!at || !r || LINEIDX[r.id] == null) return null;
     const stStr = String(x.status || "").toUpperCase();
     const lastUpd = x.lastUpdateTime > 0 ? (x.lastUpdateTime > 1e12 ? x.lastUpdateTime : x.lastUpdateTime * 1000) : 0;
-    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, r, toName: tidyHeadsign(x.tripHeadsign), live: !!(x.predicted && x.predictedDepartureTime > 0), vid: x.vehicleId ? plainId(x.vehicleId) : "",
+    return { at, sch: x.scheduledDepartureTime > 0 ? x.scheduledDepartureTime : 0, r, toName: tidyHeadsign(x.tripHeadsign), live: !timetabled && !!(x.predicted && x.predictedDepartureTime > 0), vid: noBus ? "" : id, noBus,
       cancelled: stStr === "CANCELED" || stStr === "CANCELLED", lastUpd,
       occ: occCode(x.occupancyStatus != null ? x.occupancyStatus : x.predictedOccupancy) };
   }
@@ -4546,6 +4562,7 @@
         cancelled: !!d.cancelled,
         occ: d.occ,
         vid: d.vid,
+        noBus: !!d.noBus,
       });
       if (res.length >= limit) break;
     }
@@ -4565,6 +4582,9 @@
     if (fallbackNote) return fallbackNote;
     return LIVE?.key && LIVE?.deps ? `Scheduled timetable${chk}` : `Published timetable · live feed not connected`;
   }
+  // A time that isn't live is the timetable's, so it is worded as the timetable's row for that trip
+  // is: "Estimated" where this stop is between timepoints.
+  const asTimetabled = (d, sched) => (d.live ? d : { ...d, isTp: sched.find((x) => x.r.id === d.r.id && Math.abs(x.t - d.t) <= 120)?.isTp });
   function depRowsHTML(keys, stopIds, opts = {}) {
     const now = pacificNow();
     const stopObj = opts.stopObj || (stopIds[0] ? stopIndex[stopIds[0]] : null);
@@ -4572,9 +4592,9 @@
     const stopClosed = stopIds.some((id) => stopState(id) === "closed");
     const status = liveStopStatus(stopIds);
     const live = liveDepartures(stopIds, opts.limit || 8);
-    const sched = nextDepartures(keys, opts.limit || 8, 7200, now);
+    const sched = nextDepartures(keys, 45, 7200, now);
     const useLive = !!(live && live.length);
-    const rawList = useLive ? live : sched;
+    const rawList = useLive ? live.map((d) => asTimetabled(d, sched || [])) : sched;
     if (!rawList) return "";
     if (stopClosed) {
       return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
@@ -4601,10 +4621,11 @@
         : "Scheduled";
       const sourceCls = isCancelled ? " is-cancelled" : isLive ? (d.stale ? " is-stale" : " is-live") : isEst ? " is-est" : " is-sched";
       const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
-      const aria = `${routeTitle(d.r)} to ${to || "destination"}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${d.vid ? `, vehicle ${d.vid}` : ""}`;
+      const bus = busNumber(d.vid);
+      const aria = `${routeTitle(d.r)} to ${to || "destination"}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${bus ? `, vehicle ${bus}` : ""}`;
       const occ = useLive && !isCancelled && d.occ != null
         ? `<span class="sc-occ vo-${OCC_CLS[d.occ]}" role="img" aria-label="${esc(OCC_TEXT[d.occ])}" title="${esc(OCC_TEXT[d.occ])}">${occMeter(d.occ)}</span>` : "<span></span>";
-      return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${d.vid ? ` · #${esc(d.vid)}` : ""}</span></span>${occ}<span class="sc-t${isLive ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${esc(etaText)}</span></div>`;
+      return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${bus ? ` · #${esc(bus)}` : ""}</span></span>${occ}<span class="sc-t${isLive ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${esc(etaText)}</span></div>`;
     }).join("");
     const foot = liveStatusLineHTML(status);
     return `<div class="sc-next">${rows}</div><div class="sc-foot">${esc(foot)}</div>`;
@@ -4754,6 +4775,10 @@
       if (lm.schMs && sd.atMs && Math.abs(lm.schMs - sd.atMs) <= 120000) return true;
       return Math.abs((lm.atMs || 0) - (sd.atMs || 0)) <= 120000 && (!lm.toName || !sd.toName || lm.toName === sd.toName);
     };
+    for (const lm of liveMatches) {
+      const sd = !lm.isLive && schedMatches.find((x) => sameScheduledTrip(lm, x));
+      if (sd) lm.isTp = sd.isTp;
+    }
     const combined = [...liveMatches];
     for (const sd of schedMatches) {
       if (!liveMatches.some((lm) => sameScheduledTrip(lm, sd))) combined.push(sd);
@@ -4897,9 +4922,10 @@
           : "Scheduled";
         const srcCls = d.cancelled ? "is-cancelled" : d.isLive ? (d.stale ? "is-stale" : "is-live") : d.isTp === false ? "is-est" : "is-sched";
         const dest = d.toName || headsignText;
-        const vidNote = d.isLive && d.vid ? ` · Vehicle #${d.vid}` : "";
+        const bus = busNumber(d.vid);
+        const vidNote = d.isLive && bus ? ` · Vehicle #${bus}` : "";
         const timePart = d.cancelled ? clock : d.t >= 3600 ? `in ${d.waitMin} min` : clock;
-        const aria = `${routeTitle(r)} to ${dest}, ${srcLabel}, ${clock}${d.cancelled ? "" : `, ${d.waitMin < 1 ? "due now" : `in ${d.waitMin} min`}`}${d.vid ? `, vehicle ${d.vid}` : ""}`;
+        const aria = `${routeTitle(r)} to ${dest}, ${srcLabel}, ${clock}${d.cancelled ? "" : `, ${d.waitMin < 1 ? "due now" : `in ${d.waitMin} min`}`}${bus ? `, vehicle ${bus}` : ""}`;
         return `
         <button type="button" class="rd-dep-row press${d.cancelled ? " is-cancelled" : ""}" data-route="${esc(r.id)}" data-vid="${esc(d.vid || "")}" data-t="${Math.round(d.t)}"
           aria-label="${esc(aria)}" title="${d.vid ? "Show this vehicle on the map" : "Show trip schedule details"}">
@@ -7367,7 +7393,7 @@
       if (lm.schMs && sd.atMs && Math.abs(lm.schMs - sd.atMs) <= 120000) return true;
       return Math.abs((lm.atMs || 0) - (sd.atMs || 0)) <= 120000 && (!lm.toName || !sd.toName || lm.toName === sd.toName);
     };
-    const merged = [...live.map((d) => ({ ...d, isTp: true }))];
+    const merged = [...live.map((d) => asTimetabled({ ...d, isTp: true }, sched))];
     for (const sd of sched) if (!live.some((lm) => sameTrip(lm, sd))) merged.push(sd);
     merged.sort((a, b) => a.t - b.t);
     const groups = new Map();
@@ -7391,8 +7417,9 @@
         const sourceText = isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin}m old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled";
         const sourceCls = isCancelled ? "is-cancelled" : isLive ? (d.stale ? "is-stale" : "is-live") : isEst ? "is-est" : "is-sched";
         const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
-        const aria = `${routeTitle(d.r)}${g.dest ? ` to ${g.dest}` : ""}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${d.vid ? `, vehicle ${d.vid}` : ""}`;
-        return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(g.dest || routeTitle(d.r))}</span><span class="sc-meta"><span class="dep-src ${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${d.vid ? ` · #${esc(d.vid)}` : ""}</span></span><span></span><span class="sc-t${isLive ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${esc(etaText)}</span></div>`;
+        const bus = busNumber(d.vid);
+        const aria = `${routeTitle(d.r)}${g.dest ? ` to ${g.dest}` : ""}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${bus ? `, vehicle ${bus}` : ""}`;
+        return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(g.dest || routeTitle(d.r))}</span><span class="sc-meta"><span class="dep-src ${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${bus ? ` · #${esc(bus)}` : ""}</span></span><span></span><span class="sc-t${isLive ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${esc(etaText)}</span></div>`;
       }).join("");
       return `<div class="dep-group"><div class="dep-group-head">${badgeHTML(g.r, "sm")}<span>${esc(g.dest ? `${routeTitle(g.r)} · To ${g.dest}` : routeTitle(g.r))}</span></div><div class="sc-next">${rows}</div></div>`;
     }).join("");
@@ -9745,7 +9772,7 @@
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
         const clockStr = CLOCK.format(clockTime);
         const text = match.t < 60 ? "Due now" : `in ${waitMin} min`;
-        const tag = match.live ? "Live GPS" : "Scheduled";
+        const tag = match.live ? (match.noBus ? "Live" : "Live GPS") : "Scheduled"; // no bus, no GPS
         return {
           type: "live",
           vehWord,
