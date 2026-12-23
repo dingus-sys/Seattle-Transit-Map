@@ -10637,6 +10637,7 @@
     cancelMapPick(true);
     panelView = "directions";
     setPanelShell("directions", "Trip planner", closeTripPlanner);
+    if (orig || dest) tripSerial++; // new ends make a new trip, even if one of them is still empty
     if (orig) dirOrigin = orig;
     if (dest) dirDest = dest;
     syncDirTimeControls();
@@ -10695,7 +10696,9 @@
     focusDirField("dest");
   }
 
+  let tripSerial = 0; // bumped on close or new ends, so replies asked for by an earlier trip are dropped
   function closeTripPlanner() {
+    tripSerial++;
     cancelMapPick(true);
     closeCustomDatePicker();
     hideDirSuggestionsBox();
@@ -10727,12 +10730,18 @@
       return;
     }
     showToast("Finding your location…");
+    // a late reply only applies to the trip that asked for it, with that end still untouched
+    const snapshot = () => [tripSerial, end === "dest" ? dirDest : dirOrigin, $(end === "dest" ? "#dirDest" : "#dirOrig")?.value];
+    const asked = snapshot();
+    const stale = () => panelView !== "directions" || snapshot().some((v, i) => v !== asked[i]);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (stale()) return;
         place(pos.coords.latitude, pos.coords.longitude);
       },
       (err) => {
+        if (stale()) return;
         showToast(err && err.code === 1 ? "Location permission denied" : "Could not determine location");
       },
       { enableHighAccuracy: true, timeout: 8000 }
