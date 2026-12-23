@@ -8445,11 +8445,13 @@
     const daysUntilSun = (7 - dow + 7) % 7 || 7;
     const daysUntilMon = (8 - dow + 7) % 7 || 7;
 
+    // count calendar days, not 24-hour blocks: the day clocks fall back is 25 hours long
+    const daysAhead = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
     const presets = [
-      { label: "Today", date: new Date(today) },
-      { label: "Tomorrow", date: new Date(today.getTime() + 86400000) },
-      { label: dow === 6 ? "This Sun" : "This Sat", date: new Date(today.getTime() + (dow === 6 ? 86400000 : daysUntilSat * 86400000)) },
-      { label: "Next Mon", date: new Date(today.getTime() + daysUntilMon * 86400000) }
+      { label: "Today", date: daysAhead(0) },
+      { label: "Tomorrow", date: daysAhead(1) },
+      { label: dow === 6 ? "This Sun" : "This Sat", date: daysAhead(dow === 6 ? 1 : daysUntilSat) },
+      { label: "Next Mon", date: daysAhead(daysUntilMon) }
     ];
 
     let presetsHtml = '<div class="cal-presets" role="group" aria-label="Quick dates">';
