@@ -323,8 +323,11 @@
   };
   const stopIdsOf = (s) => (s ? [s.id, s.key, ...(s.stops || [])].filter(Boolean) : []);
   // "closed" (no bus stops there), "moved" (buses stop somewhere nearby) or "" for a stop, from the
-  // notices in force that name it. A notice about one trip that only names the stop it leaves from
-  // leaves the stop as it is.
+  // notices in force that name it. Only a notice that takes stops away can close one: a trip that leaves
+  // from it, its elevator or its car park leave it as it is (Dec 23: an elevator out of service at SR 520
+  // & Evergreen Point hid every departure of six routes behind "Stop temporarily closed").
+  // A detour, or "Route 62 will no longer serve stop #1530", takes away only the routes it names, so the
+  // stop is closed only when those are all it has.
   const stopState = (stopId) => {
     if (!stopId || !alerts || !alerts.byStop) return "";
     const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
@@ -334,10 +337,12 @@
       for (const a of alerts.byStop.get(id) || []) {
         if (!alertActive(a)) continue;
         const k = a.scope ? a.scope.kind : null;
-        if (k === "trip" || k === "delay") continue;
-        const t = ((a.title || "") + " " + (a.desc || "")).toLowerCase();
         if (k === "moved") { state = state || "moved"; continue; }
-        if (k === "stops" || /\b(closed|closure|suspend|suspended|not served|bypassed|no service|out of service)\b/.test(t)) return "closed";
+        if (k !== "stops" && k !== "detour") continue;
+        const title = a.title || "";
+        const itself = k === "stops" && !/\bRoutes?\s+\d/i.test(title.split(/\bstops?\b/i)[0]);
+        const here = s && s.routes && s.routes.length ? s.routes : null;
+        if (itself || (a.routes && a.routes.size && here && here.every((x) => a.routes.has(x)))) return "closed";
       }
     }
     return state;
@@ -2493,24 +2498,55 @@
     });
     return out;
   }
-  // how much it matters: a trip or service that isn't running, a change to how it runs, or a notice
-  function alertLevel(text, effect) {
+  // how much it matters: a trip or service that isn't running (2), a change to how it runs (1), or a notice (0).
+  // What the notice was found to be decides; only one that fits no kind is judged by its effect and words.
+  function alertLevel(text, effect, scope) {
+    const k = scope && scope.kind;
+    if (k === "route" || k === "segment") return 2;
+    if (k === "trip") return /cancel/i.test(scope.label) ? 2 : 1;
+    if (k === "delay") return effect === 3 || /\b(significant|major|severe|long) delays?\b/i.test(text) ? 2 : 1;
+    if (k === "facility") return scope.out ? 1 : 0; // a full or closed car park changes no trip
+    if (k) return 1;
     if ([1, 2, 3].includes(effect) || /\b(cancel+ed|cancel+ations?|suspended|no service|not (be )?(running|operating|serving)|out of service|significant delays?|major delays?|disrupt|tie[- ]?up|tied up)/i.test(text)) return 2;
     if ([4, 6, 9].includes(effect) || /\b(detour|re-?rout|relocat|closed|closure|moved|temporar|skip|bypass|delay|reduced|shuttle|unavailable)/i.test(text)) return 1;
     return 0;
   }
+  // The stops a notice takes away, by number. Metro's notices go on to list the stops to use instead
+  // ("Get on/off at: Stop #..."), and those are open (Dec 23: one closed stop with ten to use instead
+  // read "11 stops closed"). A heading that names its stop says it all; otherwise the "Affected stops"
+  // list, joined with the stops the feed names.
+  function lostStops(title, desc, ents) {
+    const ids = (t) => [...String(t || "").matchAll(/\bstops?\s*#?\s*(\d{3,})/gi)].map((m) => m[1]);
+    const inTitle = new Set(ids(title));
+    if (inTitle.size) return inTitle.size;
+    const lost = String(desc || "").replace(/\b(?:get|board|exit)\b[^\n:]{0,60}\bat\s*:[\s\S]*?(?=\n\s*(?:affected|closed|skipped)\b[^\n:]*:|$)/gi, "\n");
+    const named = new Set(ids(lost));
+    const fed = new Set((ents || []).filter((e) => e.stop).map((e) => String(e.stop).replace(/^\d+_/, "")));
+    return Math.max(named.size, fed.size);
+  }
+  // Station equipment and parking: the trains and buses still stop there
+  const FACILITY = [
+    [/\belevators?\b/i, "Elevator out", "Elevator notice"], [/\bescalators?\b/i, "Escalator out", "Escalator notice"],
+    [/\b(parking|park(?:ed)? cars?|garages?)\b/i, "Parking", "Parking"], [/\b(bike|bicycle) (cages?|lockers?|parking|racks?)\b/i, "Bike parking", "Bike parking"],
+    [/\b(restrooms?|ticket (vending )?machines?|pedestrian bridge)\b/i, "Station notice", "Station notice"],
+  ];
   // What a notice actually takes away, from what it names (GTFS-realtime informed_entity: a trip, a
   // stop, a route), its effect and its words. Dec 12: one cancelled 3:43 PM trip of the 67, named by
   // route only, struck the 67 out everywhere as "Route Temporarily Suspended" while four buses ran.
   //   kind: trip (trips cancelled) | detour | segment (part of the line) | moved (a stop moved) |
-  //         stops (stops closed or skipped) | route (the whole route) | delay | null (a notice)
+  //         stops (stops closed or skipped) | route (the whole route) | delay | snow | null (a notice) |
+  //         schedule (a holiday, reduced or adjusted timetable: the timetable says which trips run) |
+  //         facility (an elevator, a car park: the service itself is unchanged; `out` for step-free ways)
   //   label: what the card says ("1 trip cancelled", "Stop moved", "3 stops skipped", ...)
   //   trips: [{ t: seconds after midnight, from: stop name }] when the words give the trip's time
+  // The heading is read before the details: Dec 23, a line about car parks or a "modified schedule"
+  // heading was filed under a word further down ("closed", "no service on Christmas Day").
   const EFFECT = { NO_SERVICE: 1, REDUCED: 2, DELAYS: 3, DETOUR: 4, MODIFIED: 6, STOP_MOVED: 9 };
   function alertScope(ents, effect, title, desc) {
     ents = ents || [];
-    const text = `${title || ""}\n${desc || ""}`;
-    const cancel = effect === EFFECT.NO_SERVICE || /\b(cancel+ed|cancel+ations?|not (be )?(operating|running|run|operate|in service)|will not (run|operate)|won't (run|operate)|suspended|no service|missed|dropped)\b/i.test(text);
+    const head = String(title || ""), text = `${head}\n${desc || ""}`;
+    const CANCEL = /\b(cancel+ed|cancel+ations?|not (be )?(operating|running|run|operate|in service)|will not (run|operate)|won't (run|operate)|suspended|no service|missed|dropped)\b/i;
+    const cancel = effect === EFFECT.NO_SERVICE || CANCEL.test(text);
     const tripIds = new Set(ents.filter((e) => e.trip).map((e) => e.tripId || "?"));
     const times = [];
     const timeRe = /\b(\d{1,2}):(\d{2})\s*([ap])\.?\s?m\b\.?(?:\s+(?:from|departing|leaving)\s+([^()\n.;,]+?(?:\s*&\s*[^()\n.;,]+?)?)(?=\s*\(|\s+(?:is|are|will|has|to|toward)\b|[.;,\n]|$))?/gi;
@@ -2519,33 +2555,63 @@
       const h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0);
       times.push({ t: h * 3600 + +m[2] * 60, from: (m[4] || "").trim() });
     }
+    const none = (kind, label, more) => ({ kind, label, trips: [], n: 0, ...more });
+    const plural = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+    const aboutService = /\bstop\s*#|\bbus stops?\b|\bfollowing stops?\b|\b(trips?|sailings?|departures?)\b|\bre-?rout|\bdetour/i.test(head);
+    if (!aboutService && !tripIds.size) {
+      const f = FACILITY.find(([re]) => re.test(head));
+      if (f) {
+        const access = /elevator|escalator/i.test(f[1]);
+        const out = access && /\b(out of (service|order)|unavailable|inaccessible|not (be )?(available|accessible|working|in service|operating)|closed|closure|down|outage|maintenance)\b/i.test(text);
+        return none("facility", out ? f[1] : f[2], { out });
+      }
+    }
+    // a holiday or adjusted timetable: which trips run is the timetable's to say, not a suspension
+    const HOLIDAY = /\b(christmas|new year'?s?|thanksgiving|holidays?|memorial day|labor day|independence day|july (4|fourth)|juneteenth|mlk|martin luther king|presidents'? day|veterans day)\b/i;
+    const TIMETABLE = /\b(modified|reduced|holiday|special|adjusted|revised|weekend|sunday|saturday|winter|spring|summer|fall|autumn)\s+(\w+\s+){0,2}(schedules?|service|timetables?)\b|\b(service|schedule)\b[^.\n]{0,60}\b(is|will be) (reduced|modified|adjusted)\b/i;
+    if (!tripIds.size && !/\bre-?rout|\bdetour|\bstop\s*#|\b(cancel+ed|cancel+ations?)\b/i.test(head)
+      && (TIMETABLE.test(head) || (HOLIDAY.test(head) && /\b(service|schedules?|closed|operat\w*|run(s|ning)?|end(s|ing)?)\b/i.test(head)))) {
+      const label = HOLIDAY.test(head) ? "Holiday schedule" : /\breduced\b/i.test(head) || effect === EFFECT.REDUCED ? "Reduced service" : "Schedule change";
+      return none("schedule", label);
+    }
     const tripWords = (/\btrips?\b|\b(run|departure|sailing)s?\b/i.test(text) && (times.length > 0 || /\b(scheduled|departing|leaving|the following)\b/i.test(text)))
       || /\b(trip|sailing|run|departure)\b[^.\n]{0,60}\b(cancel+ed|not (be )?(operating|running))\b|\bcancel+ed (trip|sailing|run|departure)\b/i.test(text);
-    const stopIds = new Set(ents.filter((e) => e.stop).map((e) => e.stop));
-    const nStopsText = (text.match(/\bstop\s*#?\s*\d{3,}/gi) || []).length;
-    const nStops = Math.max(stopIds.size, nStopsText);
+    const nStops = lostStops(title, desc, ents);
     const routeOnly = ents.some((e) => e.route && !e.trip && !e.stop);
-    const plural = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
     // one trip or a few, by its trip id or by its scheduled time
-    if (tripIds.size || (tripWords && cancel && !/\b(all|every)\s+trips\b/i.test(text))) {
+    // (Community Transit's headings are cut at about 225 characters, sometimes before the word that says what happened)
+    const listed = times.length > 0 && /\btrips? (departing|leaving|scheduled) at\b/i.test(head);
+    if (tripIds.size || listed || (tripWords && cancel && !/\b(all|every)\s+trips\b/i.test(text))) {
       const n = tripIds.size || Math.max(1, new Set(times.map((x) => x.t)).size);
       return { kind: "trip", label: cancel ? plural(n, "trip cancelled", "trips cancelled") : plural(n, "trip changed", "trips changed"), trips: times, n };
     }
-    if (snowSays(text).route) return { kind: "snow", label: "Snow route", trips: [], n: 0 };
-    if (effect === EFFECT.DETOUR || /\b(detour(ed|s)?|re-?rout(ed|ing|e))\b/i.test(text)) return { kind: "detour", label: "Detour", trips: [], n: nStops };
-    if (/\b(shuttle|bus bridge|single[- ]track(ing)?)\b/i.test(text) || (cancel && /\b(no|not running|suspended|closed)\b[^.]*\bbetween\b[^.]+\band\b/i.test(text))) {
-      return { kind: "segment", label: /\bshuttle|bus bridge\b/i.test(text) ? "Shuttle for part of the line" : "Part of the line", trips: [], n: nStops };
+    if (snowSays(text).route) return none("snow", "Snow route");
+    const DELAY = /\bdelay(s|ed)?\b/i;
+    if (DELAY.test(head) && !/\bre-?rout|\bdetour|\bclosed\b|\bcancel/i.test(head)) return none("delay", "Delays");
+    // a ferry has no streets to be sent around: a bulletin's "detour" is the road outside the terminal
+    const REROUTE = /\b(detour(ed|s)?|re-?rout(ed|ing|e))\b/i;
+    if (effect === EFFECT.DETOUR || REROUTE.test(head) || (REROUTE.test(text) && !ents.some((e) => e.route === "wsf"))) return none("detour", "Detour", { n: nStops });
+    // "shuttle" the replacement, not a route called one ("Valley Shuttle")
+    const SHUTTLE = /\bbus bridge\b|\bshuttle (bus(es)?|vans?|trains?)\b|\b(free|replacement|by|via|use|using|take|board) (a |the )?shuttles?\b|\bshuttles (are|will|run|operat|replac)/i;
+    if (SHUTTLE.test(text) || /\bsingle[- ]track(ing)?\b/i.test(text) || (cancel && /\b(no|not running|suspended|closed)\b[^.]*\bbetween\b[^.]+\band\b/i.test(text))) {
+      return none("segment", SHUTTLE.test(text) ? "Shuttle for part of the line" : "Part of the line", { n: nStops });
     }
     if (effect === EFFECT.STOP_MOVED || (nStops || /\bstops?\b/i.test(text)) && /\b(relocat(ed|ing|ion)|moved|temporary stop|temporarily (moved|located)|use (the )?(temporary )?stop)\b/i.test(text)) {
-      return { kind: "moved", label: nStops > 1 ? `${nStops} stops moved` : "Stop moved", trips: [], n: Math.max(1, nStops) };
+      return none("moved", nStops > 1 ? `${nStops} stops moved` : "Stop moved", { n: Math.max(1, nStops) });
     }
-    if (nStops && /\b(closed|closure|skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|will not serve|no service at|out of service)\b/i.test(text)) {
-      const skip = /\b(skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|will not serve)\b/i.test(text);
-      return { kind: "stops", label: nStops === 1 ? (skip ? "Stop skipped" : "Stop closed") : `${nStops} stops ${skip ? "skipped" : "closed"}`, trips: [], n: nStops };
+    // "Stop #45175 revised", with other stops to use: nothing stops at it
+    const useOthers = /\bstop\s*#/i.test(head) && /\bget on\b[^\n:]{0,40}\bat\s*:/i.test(desc || "") && !/\bnew stop\b/i.test(head);
+    if (nStops && (useOthers || /\b(closed|closure|skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|(will not|no longer) serve|no service at|out of service)\b/i.test(text))) {
+      const skip = /\b(skip(ped|s)?|bypass(ed)?|not (be )?serv(ed|ing)|(will not|no longer) serve)\b/i.test(head) || (!useOthers && !/\b(closed|closure)\b/i.test(text));
+      return none("stops", nStops === 1 ? (skip ? "Stop skipped" : "Stop closed") : `${nStops} stops ${skip ? "skipped" : "closed"}`, { n: nStops });
     }
-    if (cancel && (routeOnly || !ents.length)) return { kind: "route", label: "Route suspended", trips: [], n: 0 };
-    if (effect === EFFECT.DELAYS || /\bdelay(s|ed)?\b/i.test(text)) return { kind: "delay", label: "Delays", trips: [], n: 0 };
-    return { kind: null, label: "", trips: [], n: 0 };
+    // the whole route: the heading (or the feed's own effect) says so, not a line in the details
+    if ((effect === EFFECT.NO_SERVICE || CANCEL.test(head)) && (routeOnly || !ents.length)) {
+      const w = /\bfrom\s+(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s+(?:to|until)\s+(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)/i.exec(head);
+      return none("route", w ? `No service ${w[1]} – ${w[2]}` : "Route suspended");
+    }
+    if (effect === EFFECT.DELAYS || DELAY.test(text)) return none("delay", "Delays");
+    return none(null, "");
   }
   // Agency feed alerts -> { id, agency, title, desc, url, level, scope, start, end, routes, stops }
   function readAlerts(feedAgency, raw, now) {
@@ -2568,8 +2634,9 @@
       if (nl > 0) { desc = (title.slice(nl + 1).trim() + (desc ? "\n\n" + desc : "")).trim(); title = title.slice(0, nl).trim(); }
       if (!title) continue;
       const start = Math.min(...a.periods.map((q) => q.s || Infinity), Infinity), end = Math.max(...a.periods.map((q) => q.e || 0), 0);
+      const scope = alertScope(a.ents, a.effect, title, desc);
       out.push({ id: `${feedAgency}:${a.id || title}`, agency: feedAgency, title, desc, url: /^https?:/i.test(a.url) ? a.url : "",
-        level: alertLevel(title + " " + desc, a.effect), scope: alertScope(a.ents, a.effect, title, desc), start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes,
+        level: alertLevel(title + " " + desc, a.effect, scope), scope, start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes,
         periods: a.periods.map((q) => [q.s || 0, q.e || 0]), agencyWide: agencyWide && !routes.size && !stops.size });
     }
     return out;
@@ -2614,8 +2681,9 @@
       ids = [...new Set(ids)].filter((id) => RBY[id] && LINEIDX[id] != null);
       // a bulletin that names no route this map has is still the ferry system's news: keep it with the agency
       const desc = stripHTML(b.BulletinText || b.HomepageAlertText || "");
+      const scope = alertScope([{ route: "wsf" }], 0, title, desc);
       out.push({ id: `95:${b.BulletinID}`, agency: "95", title, desc, url: "https://wsdot.wa.gov/travel/washington-state-ferries",
-        level: alertLevel(title + " " + desc, 0), scope: alertScope([{ route: "wsf" }], 0, title, desc), start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
+        level: alertLevel(title + " " + desc, 0, scope), scope, start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
         agencyWide: !ids.length });
     }
     return out;
@@ -2719,6 +2787,22 @@
       const prev = byText.get(k);
       if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
       else byText.set(k, a);
+    }
+    // one agency saying the same thing twice of the same routes (Community Transit sends "Route 901: Snow
+    // route in effect" once for a direction and once for its stops): one notice, with both details
+    const byHead = new Map();
+    for (const [k, a] of [...byText]) {
+      if (/\b(trip|sailing)s?\b/i.test(a.title)) continue;
+      const h = [a.agency, a.title.toLowerCase(), [...a.routes].sort(), a.scope?.kind, a.end].join("|"), first = byHead.get(h);
+      if (!first) { byHead.set(h, a); continue; }
+      if (a.desc && !first.desc.includes(a.desc)) first.desc = [first.desc, a.desc].filter(Boolean).join("\n\n");
+      a.stops.forEach((x) => first.stops.add(x));
+      a.wholeRoutes?.forEach((x) => first.wholeRoutes?.add(x));
+      first.level = Math.max(first.level, a.level);
+      if (a.start && (!first.start || a.start < first.start)) first.start = a.start;
+      // no periods means always in force
+      first.periods = first.periods?.length && a.periods?.length ? [...first.periods, ...a.periods] : [];
+      byText.delete(k);
     }
     alerts.list = [...byText.values()].sort((x, y) => (y.level - x.level) || (y.start - x.start));
     indexAlerts();
@@ -5503,14 +5587,15 @@
   }
 
   let onTaskBack = null;
+  // the one number for "how many alerts", on the Alerts tab and on the home page's row
+  const alertCount = () => { const nDis = alerts.list.filter((a) => a.level === 2).length; return { n: nDis || alerts.list.length, nDis }; };
   function updatePanelToolState(view) {
     const ab = $("#toolAlertsBadge");
     if (ab) {
       // red counts what the page opens on, Disruptions; without any, a grey count of the other transit
       // notices. WSDOT's highway reports are on the page but not in the count (it said a red "166" for
       // 9 disruptions, 73 changes and notices and 84 road reports)
-      const nDis = alerts.list.filter((a) => a.level === 2).length;
-      const nAl = nDis || alerts.list.length;
+      const { n: nAl, nDis } = alertCount();
       ab.textContent = String(nAl);
       ab.hidden = !nAl;
       ab.classList.toggle("is-quiet", !nDis);
@@ -6140,8 +6225,8 @@
     const nStop = alerts.list.filter((a) => a.level === 2).length, nChg = alerts.list.filter((a) => a.level === 1).length, nNotice = nTransit - nStop - nChg;
     const alertRow = !LIVE ? "" : `<li><button class="row nav-row" id="openAlerts" type="button">
         <span class="icon al-row-ic">${alertIcon(nAl ? worst : 0)}</span>
-        <span class="txt"><span class="name">Service alerts${nTransit ? `<span class="count">${nTransit}</span>` : ""}</span><span class="desc">${!alerts.got ? "Checking…" : !nAl ? alerts.failed ? "Some feeds unavailable" : "None right now"
-          : [nStop ? nWord(nStop, "disruption") : "", nChg ? nWord(nChg, "change") : "", nNotice ? nWord(nNotice, "notice") : "", nRoad ? `${nRoad} road` : ""].filter(Boolean).join(" · ")}</span></span>
+        <span class="txt"><span class="name">Service alerts${nTransit ? `<span class="count">${alertCount().n}</span>` : ""}</span><span class="desc">${!alerts.got ? "Checking…" : !nAl ? alerts.failed ? "Some feeds unavailable" : "None right now"
+          : [nStop ? nWord(nStop, "disruption") : "", nChg ? nWord(nChg, "change") : "", nNotice ? nWord(nNotice, "notice") : "", nRoad ? nWord(nRoad, "road report") : ""].filter(Boolean).join(" · ")}</span></span>
         <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button></li>`;
     const keys = LAYERS.filter((l) => KEY_NAME[l.key] && enabled.has(l.key));
