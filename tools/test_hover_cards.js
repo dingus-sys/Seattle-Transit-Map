@@ -367,6 +367,19 @@ async function run() {
         check(`${s.name}: the card is still open afterwards`, seen.open);
       }
       check('The cards did grow in (animations are on)', await anim.evaluate(() => window.__grew >= 3));
+      // fading out shrinks it too: run that transition to its end and compare. (The finished grow-in
+      // used to hold the card at full size and opacity, so it never faded at all.)
+      const faded = await anim.evaluate(() => {
+        const t = document.getElementById('tip'), a = t.getBoundingClientRect();
+        t.classList.add('tip-leaving'); void t.offsetWidth;
+        t.getAnimations().forEach((x) => x.finish());
+        const b = t.getBoundingClientRect(), opacity = +getComputedStyle(t).opacity;
+        t.classList.remove('tip-leaving');
+        return { dx: b.left - a.left, dy: b.top - a.top, dw: b.width - a.width, opacity };
+      });
+      check('A card that has grown in can still fade out', faded.opacity < 0.05, `opacity ${faded.opacity}`);
+      check('It shrinks where it is as it fades', faded.dw < -4 && Math.abs(faded.dx) < 1.5 && Math.abs(faded.dy) < 1.5,
+        `moved ${faded.dx.toFixed(1)},${faded.dy.toFixed(1)}, width ${faded.dw.toFixed(1)}`);
     }
 
     const failed = results.filter((r) => r[0] === 'FAIL').length;

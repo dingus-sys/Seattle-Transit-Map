@@ -71,9 +71,9 @@ Run them from the repo root with the site served on :8765:
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
-node tools/test_hover_cards.js                # 27 checks: +N tag & stop safe bridge micro-traversals, a card live
+node tools/test_hover_cards.js                # 29 checks: +N tag & stop safe bridge micro-traversals, a card live
                                               #   departures made taller stays on screen, a card grows in without
-                                              #   crossing a still pointer (animations on)
+                                              #   crossing a still pointer, and fades out (animations on)
 node tools/test_hover_dim.js                  # 11 checks: hover fades the rest to 0.5 (0.32 for dashed routes), selection's 0.38 wins
 node tools/test_hover_release.js              # 7 checks: the old highlight lets go within a few frames (limits in frames)
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights

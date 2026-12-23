@@ -1179,7 +1179,8 @@ td.sched-cell-now {
 .tip-in { display: flex; gap: 8px; align-items: center; }
 .tip.tip-card .tip-in { display: block; }
 .tip-more { display: flex; flex-direction: column; gap: 4px; }
-.tip-enter { animation: tip-enter .26s cubic-bezier(.2, .9, .25, 1) both; }
+/* no fill mode: with `both`, the finished grow-in kept holding opacity and scale at 1, over .tip-leaving's */
+.tip-enter { animation: tip-enter .26s cubic-bezier(.2, .9, .25, 1); }
 .tip-leaving { opacity: 0; scale: .97; transition: opacity .17s ease, scale .17s ease; }
 .tip-swap { animation: tip-swap .24s ease both; }
 .tip-morph { overflow: hidden; transition: width .26s cubic-bezier(.2, .9, .25, 1), height .26s cubic-bezier(.2, .9, .25, 1); }
