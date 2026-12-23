@@ -2799,7 +2799,7 @@
       a.stops.forEach((x) => first.stops.add(x));
       a.wholeRoutes?.forEach((x) => first.wholeRoutes?.add(x));
       first.level = Math.max(first.level, a.level);
-      if (a.start && (!first.start || a.start < first.start)) first.start = a.start;
+      first.start = first.start && a.start ? Math.min(first.start, a.start) : 0;
       // no periods means always in force
       first.periods = first.periods?.length && a.periods?.length ? [...first.periods, ...a.periods] : [];
       byText.delete(k);
