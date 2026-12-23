@@ -820,6 +820,7 @@ def main():
     # by the route-id prefix, which is how the release check counts an agency's trips
     agency_services = day_trips.service_id.groupby(day_trips.route_id.map(gtfs_to_slug).str.split("-").str[0]).agg(set)
     ends = {**timetable_ends(agency_services.to_dict(), horizon), **ended_agencies(out_routes)}
+    off = days_off(agency_services.to_dict(), horizon, cal)
 
     pat_stops_by_slug = {r["id"]: set(sid for p in r.get("patterns", []) for sid in p.get("stops", [])) for r in out_routes}
     KX, KY = 75000.0, 111000.0
@@ -949,7 +950,7 @@ def main():
     used_sched_stops = export_schedule(
         trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index,
         os.path.join(DATA, "schedule.json"), horizon=horizon, transfers=T.get("transfers"),
-        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends, idle=idle,
+        known_stops=known_stops, exact_tp_slugs=exact_tp_slugs, ends=ends, idle=idle, off=off,
     )
     # Retain lightweight stub stop records (ext: true) for out-of-REGION pattern stops
     # (Amtrak Cascades to Portland/Vancouver BC, Clallam/WTA outer terminals) so UI stop lookups
@@ -1017,6 +1018,21 @@ def timetable_ends(services, horizon):
         dates = [ymd for ymd, _, running in horizon if running & sids]
         if dates and len(horizon) > 7 and dates[-1] < horizon[-7][0]:
             out[agency] = dates[-1]
+    return out
+
+
+def days_off(services, horizon, cal):
+    """{agency: [YYYYMMDD]} dates in the planner's window that the agency's own calendar cancels:
+    its weekly calendar (calendar.txt) would run service that day and none runs, so
+    calendar_dates.txt took all of it away (Mason and Jefferson Transit on MLK Day). A date that is
+    only empty (trips lost, a new pick not started) has no such service and isn't listed. The release
+    check is told these. services: {agency: service ids of its routes}."""
+    out = {}
+    for ymd, _, running in horizon:
+        weekly = active_services(cal, None, ymd)
+        for agency, sids in services.items():
+            if sids & weekly and not sids & running:
+                out.setdefault(agency, []).append(ymd)
     return out
 
 
@@ -1117,7 +1133,7 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
-def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, idle=frozenset()):
+def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, idle=frozenset(), off=None):
     """Timetable for estimated vehicle positions.
 
     idle: services of ended timetables. Their trips give their routes' paths and stops (live
@@ -1328,6 +1344,9 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
     if ends:  # agencies whose published timetable runs out inside it (see timetable_ends)
         out["ends"] = ends
         print("schedule: published timetables end " + ", ".join(f"{a} {d}" for a, d in sorted(ends.items())))
+    if off:  # dates an agency's own calendar cancels all of its service (see days_off)
+        out["off"] = off
+        print("schedule: days off " + ", ".join(f"{a} {' '.join(d)}" for a, d in sorted(off.items())))
     if through:
         out["through"] = through
     if xfer:

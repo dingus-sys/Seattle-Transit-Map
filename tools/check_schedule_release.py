@@ -100,6 +100,7 @@ def main():
 
     if "--feeds" in sys.argv:
         check_ends(sch, routes)
+        check_days_off(sch, routes)
         compare_with_feeds(sch, routes)
         for key, prefix in (("pt", "pt-"), ("kcm", "metro-")):
             compare_calendar(sch, routes, key, prefix)
@@ -162,10 +163,11 @@ def check_every_day(sch, routes):
     A pick (a new feed that starts on a future date) once left the days before it empty for that
     agency: Pierce Transit's December 13, 2026 feed, built on the 12th. Dates after the end of an
     agency's published timetable (sch["ends"]; check_ends holds it to the feed) have no trips to
-    miss: Skagit Transit's stopped on January 3, 2027 with no later one yet."""
+    miss: Skagit Transit's stopped on January 3, 2027 with no later one yet. Nor have the dates its
+    calendar cancels (sch["off"]; check_days_off), for a holiday that isn't on the list here."""
     import datetime as dt
     start = min(ymd_date(v) for v in sch["dates"].values())
-    ends = sch.get("ends", {})
+    ends, off = sch.get("ends", {}), sch.get("off", {})
     for ag, last in sorted(ends.items()):
         note = f"{ag}: published timetable ends {last}; no trips after it until the agency publishes the next one"
         notes.append(note)
@@ -181,7 +183,10 @@ def check_every_day(sch, routes):
         on = agency_counts(sch, routes, ymd)
         for ag, n in base.items():
             if n >= 20 and not on.get(ag) and not (ag in ends and ymd > ends[ag]):
-                gone.append((ymd, ag, n))
+                if ymd in off.get(ag, ()):
+                    notes.append(f"{ag}: no trips on {ymd}, which its own calendar cancels")
+                else:
+                    gone.append((ymd, ag, n))
     check(not gone, f"agencies with no trips on a date (date, agency, its sample-day trips): {gone[:8]}")
     # The pick itself: the sample Saturday was the outgoing feed's last day, and without the bridge
     # it had none of Pierce's trips. An agency that runs on weekdays and Sundays runs on Saturdays.
@@ -193,37 +198,57 @@ def check_every_day(sch, routes):
     notes.append("Pierce Transit trips around the December 13 pick: " + ", ".join(f"{y} {n}" for y, n in pt.items()))
 
 
+def agency_feeds(routes, ag, feeds):
+    """(zip path, route ids) for each cached feed, outgoing-pick bridges included, that has routes
+    of this agency on the map."""
+    import pandas as pd
+    sys.path.insert(0, os.path.join(ROOT, "pipeline"))
+    from config import FEEDS as SOURCES
+    ours = {rt for r in routes if r["id"].split("-")[0] == ag for rt in r.get("rt", [])}
+    for f in SOURCES:
+        for path in (os.path.join(feeds, f"{f['key']}.zip"), os.path.join(feeds, f"{f['key']}.zip.bridge")):
+            if not os.path.exists(path):
+                continue
+            table = pd.read_csv(zipfile.ZipFile(path).open("routes.txt"), dtype=str, keep_default_na=False)
+            agency_ids = table["agency_id"] if "agency_id" in table else [""] * len(table)
+            mapped = {rid for a, rid in zip(agency_ids, table.route_id)
+                      if f"{f['agency'].get(a, f['default'])}_{rid}" in ours}
+            if mapped:
+                yield path, mapped
+
+
+def check_days_off(sch, routes, feeds=FEEDS):
+    """A date excused as cancelled by the agency really is: no feed its routes come from has a trip
+    on it, and one of them says why (its weekly calendar runs trips that day, and calendar_dates.txt
+    takes them all away). Finding the date empty is not enough."""
+    for ag, dates in sorted(sch.get("off", {}).items()):
+        cals = [(feed_calendar(path, mapped)[0], feed_calendar(path, mapped, exceptions=False)[0])
+                for path, mapped in agency_feeds(routes, ag, feeds)]
+        running = [y for y in dates if any(on(y) for on, _ in cals)]
+        unsaid = [y for y in dates if y not in running and not any(weekly(y) for _, weekly in cals)]
+        check(not running, f"{ag}: calendar said to cancel {running[:8]}, but its feed has trips then")
+        check(not unsaid, f"{ag}: calendar said to cancel {unsaid[:8]}, but no cached feed shows that")
+
+
 def check_ends(sch, routes, feeds=FEEDS):
     """An agency excused because its timetable has run out has no trips after that date in any feed
     its routes come from either: a build that lost trips can't excuse itself."""
     import datetime as dt
-    import pandas as pd
-    sys.path.insert(0, os.path.join(ROOT, "pipeline"))
-    from config import FEEDS as SOURCES
     for ag, last in sorted(sch.get("ends", {}).items()):
-        ours = {rt for r in routes if r["id"].split("-")[0] == ag for rt in r.get("rt", [])}
         start, ndays = ymd_date(sch["horizon"][0]), int(sch["horizon"][1])
         after = [y for y in ((start + dt.timedelta(days=i)).strftime("%Y%m%d") for i in range(ndays)) if y > last]
         read, later = False, set()
-        for f in SOURCES:
-            for path in (os.path.join(feeds, f"{f['key']}.zip"), os.path.join(feeds, f"{f['key']}.zip.bridge")):
-                if not os.path.exists(path):
-                    continue
-                table = pd.read_csv(zipfile.ZipFile(path).open("routes.txt"), dtype=str, keep_default_na=False)
-                agency_ids = table["agency_id"] if "agency_id" in table else [""] * len(table)
-                mapped = {rid for a, rid in zip(agency_ids, table.route_id)
-                          if f"{f['agency'].get(a, f['default'])}_{rid}" in ours}
-                if not mapped:
-                    continue
-                read = True
-                on = feed_calendar(path, mapped)[0]
-                later.update(y for y in after if on(y))
+        for path, mapped in agency_feeds(routes, ag, feeds):
+            read = True
+            on = feed_calendar(path, mapped)[0]
+            later.update(y for y in after if on(y))
         check(read, f"{ag}: timetable said to end {last}, but no cached feed to confirm it")
         check(not later, f"{ag}: timetable said to end {last}, but its feed has trips on {sorted(later)[:8]}")
 
 
-def feed_calendar(path, mapped):
-    """{ymd: frozenset(trip ids)} reader for one feed zip, limited to route ids on the map."""
+def feed_calendar(path, mapped, exceptions=True):
+    """{ymd: frozenset(trip ids)} reader for one feed zip, limited to route ids on the map.
+    exceptions=False reads the weekly calendar alone, without calendar_dates.txt."""
     import pandas as pd
     zf = zipfile.ZipFile(path)
     names = set(zf.namelist())
@@ -242,7 +267,7 @@ def feed_calendar(path, mapped):
         sv = set()
         if cal is not None and len(cal):
             sv = set(cal[(cal[wd[d.weekday()]] == "1") & (cal.start_date <= ymd) & (cal.end_date >= ymd)].service_id)
-        if cd is not None and len(cd):
+        if exceptions and cd is not None and len(cd):
             x = cd[cd.date == ymd]
             sv |= set(x[x.exception_type == "1"].service_id)
             sv -= set(x[x.exception_type == "2"].service_id)
