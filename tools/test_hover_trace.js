@@ -2,6 +2,12 @@
 // keeps that route lit the whole way: the highlight never lets go part-way (it used to at every
 // stop and place label, so the route flashed on and off) and never shrinks to just the street
 // (a street a route shares used to light only that street). Stop cards may come and go.
+// The walk is judged by the line alone, so cards here only follow the pointer (__atlasPlainCards):
+// a card that can be reached opens down-right of a stop, where the walk goes, then takes the pointer
+// or holds the last highlight. Until Dec 23 74 of route 128's 83 steps were over one stop card, and
+// the score was the route of whichever departure row lay under them (65 to 83 between runs, 67
+// needed). A step with such a card up, or anything but the map under the pointer, fails the route.
+// Reaching a card is test_hover_cards.js's and test_hover_reach.js's job.
 // Usage (site served on :8765): node tools/test_hover_trace.js
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
 const { loadPlaywright } = require('./pw.js');
@@ -16,11 +22,7 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
   await page.goto(SITE + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 90000 });
   await page.evaluate(() => { for (const id of ['veh-icon', 'veh-dir', 'veh-label']) try { window.__map.setLayoutProperty(id, 'visibility', 'none'); } catch (e) {} });
-  // The walk traces the line, under any card that opens on the way. A card that takes the pointer lights the
-  // route of whichever row it is over, and where a row sits depends on the departures of that minute (Dec 23:
-  // 74 of route 128's 83 steps were over one card, lit 65 to 68 of them, 67 needed). Cards under the pointer
-  // are test_hover_cards.js's and test_hover_reach.js's job.
-  await page.addStyleTag({ content: '#tip, #tip * { pointer-events: none !important; }' });
+  await page.evaluate(() => { window.__atlasPlainCards = true; });
   let total = 0, fails = 0, walked = 0;
   for (const [rid, c, z] of views) {
     await page.mouse.move(1275, 815);
@@ -80,18 +82,24 @@ const views = JSON.parse(process.argv[2] || '[["metro-128",[-122.33,47.50],13.4]
     const walk = steps.slice(0, 160);
     await page.mouse.move(walk[0][0], walk[0][1]); await page.waitForTimeout(500);
     const log = [];
+    let covered = 0;
     for (const [x, y] of walk) {
       await page.mouse.move(x, y);
+      // The app handles a move on the next animation frame, and a frame can take far longer than any
+      // fixed wait: after 40 ms most steps still read an earlier step's state, and which moves the app
+      // saw varied from run to run. A frame asked for after the move runs after the app's: wait for it.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
       await page.waitForTimeout(40);
-      log.push(await page.evaluate(() => { const h = window.__atlas.hoverState(), d = window.__atlas.hoverDim(); const t = document.getElementById('tip'); const tt = t && !t.hidden && !t.classList.contains('tip-leaving') ? (t.innerText || '').split('\n')[0].slice(0, 22) : 'none'; return (h.key || '-') + '|' + (d.to < 1 ? 'dim' : 'lit') + '|' + tt; }));
+      const [seen, hidden] = await page.evaluate(([x, y]) => { const h = window.__atlas.hoverState(), d = window.__atlas.hoverDim(); const t = document.getElementById('tip'); const tt = t && !t.hidden && !t.classList.contains('tip-leaving') ? (t.innerText || '').split('\n')[0].slice(0, 22) : 'none'; const hidden = document.elementFromPoint(x, y) !== window.__map.getCanvas() || (!!t && !t.hidden && t.classList.contains('tip-live')); return [(h.key || '-') + '|' + (d.to < 1 ? 'dim' : 'lit') + '|' + tt, hidden]; }, [x, y]);
+      log.push(seen); if (hidden) covered++;
     }
     const changes = []; for (let i = 1; i < log.length; i++) if (log[i] !== log[i - 1]) changes.push(i + ':' + log[i]);
     total += changes.length;
     const lost = log.filter((x) => x.startsWith('-|')).length, street = log.filter((x) => x.startsWith('c:')).length;
     const lit = log.filter((x) => x.split('|')[0].includes(rid)).length;
-    const ok = !lost && !street && lit > log.length * 0.8;
+    const ok = !covered && !lost && !street && lit > log.length * 0.8;
     walked++; if (!ok) fails++;
-    console.log(`${ok ? 'PASS' : 'FAIL'}: tracing ${rid} keeps it lit (${lit}/${log.length} moments lit, ${lost} let go, ${street} street only)`);
+    console.log(`${ok ? 'PASS' : 'FAIL'}: tracing ${rid} keeps it lit (${lit}/${log.length} moments lit, ${lost} let go, ${street} street only${covered ? `, ${covered} with a card in the way` : ''})`);
     if (process.env.DBG) console.log(`${rid}: ${walk.length} steps, ${changes.length} changes; start ${log[0]}; ${changes.slice(0, 12).join('  ')}`);
   }
   await browser.close();

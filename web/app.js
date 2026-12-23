@@ -13074,6 +13074,9 @@
     tipWire();
     clearTimeout(tipOut);
     tip.classList.remove("tip-leaving");
+    // for tests that walk the pointer along a line: every card only follows the pointer, so none
+    // takes it or holds the hover in its bridge (a reachable card lies over the line being walked)
+    if (window.__atlasPlainCards) { cls = (cls || "").replace(/\btip-live\b/, ""); reach = null; }
     const live = /\btip-live\b/.test(cls || "");
     const at = { x: ev.ax ?? ev.clientX, y: ev.ay ?? ev.clientY };
     if (key === tipKey && !tip.hidden) {
