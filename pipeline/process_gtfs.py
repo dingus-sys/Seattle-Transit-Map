@@ -364,6 +364,7 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
             print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
     st = repair_time_jumps(st)
     for ymd, hours in SHORT_DAYS.get(key, {}).items():
+        hours = (*hours[:2], *({pr(r): x for r, x in own.items()} for own in hours[2:]))
         trips, st, cal_dates = shorten_day(trips, st, cal, cal_dates, ymd, hours)
     transfers = None
     tx = rd("transfers.txt")
@@ -715,11 +716,17 @@ def cancel_closed_days(cal, cal_dates, dates):
 
 def shorten_day(trips, st, cal, cal_dates, ymd, hours):
     """The day's service cut to the hours the agency gives (config.SHORT_DAYS): the trips that leave
-    inside them run that date as a service of its own, and the ordinary services don't."""
+    inside them run that date as a service of its own, and the ordinary services don't. hours: (first,
+    last) or (first, last, {route id: its own last})."""
     running = active_services(cal, cal_dates, ymd)
-    first, last = (int(h) * 3600 + int(m) * 60 for h, m in (x.split(":") for x in hours))
-    leaves = st.sort_values("stop_sequence").groupby("trip_id").dep.first()
-    keep = trips[trips.service_id.isin(running) & trips.trip_id.map(leaves).between(first, last)]
+    secs = lambda x: int(x.split(":")[0]) * 3600 + int(x.split(":")[1]) * 60
+    own = {r: secs(x) for r, x in (hours[2] if len(hours) > 2 else {}).items()}
+    lost = set(own) - set(trips.route_id)
+    if lost:
+        print(f"::warning title=Short day::{ymd}: no route {', '.join(sorted(lost))} in the feed any more (config.SHORT_DAYS)")
+    leaves = trips.trip_id.map(st.sort_values("stop_sequence").groupby("trip_id").dep.first())
+    last = trips.route_id.map(own).fillna(secs(hours[1]))
+    keep = trips[trips.service_id.isin(running) & (leaves >= secs(hours[0])) & (leaves <= last)]
     if not len(keep):
         return trips, st, cal_dates
     tag = f"~{ymd}"
