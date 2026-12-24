@@ -59,10 +59,12 @@ jobs:
           node tools/test_offline_keep.js    # a street block saved during a tidy-up is kept
           node tools/test_day_and_saved_trip.js   # "tomorrow" at a clock change; a saved trip's late location
           node tools/test_run_days.js        # the days a route is said to run are the days it has trips
+          node tools/test_alert_twins.js     # two notices about one cancelled trip show and count once
           node tools/test_alert_scope.js     # real agency notices: what each takes away, and which close a stop
           node tools/test_dates_and_search.js   # days a ferry bulletin is about, midnight cancellations, typed searches
           node tools/test_boats.js           # a ferry's popup and a terminus countdown name where the boat goes
           node tools/test_stop_links.js      # a shared stop link opens the stop at its place, or says it is gone
+          node tools/test_trip_times.js      # an early train moves the whole trip card; times across clock changes
           node tools/test_planner_inputs.js  # editing From or To drops the old trip; toolbar pages clear the address
           node tools/test_service_words.js   # "24 hours", "rush hour only", "all day", Today and NOW only where the timetable says so
           node tools/test_station_cards.js     # station cards: every platform's departures, routes that board there, nearby transfers
