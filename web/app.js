@@ -5768,7 +5768,7 @@
         if (pendingFit !== go) return;
         pendingFit = null; clearTimeout(pendingFitTimer);
         if (!selected || selected.id !== id) return;
-        map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: fitPadding(), maxZoom: 15, duration: 800 });
+        map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: padLeft(fitPadding()), maxZoom: 15, duration: 800 });
       };
       pendingFit = go; pendingFitIdx = LINEIDX[id];
       clearTimeout(pendingFitTimer);
@@ -5817,6 +5817,14 @@
     }
     const usedBottom = rect && rect.height > 0 ? Math.round(window.innerHeight - rect.top) : Math.round(window.innerHeight * 0.54);
     return { top: 64, bottom: Math.min(Math.round(window.innerHeight * 0.62), Math.max(150, usedBottom + 16)), left: 24, right: 56 };
+  }
+
+  // flyTo keeps its padding on the map afterwards (so + and - zoom about the stop, clear of the panel), and
+  // fitBounds adds its own to that: a route opened from a stop on a phone had the panel's height twice, more than
+  // the screen, and the map ended up zoomed out somewhere else (Dec 24). This is what is still to add.
+  function padLeft(want) {
+    const has = map.getPadding();
+    return Object.fromEntries(Object.entries(want).map(([side, px]) => [side, px - (has[side] || 0)]));
   }
 
   let onTaskBack = null;
@@ -8494,7 +8502,7 @@
     if (!coords.length) return;
     const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
     const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-    map.fitBounds(bounds, { padding: isNarrow() ? { top: 60, bottom: 220, left: 30, right: 30 } : { top: 60, bottom: 60, left: 400, right: 60 }, maxZoom: 14.5 });
+    map.fitBounds(bounds, { padding: padLeft(isNarrow() ? { top: 60, bottom: 220, left: 30, right: 30 } : { top: 60, bottom: 60, left: 400, right: 60 }), maxZoom: 14.5 });
     const mid = coords[Math.floor(coords.length / 2)];
     openPopup({ lng: mid[0], lat: mid[1] }, bikeCard(b, null, mid), "300px");
   }
@@ -10864,7 +10872,7 @@
     if (fit) {
       const lons = allCoords.map((c) => c[0]), lats = allCoords.map((c) => c[1]);
       const bbox = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-      map.fitBounds(bbox, { padding: fitPadding(), maxZoom: 15.2, duration: 900 });
+      map.fitBounds(bbox, { padding: padLeft(fitPadding()), maxZoom: 15.2, duration: 900 });
     }
   }
 
@@ -13883,7 +13891,7 @@
       snowState: () => ({ routes: [...snow.routes].sort(), all: snow.all, esn: snow.esn, filter: specialFilter, drawn: snow.drawn,
         segments: snow.drawn.reduce((n, id) => n + snow.paths.get(id).length, 0) }),
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
-      routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id],
+      routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id], routeBox: (id) => RBY[id] && RBY[id].bbox,
       planner: { timetableTripTimes, planTransitTrip, planArriveBy, currentVehWord, modeIcon, getSoonestBus },
       timetableTripTimes, planTransitTrip, planArriveBy, pacificAt, currentVehWord, sched: () => SCHED,
       idle: () => new Promise((res) => { if (!inFlight && !queued && !needsRebuild) res(); else idleWaiters.push(res); }),
