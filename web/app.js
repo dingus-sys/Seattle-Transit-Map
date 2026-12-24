@@ -2930,7 +2930,7 @@
     if (!snowOn()) snow.hidden = false;
     if (snowOn() && !was && !snow.told) {
       snow.told = true;
-      showToast(snow.esn ? "Metro's Emergency Snow Network is in effect" : "Snow routes are running", 4200);
+      showToast(snow.esn ? "Metro's Emergency Snow Network is in effect" : snowTold(), 4200);
     }
     // the emergency network: show it, once, unless the rider is busy elsewhere (the home card has a
     // button for it); they can turn that view off again
@@ -2940,6 +2940,12 @@
     }
     syncSnow();
     refreshSnowPanel();
+  }
+  // names the routes while they are few: two buses in Lynnwood on snow routes are no news to most riders
+  function snowTold() {
+    const rs = snow.all ? [] : [...snow.routes].map((id) => RBY[id]).filter(Boolean).sort(tagOrder).map((r) => r.short || r.label || r.name);
+    if (!rs.length || rs.length > 4) return "Snow routes are running";
+    return `On snow routes: ${rs.length > 1 ? `${rs.slice(0, -1).join(", ")} and ${rs[rs.length - 1]}` : rs[0]}`;
   }
   function refreshSnowPanel() {
     const box = $("#routeSnow");
