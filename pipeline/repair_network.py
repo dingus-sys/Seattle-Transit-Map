@@ -475,7 +475,7 @@ def fold_bays(g):
 
 JOG_LINK = 170.0   # a jog on a freeway is made of links shorter than this ...
 JOG_BUSY = 4       # ... that this many routes run along ...
-JOG_SIDE = 50.0    # ... with its junctions this close to the straight line through them
+JOG_SIDE = 36.0    # ... with its junctions this close to the straight line through them: half a freeway's width (at 40 m it cut a street corner on the I-90 lid)
 JOG_TURN = 60.0    # turning (degrees) that goes one way and back again: a curve only goes one way
 
 

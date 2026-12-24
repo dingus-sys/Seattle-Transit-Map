@@ -41,6 +41,7 @@ const patternDest = (p) => (p && (p.h || placeName(p.s[p.s.length - 1]))) || '';
 
 const planner = new Function('SCHED_', 'ROUTES', 'RBY', 'LINEIDX', 'STOPS', 'NET', 'stopIndex', 'Date', 'WATER_', 'patternDest', 'placeName', `
   const SCHED = SCHED_;
+  const alerts = { byRoute: new Map() }; // no notices: the timetable alone is compared
   let DEP = null, map = null, selected = null, netDim = 1;
   const CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
   const pacificNow = () => { throw new Error('every query carries its time'); };
