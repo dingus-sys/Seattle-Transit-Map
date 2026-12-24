@@ -45,7 +45,7 @@ pipeline/         Python build steps (run in this order by build_all.py)
 web/              page template, styles, app script, geom.js (layout) and ribbons.js (drawing)
 site/             the finished static site (this is what gets published); its data/, tiles/
                   and fonts/ are committed, the page files are built on deploy
-.github/workflows pages.yml builds the page and publishes site/; refresh-data.yml rebuilds data weekly
+.github/workflows pages.yml builds the page and publishes site/; refresh-data.yml rebuilds data when a feed changes (checked daily), at least weekly
 ```
 
 ## Build
