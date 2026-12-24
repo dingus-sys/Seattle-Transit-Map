@@ -4,69 +4,15 @@
   "near_m": 150,
   "max_copies": 0,
   "pairs": [
-    {
-      "a": [
-        "everett-8"
-      ],
-      "b": [
-        "ct-907"
-      ],
-      "near": [
-        -122.2775,
-        47.90822
-      ],
-      "m": 53.7,
-      "kind": "fork",
-      "why": "Everett Station loop: the 907 comes back down its own street and meets the 8 at a ~20 degree angle at the junction they share; the overlap is the last 50 m before it."
-    },
-    {
-      "a": [
-        "skagit-301",
-        "skagit-305",
-        "skagit-70x"
-      ],
-      "b": [
-        "skagit-300"
-      ],
-      "near": [
-        -122.24619,
-        48.50734
-      ],
-      "m": 49.1,
-      "kind": "fork",
-      "why": "Mount Vernon: the 300 leaves the 301/305/70X at a shallow angle; the two edges converge from 18 m to 0 m into the junction they share."
-    },
-    {
-      "a": [
-        "metro-181",
-        "metro-917"
-      ],
-      "b": [
-        "sound-transit-566",
-        "sound-transit-578"
-      ],
-      "near": [
-        -122.23118,
-        47.30488
-      ],
-      "m": 46.4,
-      "kind": "fork",
-      "why": "Auburn Station approach: converges 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."
-    },
-    {
-      "a": [
-        "metro-a-line"
-      ],
-      "b": [
-        "metro-902"
-      ],
-      "near": [
-        -122.302821,
-        47.317505
-      ],
-      "m": 41.5,
-      "kind": "fork",
-      "why": "Federal Way: the 902 leaves the A Line at a shallow angle, 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."
-    }
+    {"a": ["everett-8"], "b": ["ct-907"], "near": [-122.2775, 47.90822], "m": 53.7, "kind": "fork",
+     "why": "Everett Station loop: the 907 comes back down its own street and meets the 8 at a ~20 degree angle at the junction they share; the overlap is the last 50 m before it."},
+    {"a": ["skagit-301", "skagit-305", "skagit-70x"], "b": ["skagit-300"], "near": [-122.24619, 48.50734], "m": 49.1, "kind": "fork",
+     "why": "Mount Vernon: the 300 leaves the 301/305/70X at a shallow angle; the two edges converge from 18 m to 0 m into the junction they share."},
+    {"a": ["metro-181", "metro-917"], "b": ["sound-transit-566", "sound-transit-578"], "near": [-122.23118, 47.30488], "m": 46.4, "kind": "fork",
+     "why": "Auburn Station approach: converges 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."},
+    {"a": ["metro-a-line"], "b": ["metro-902"], "near": [-122.302821, 47.317505], "m": 41.5, "kind": "fork",
+     "why": "Federal Way: the 902 leaves the A Line at a shallow angle, 11 m to 0 m into a shared junction. merge_parallel.fold_triangles also folds it at the next data build."},
+    {"a": ["everett-8"], "b": ["everett-12", "everett-8"], "near": [-122.261294, 47.92933], "m": 41.0, "kind": "fork",
+     "why": "Everett: the 8 alone and the 8 with the 12 part at a junction and diverge 0 m to 17 m."}
   ]
 }
