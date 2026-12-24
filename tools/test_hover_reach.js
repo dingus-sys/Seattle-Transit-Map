@@ -20,6 +20,8 @@ const AREAS = [
 const results = [];
 const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} - ${name}${info ? ` (${info})` : ''}`); };
 
+const report = (found) => { for (const a of found) check(...a); };
+
 (async () => {
   const browser = await chromium.launch({ ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } } : {}) });
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
@@ -49,7 +51,9 @@ const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? '
   // walk the pointer from (x, y) to the card like a hand would: 12 moves over about a quarter second;
   // returns whether the card stayed up (and the same card) at every step
   const walkToCard = async (x, y) => {
-    const t0 = await tipState();
+    // aim at the card where it comes to rest, not on its way there (a slow machine draws the glide late)
+    let t0 = await tipState();
+    for (let i = 0; i < 40; i++) { await page.waitForTimeout(60); const t = await tipState(), still = Math.hypot(t.x - t0.x, t.y - t0.y) < 0.5; t0 = t; if (still) break; }
     const tx = t0.x + Math.min(60, t0.w / 2), ty = t0.y + Math.min(22, t0.h / 2);
     let stayed = true, lost = '';
     for (let i = 1; i <= 12; i++) {
@@ -69,6 +73,11 @@ const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? '
   // ---------- 1-3. route lines
   let lineAreas = 0;
   for (const [name, c, z] of AREAS) {
+    // Place names are drawn after the lines, and a name beside the pointer rightly takes the hover. On a slow machine
+    // the spot was picked before they were there (GitHub, Dec 24: a school's card, not route 49's). When a name turned
+    // up on the spot meanwhile, the area runs again from a new one.
+    for (let go = 1; go <= 4; go++) {
+    const found = [], check = (...a) => found.push(a);
     await reset(); await goTo(c, z);
     const pt = await page.evaluate(() => {
       const m = window.__map, rc = m.getCanvas().getBoundingClientRect(), W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
@@ -86,14 +95,13 @@ const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? '
         for (let a = 0; a < 360 && !along; a += 10) for (const d of [40, 55, 70]) {
           const q = { x: x + d * Math.cos(a * Math.PI / 180), y: y + d * Math.sin(a * Math.PI / 180) };
           const pq = window.__atlasPick(q);
-          if (pq && pq.r === p.r && !window.__atlasStopAt(q)) { along = { x: q.x + rc.left, y: q.y + rc.top }; break; }
+          if (pq && pq.r === p.r && !window.__atlasStopAt(q) && !m.queryRenderedFeatures([[q.x - 14, q.y - 14], [q.x + 14, q.y + 14]]).some((h) => /^(destinations|poi)/.test(h.layer.id))) { along = { x: q.x + rc.left, y: q.y + rc.top }; break; }
         }
         return { x: x + rc.left, y: y + rc.top, r: p.r, along };
       }
       return null;
     });
-    if (!pt) { check(`${name}: a single-route line with a clear way to its card`, false, 'none found'); continue; }
-    lineAreas++;
+    if (!pt) { check(`${name}: a single-route line with a clear way to its card`, false, 'none found'); report(found); break; }
     // 2. on the line, the card follows the pointer
     if (pt.along) {
       await page.mouse.move(pt.along.x - 20, pt.along.y - 20); await page.mouse.move(pt.along.x, pt.along.y, { steps: 4 }); await page.waitForTimeout(450);
@@ -113,9 +121,13 @@ const check = (name, ok, info = '') => { results.push(ok); console.log(`${ok ? '
     await page.mouse.move(pt.x, pt.y, { steps: 4 }); await page.waitForTimeout(450);
     const w = await walkToCard(pt.x, pt.y);
     check(`${name}: route ${pt.r}'s card stays while the pointer moves to it`, w.stayed && w.reach, w.lost || (w.reach ? '' : 'card not clickable'));
+    const named = await placeNear(pt) || (pt.along && await placeNear(pt.along)); // (before the click moves the map)
     await page.mouse.click(w.tx, w.ty); await page.waitForTimeout(900);
     const hash = await page.evaluate(() => location.hash);
-    check(`${name}: clicking route ${pt.r}'s card opens the route`, hash === '#route-' + pt.r, hash || 'no route opened');
+    check(`${name}: clicking route ${pt.r}'s card opens the route`, hash === '#route-' + pt.r, hash || `no route opened; the card was "${w.text}"`);
+    if (go < 4 && named) continue;
+    lineAreas++; report(found); break;
+    }
   }
   check('route line checks ran in at least 3 areas', lineAreas >= 3, `${lineAreas}`);
 
