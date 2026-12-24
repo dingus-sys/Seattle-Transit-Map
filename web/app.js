@@ -9697,20 +9697,20 @@
 
   // The trip of pattern pi that the vehicle of trip ft (pattern fpi) goes on as, per the agency's
   // vehicle blocks (-1 if it doesn't): the rider stays aboard, no walk, no wait at a curb.
-  function throughTrip(T, fpi, ft, pi) {
-    const ftt = T.get(fpi), tt = T.get(pi);
-    if (!ftt || !tt || !SCHED.thr) return -1;
-    const list = SCHED.thr.get(fpi + "|" + ftt.raw[ft]);
-    if (!list) return -1;
-    for (const [bp, bs] of list) {
-      if (bp !== pi) continue;
+  // the trips the vehicle of trip `ft` goes on as, once it has ended: [[pattern, trip index]]
+  function throughTrips(T, fpi, ft) {
+    const ftt = T.get(fpi), list = ftt && SCHED.thr ? SCHED.thr.get(fpi + "|" + ftt.raw[ft]) : null;
+    const out = [];
+    for (const [bp, bs] of list || []) {
+      const tt = T.get(bp);
+      if (!tt) continue;
       // the same service day as the trip it follows (the lists hold yesterday's, today's and tomorrow's trips)
       const want = ftt.s0[ft] + (bs - ftt.raw[ft]);
       if (!tt.rawIx) { tt.rawIx = new Map(); for (let i = 0; i < tt.s0.length; i++) if (!tt.rawIx.has(tt.s0[i])) tt.rawIx.set(tt.s0[i], i); }
       const j = tt.rawIx.get(want);
-      if (j != null) return j;
+      if (j != null) out.push([bp, j]);
     }
-    return -1;
+    return out;
   }
 
   // seconds a change at stop s from one pattern's route to another's takes: the planner's own two
@@ -9761,11 +9761,19 @@
     const results = [];
     let target = Infinity;
     const qpos = new Int32Array(net.pats.length).fill(-1);
-    for (let k = 1; k <= R && marked.length; k++) {
+    // vehicles a rider reached the end of the line on that go on as another route: pattern -> [{ trip, from }].
+    // Kept apart from the stop's best arrival: another line getting there seconds earlier doesn't
+    // put the rider off the vehicle (Dec 24: the 24 goes on as the 124, but the D Line was 3 s ahead)
+    let stays = new Map();
+    const pStay = [];
+    for (let k = 1; k <= R && (marked.length || stays.size); k++) {
+      const staying = stays;
+      stays = new Map();
       const prevArr = arr[k - 1], prevKind = kind[k - 1], prevSet = setIn[k - 1];
       const cur = arr[k] = prevArr.slice(), kd = kind[k] = prevKind.slice(), si = setIn[k] = prevSet.slice();
       pPat[k] = new Int32Array(n); pTrip[k] = new Int32Array(n); pBoard[k] = new Int16Array(n); pAlight[k] = new Int16Array(n);
       pFrom[k] = new Int32Array(n); pDist[k] = new Int32Array(n); pWalk[k] = new Int32Array(n);
+      pStay[k] = new Map();
       const qlist = [];
       for (const s of marked) {
         const sp = net.stopPats[s];
@@ -9774,6 +9782,7 @@
           if (qpos[pi] < 0) { qlist.push(pi); qpos[pi] = pos; } else if (pos < qpos[pi]) qpos[pi] = pos;
         }
       }
+      for (const pi of staying.keys()) { if (qpos[pi] < 0) qlist.push(pi); qpos[pi] = 0; }
       const rideMarked = [];
       const isMarked = new Uint8Array(n);
       for (const pi of qlist) {
@@ -9784,7 +9793,7 @@
         const ends = tt.rangeEnds ||= raptorRangeEnds(tt, f[len - 1]);
         for (let range = 0; range < ends.length; range++) {
           const first = range === 0 ? 0 : ends[range - 1], end = ends[range];
-          let trip = -1, boardPos = -1;
+          let trip = -1, boardPos = -1, aboard = null;
           for (let pos = start; pos < len; pos++) {
             const s = st[pos];
             if (s < 0) continue;
@@ -9794,33 +9803,38 @@
               if (a < best[s] && a < target) {
                 cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
                 pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
+                if (aboard) pStay[k].set(s, aboard); else pStay[k].delete(s);
                 if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
+              }
+              if (pos === len - 1 && a < target) {
+                for (const [to, next] of throughTrips(T, pi, trip)) {
+                  if (!stays.has(to)) stays.set(to, []);
+                  stays.get(to).push({ trip: next, from: { pi, trip, b: boardPos, a: pos, aboard } });
+                }
+              }
+            }
+            if (pos === 0) {
+              for (const o of staying.get(pi) || []) {
+                if (o.trip >= first && o.trip < end && (trip < 0 || tt.s0[o.trip] < tt.s0[trip])) { trip = o.trip; boardPos = 0; aboard = o.from; }
               }
             }
             const pa = prevArr[s];
             if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
-            // the way we got here decides the buffer: none from the street, none to stay on the same
-            // vehicle as it goes on as another route (the agency's block says it does), two minutes
-            // (or the agency's own longer minimum) for any other change
-            let buffer = 0, stay = -1, stayArr = pa;
+            // the way we got here decides the buffer: none from the street, two minutes (or the
+            // agency's own longer minimum) for a change; a rider staying aboard was put on above
+            let buffer = 0;
             const how = prevKind[s];
             if (how === 1 || how === 2) {
               buffer = MIN_TRANSFER_SEC;
               const r0 = prevSet[s];
               const viaStop = how === 1 ? s : pFrom[r0]?.[s];
-              const fpi = viaStop >= 0 ? pPat[r0][viaStop] : -1, fromPat = fpi >= 0 ? net.pats[fpi] : null;
-              if (fromPat) {
-                buffer = minTransferSec(net, fromPat, pat, s);
-                if (pos === 0 && pAlight[r0][viaStop] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][viaStop], pi);
-                if (stay < first || stay >= end) stay = -1;
-                if (stay >= 0 && how === 2) stayArr = arr[r0][viaStop];
-              }
+              const fromPat = viaStop >= 0 ? net.pats[pPat[r0][viaStop]] : null;
+              if (fromPat) buffer = minTransferSec(net, fromPat, pat, s);
             }
             const need = pa + buffer;
-            if (trip >= 0 && need - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
-            let t2 = raptorEarliest(tt, f[pos], need, first, end);
-            if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
-            if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
+            if (trip >= 0 && need - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue;
+            const t2 = raptorEarliest(tt, f[pos], need, first, end);
+            if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; aboard = null; }
           }
         }
       }
@@ -9862,9 +9876,12 @@
           s = from;
         }
         const pi = pPat[r0][s], trip = pTrip[r0][s], b = pBoard[r0][s], a = pAlight[r0][s];
-        legs.unshift({ pi, trip, b, a });
-        s = net.pats[pi].stops[b];
+        let leg = { pi, trip, b, a };
+        legs.unshift(leg);
         r = r0 - 1;
+        // back through the vehicles this one was before, to the stop the rider got on at
+        for (let from = pStay[r0].get(s); from; from = from.aboard) { legs.unshift(leg = { pi: from.pi, trip: from.trip, b: from.b, a: from.a }); r--; }
+        s = net.pats[leg.pi].stops[leg.b];
       }
       return { k, arrival, accessStop, egressStop: stop, legs };
     });
@@ -9919,7 +9936,7 @@
       const depSec = tt.s0[L.trip] + pat.f[L.b] * tt.du[L.trip];
       const arrSec = tt.s0[L.trip] + pat.f[L.a] * tt.du[L.trip] - (pat.w ? pat.w[L.a] || 0 : 0);
       const stayOn = !!prevL && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
-        && throughTrip(T, prevL.pi, prevL.trip, L.pi) === L.trip;
+        && throughTrips(T, prevL.pi, prevL.trip).some(([pi, trip]) => pi === L.pi && trip === L.trip);
       if (stayOn) pendingWalk = null;
       prevL = L;
       const boardStop = stopIndex[sp.s[L.b]], alightStop = stopIndex[sp.s[L.a]];

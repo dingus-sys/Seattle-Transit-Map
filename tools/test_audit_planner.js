@@ -116,6 +116,29 @@ test('stay aboard only when the vehicle block goes on: linked trips share a vehi
   assert.ok(t && t.stayOn === true, 'linked trips: a stay-aboard transfer with no wait');
   assert.ok(!(no || []).some((x) => x.type === 'transfer'), 'unlinked routes meeting with 0 s are not a connection');
 });
+test('staying aboard is not lost when another line reaches the stop a few seconds earlier', () => {
+  // C leaves s0 with A and gets to s1 three seconds before it; A goes on as B at once, C does not
+  const w = (linked) => base({
+    routes: [{ id: 'a', cat: 'local' }, { id: 'b', cat: 'local' }, { id: 'c', cat: 'local' }],
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 2, s: ['s0', 's1'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [1, 8 * H + 2400, 600], [2, 8 * H, 1197]], prev: [] },
+    through: linked ? [[0, 8 * H, 1, 8 * H + 1200]] : [],
+  });
+  const first = (o) => (o || []).filter((x) => x.type === 'transfer').sort((x, y) => x.arrivalSec - y.arrivalSec)[0];
+  const t = first(planOne(w(true)));
+  assert.ok(t && t.stayOn === true && t.sig.startsWith('a@s0>s1|b@s1>s2'), 'A then B on one vehicle: ' + (t && t.sig));
+  assert.ok(t.arrivalSec < 8 * H + 1900, 'the 8:20 continuation, not the 8:40 one');
+  assert.ok(first(planOne(w(false))).arrivalSec > 8 * H + 2900, 'unlinked, the 8:20 is not a connection');
+});
+test('one vehicle can go on twice: A as B as D, each stretch a leg of its own', () => {
+  const o = planOne(base({
+    routes: [{ id: 'a', cat: 'local' }, { id: 'b', cat: 'local' }, { id: 'd', cat: 'local' }],
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 2, s: ['s2', 's3'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [2, 8 * H + 1800, 600]], prev: [] },
+    through: [[0, 8 * H, 1, 8 * H + 1200], [1, 8 * H + 1200, 2, 8 * H + 1800]],
+  }), 3);
+  assert.ok((o || []).some((x) => x.sig.startsWith('a@s0>s1|b@s1>s2|d@s2>s3')), JSON.stringify((o || []).map((x) => x.sig)));
+});
 test('the headsign is the trip\'s own sign, not the route pattern that overlaps most', () => {
   const w = base({
     patterns: [{ r: 0, s: ['s0', 's1', 's2'], f: [0, 0.5, 1], h: 'Northgate Station' }],
