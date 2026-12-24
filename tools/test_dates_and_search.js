@@ -20,6 +20,7 @@ test('a range, two named days, a new year, a start and an end', () => {
   assert.deepEqual(said('No service December 31 and January 1'), [sec('2026-12-31T00:00'), sec('2027-01-02T00:00') - 1]);
   assert.deepEqual(said('No service starting Jan 4'), [sec('2027-01-04T00:00'), 0]);
   assert.deepEqual(said('Sea/BI - No service until Friday, Dec. 25', '2026-12-24T08:00'), [sec('2026-12-24T08:00'), sec('2026-12-25T00:00') - 1]);
+  assert.deepEqual(said('Sea/BI - No service until Dec. 25 at 5:00 PM', '2026-12-24T08:00'), [sec('2026-12-24T08:00'), sec('2026-12-25T17:00') - 1]);
   assert.deepEqual(said('Service suspended through Dec. 23'), [sec('2026-12-22T09:00'), sec('2026-12-24T00:00') - 1]);
 });
 test('no day named, or a sailing time beside one', () => {
@@ -45,7 +46,7 @@ test('two detours that take one route each close a stop with two routes', () => 
   assert.equal(state([detour('240'), detour('105')]), 'closed');
 });
 
-const typed = new Function(cut('  const asNamed = ', '  function search(q)') + 'return asNamed;')();
+const typed = new Function(cut('  function asNamed(', '  function search(q)') + 'return asNamed;')();
 test('typed searches', () => {
   assert.equal(typed(' #7002 '), '7002');
   assert.equal(typed('E   Line'), 'e line');
@@ -63,6 +64,9 @@ test('a suspended route loses the trips that leave while it is out, not the ones
   const T = new Map([[0, { s0: [11 * 3600 + 300, 11 * 3600 + 960], du: [600, 600], raw: [0, 1], rawIx: null }]]);
   const net = { pats: [{ route: { id: 'r' }, f: [0, 1] }] }, today = { ymd: '20261230' };
   assert.deepEqual(run([])(T, net, today).get(0).s0, [11 * 3600 + 960]);
+  // under way when it began
+  const early = new Map([[0, { s0: [10 * 3600 - 300], du: [900], raw: [0], rawIx: null }]]);
+  assert.deepEqual(run([])(early, net, today).get(0).s0, []);
   assert.equal(run([])(T, net, { ymd: '20261231' }), T, 'tomorrow is not touched');
   assert.equal(run([{ r: { id: 'r' } }])(T, net, today), T, 'a bus is reporting: it runs');
 });

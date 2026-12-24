@@ -2671,6 +2671,8 @@
     if (effect === EFFECT.DELAYS || DELAY.test(text)) return none("delay", "Delays");
     return none(null, "");
   }
+  // the same notice sent twice: the stops each route skips are those of both
+  const joinPairs = (to, from) => { if (to.pairs) from.pairs?.forEach((rs, id) => to.pairs.set(id, new Set([...(to.pairs.get(id) || []), ...rs]))); };
   // Agency feed alerts -> { id, agency, title, desc, url, level, scope, start, end, routes, stops }
   function readAlerts(feedAgency, raw, now) {
     const out = [];
@@ -2746,7 +2748,11 @@
     const start = at(days[0], 0), end = at(days[days.length - 1], 1) - 1;
     // "until Friday, Dec. 25": it is over when that day begins; "through Dec. 25" takes that day too
     const till = /\b(until|through|thru)\s+(?:\w+day,?\s+)?[a-z]+\.?\s+\d/i.exec(title);
-    if (till && days.length === 1) return [published / 1000, /until/i.test(till[1]) ? start - 1 : end];
+    if (till && days.length === 1) {
+      const t = /^\d*,?\s+(?:at\s+)?(\d{1,2})(?::(\d\d))?\s*([ap])\.?m/i.exec(title.slice(till.index + till[0].length)); // "... at 5:00 PM"
+      const secs = t ? ((+t[1] % 12) + (/p/i.test(t[3]) ? 12 : 0)) * 3600 + (+t[2] || 0) * 60 : /until/i.test(till[1]) ? 0 : 86400;
+      return [published / 1000, start + secs - 1];
+    }
     if (/\b(starting|beginning|effective|from|since|as of)\b/i.test(title) && days.length === 1) return [start, 0];
     return end >= start ? [start, end] : null;
   }
@@ -2870,7 +2876,7 @@
       // time window or agency stays its own notice
       const k = [a.title, a.desc, a.start, a.end].join("\u0001").toLowerCase().replace(/\s+/g, " ");
       const prev = byText.get(k);
-      if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
+      if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } joinPairs(prev, a); a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
       else byText.set(k, a);
     }
     // one agency saying the same thing twice of the same routes (Community Transit sends "Route 901: Snow
@@ -2883,6 +2889,7 @@
       if (a.desc && !first.desc.includes(a.desc)) first.desc = [first.desc, a.desc].filter(Boolean).join("\n\n");
       a.stops.forEach((x) => first.stops.add(x));
       a.wholeRoutes?.forEach((x) => first.wholeRoutes?.add(x));
+      joinPairs(first, a);
       first.level = Math.max(first.level, a.level);
       first.start = first.start && a.start ? Math.min(first.start, a.start) : 0;
       // no periods means always in force
@@ -4847,7 +4854,7 @@
     }
     if (!told) return null;
     // left more than half a minute ago: not a departure, and its timetable time isn't one either
-    const gone = all.filter((d) => d.at - now <= -30000 && d.sch > 0).map((d) => ({ r: d.r, schMs: d.sch }));
+    const gone = all.filter((d) => d.at - now <= -30000 && d.sch > 0).map((d) => ({ r: d.r, schMs: d.sch, toName: d.toName }));
     all = all.filter((d) => d.at - now > -30000).sort((a, b) => a.at - b.at);
     // one bus listed at two platforms of the same station: keep one. Two trips of a route running
     // close together (a late bus with the next one behind it) are two buses: their timetable times differ
@@ -5135,7 +5142,7 @@
     }
     const combined = [...liveMatches];
     for (const sd of schedMatches) {
-      if (live?.gone?.some((g) => g.r?.id === r.id && Math.abs(g.schMs - sd.atMs) <= 60000)) continue;
+      if (live?.gone?.some((g) => g.r?.id === r.id && liveHeadsignFits(r, pat, g.toName) && Math.abs(g.schMs - sd.atMs) <= 60000)) continue;
       if (!liveMatches.some((lm) => sameScheduledTrip(lm, sd))) combined.push(sd);
     }
     combined.sort((a, b) => a.t - b.t || Number(b.isLive) - Number(a.isLive));
@@ -8114,7 +8121,7 @@
   // a station's name without the words for what it is: "Kent Station" means Kent Sounder Station, not Kent Des Moines
   function plainStation(n) { return n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim(); }
   // what was typed, the way names are written: "#7002" is stop 7002, "3rd Ave and Pike St" is "3rd Ave & Pike St"
-  const asNamed = (q) => q.toLowerCase().replace(/#\s*(?=\d)/g, "").replace(/\s+and\s+/g, " & ").replace(/\s+/g, " ").trim();
+  function asNamed(q) { return q.toLowerCase().replace(/#\s*(?=\d)/g, "").replace(/\s+and\s+/g, " & ").replace(/\s+/g, " ").trim(); }
   function search(q) {
     q = asNamed(q);
     if (!q) { const empty = []; empty.related = []; return empty; }
@@ -9803,7 +9810,7 @@
       const out = ymd === today && suspended(pat.route) ? routeAlerts(pat.route.id).filter((a) => takesRouteOut(a, pat.route)) : [];
       if (!matches.length && !out.length) continue;
       const at = (sec) => wallToInstant(new Date(midnight + sec * 1000).toISOString()).getTime() / 1000 + (sec % 60 + 60) % 60;
-      const kept = tt.s0.map((_, i) => i).filter((i) => !out.some((a) => alertActive(a, at(tt.s0[i]))) && !matches.some(({ a, time, fraction }) => {
+      const kept = tt.s0.map((_, i) => i).filter((i) => !out.some((a) => [0, 0.25, 0.5, 0.75, 1].some((f) => alertActive(a, at(tt.s0[i] + f * tt.du[i])))) && !matches.some(({ a, time, fraction }) => {
         const sec = tt.s0[i] + fraction * tt.du[i];
         if (!cancellationTimeMatches(time, sec)) return false;
         const wall = new Date(midnight + sec * 1000).toISOString();
