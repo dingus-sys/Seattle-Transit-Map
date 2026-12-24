@@ -165,6 +165,7 @@ jobs:
     if: always() && github.ref_name == 'main'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
       - uses: actions/checkout@v4

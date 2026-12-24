@@ -116,7 +116,9 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.report(everything, REFRESH_RESULT="skipped", DEGRADED="true"), [])
         self.assertEqual(self.report(everything, REFRESH_RESULT="skipped", MODE="skip", DEGRADED=""), [])
         self.assertEqual(self.report(everything, EVENT="workflow_dispatch"), [])
-        self.assertEqual(self.report(everything, REFRESH_RESULT="cancelled"), [])
+        self.assertEqual(self.report([], REFRESH_RESULT="cancelled", CRON=rg.LAST_CRON), opened)  # out of time
+        self.assertEqual(self.report(everything, REFRESH_RESULT="cancelled", CRON="17 11 * * *"), [])
+        self.assertEqual(self.report(everything, REFRESH_RESULT="cancelled", EVENT="workflow_dispatch", CRON=""), [])
 
     def test_the_workflow_has_the_last_time_this_script_expects(self):
         with open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "refresh-data.yml")) as f:

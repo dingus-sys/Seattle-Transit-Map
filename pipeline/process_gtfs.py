@@ -680,7 +680,8 @@ def load_feeds(feeds=None, today=None):
     today = today or service_today()
     today_ymd = today.strftime("%Y%m%d")
     fresh = bool(os.environ.get("FRESH_FEEDS"))
-    # what this build took, for the daily check (tools/feeds_changed.py) and the refresh's report
+    # what this build took, for the daily check (tools/feeds_changed.py) and the refresh's report. Only the pass
+    # that downloads writes it and the stored copies: a later read of the cache can't tell whose file is there
     record_path, noted = os.environ.get("TRANSIT_FEEDS_RECORD"), {}
     try:
         with open(record_path or "") as fh:
@@ -751,7 +752,7 @@ def load_feeds(feeds=None, today=None):
             os.remove(prev_path)
         # a timetable that starts later leaves the stored copy alone: it may be what bridges the days before
         good = last_good_path(key)
-        if good and source == "own" and not got["problem"] and cutoff is None:
+        if fresh and good and source == "own" and not got["problem"] and cutoff is None:
             os.makedirs(os.path.dirname(good), exist_ok=True)
             shutil.copyfile(path, good + ".new")
             os.replace(good + ".new", good)
@@ -760,7 +761,7 @@ def load_feeds(feeds=None, today=None):
                 parts[k].append(tbl[k])
         versions[tbl["agency_name"]] = tbl["version"]
         print(f"  {key}: {len(tbl['routes'])} routes, {len(tbl['trips'])} trips")
-    if record_path:
+    if fresh and record_path:
         with open(record_path, "w") as fh:
             json.dump(noted, fh, sort_keys=True, separators=(",", ":"))
     out = {k: pd.concat(v, ignore_index=True) for k, v in parts.items()}

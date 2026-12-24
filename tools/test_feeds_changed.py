@@ -34,7 +34,7 @@ class FeedsChanged(unittest.TestCase):
         self.data = os.path.join(tmp.name, "routes.json")
         self.servers = {"A": feed("a"), "B": feed("b", info="Dec 24"), "W": feed("w")}
         self.built(TODAY - dt.timedelta(days=1))
-        self.recorded({k: {"own": fc.content_hash(self.servers[u])} for k, u in (("a", "A"), ("b", "B"))})
+        self.recorded({k: {"own": fc.content_hash(self.servers[u])} for k, u in (("a", "A"), ("b", "B"), ("wsf", "W"))})
 
     def recorded(self, what):
         with open(self.record, "w") as f:
@@ -69,6 +69,13 @@ class FeedsChanged(unittest.TestCase):
         self.built(TODAY - dt.timedelta(days=7))
         self.assertTrue(self.ask()[0])
 
+    def test_a_rolling_feed_the_build_could_not_take_is_asked_every_day(self):
+        with open(self.record) as f:
+            self.recorded({**json.load(f), "wsf": {"stand_in": "last-good"}})
+        self.assertEqual(self.ask(), (True, "changed: wsf", True))
+        del self.servers["W"]  # still down
+        self.assertFalse(self.ask()[0])
+
     def test_one_feed_changed(self):
         self.servers["B"] = feed("b2")
         self.assertEqual(self.ask()[:2], (True, "changed: b"))
@@ -92,7 +99,7 @@ class FeedsChanged(unittest.TestCase):
 
     def test_a_stand_in_in_the_committed_record_is_said(self):
         del self.servers["A"], self.servers["B"]
-        self.recorded({"a": {"stand_in": "last-good"}})
+        self.recorded({"wsf": {"own": fc.content_hash(self.servers["W"])}, "a": {"stand_in": "last-good"}})
         self.assertEqual(self.ask()[::2], (False, True))
 
 

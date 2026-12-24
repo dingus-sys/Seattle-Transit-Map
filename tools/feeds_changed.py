@@ -33,8 +33,8 @@ def changed_feeds(feeds, recorded, get):
     changed = []
     for f in feeds:
         key = f["key"]
-        if key in ROLLING:
-            continue
+        if key in ROLLING and "own" in (recorded.get(key) or {}):
+            continue  # but one that was down when the data was built is asked again every day
         try:
             digest = content_hash(get(f["url"]))
         except Exception as e:

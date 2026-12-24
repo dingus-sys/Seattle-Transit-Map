@@ -88,8 +88,10 @@ def stood_in(record):
 def report(env):
     check, refresh = env["CHECK_RESULT"], env["REFRESH_RESULT"]
     scheduled, why = env["EVENT"] == "schedule", None
-    if "failure" in (check, refresh):
-        if not scheduled or env.get("CRON") == LAST_CRON:
+    last_try = scheduled and env.get("CRON") == LAST_CRON
+    # GitHub cancels a job that runs out of time; a person who cancels a run of their own knows
+    if "failure" in (check, refresh) or (last_try and "cancelled" in (check, refresh)):
+        if not scheduled or last_try:
             why = "The update failed before its data reached `main`."
     elif env.get("STOOD_IN"):
         why = f"The update ran, but not on every agency's own feed ({env['STOOD_IN']})."

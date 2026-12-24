@@ -141,6 +141,24 @@ class BadFeed(unittest.TestCase):
         self.assertEqual(self.noted(), {"own": pg.content_hash(small)})
         self.assertEqual(self.stored(), small)
 
+    def test_reading_the_cache_again_after_the_build_changes_neither_record_nor_stored_copy(self):
+        env = {"TRANSIT_LAST_GOOD": self.good, "TRANSIT_FEEDS_RECORD": self.record, "FRESH_FEEDS": ""}
+        def again(key="small", **more):  # what check_times.py does once the data is built
+            with unittest.mock.patch.dict(os.environ, env), unittest.mock.patch.object(pg, "FEED_DIR", self.cache), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                pg.load_feeds([{"key": key, "url": URL, "agency": {"A": "small"}, "default": "small", **more}], TODAY)
+        good = feed()
+        self.build(good)
+        self.build(feed(trips=3))
+        refused = self.noted()
+        self.assertIn("cut", refused)
+        again()
+        self.assertEqual((self.noted(), self.stored()), (refused, good))
+        self.build(OSError("down"), mirror=feed(trips=9))
+        taken = self.noted()
+        again(fallback=URL + "/mirror")
+        self.assertEqual((self.noted(), self.stored()), (taken, good))
+
     def test_another_small_feed_starts_the_three_days_again(self):
         self.build(feed())
         self.build(feed(trips=3))
