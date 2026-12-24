@@ -34,6 +34,12 @@ class Bays(unittest.TestCase):
         repair.fold_bays(g)
         self.assertEqual(sorted(sorted(e["lines"]) for e in g.edges.values()), [["a", "b"], ["c"]])
 
+    def test_three_sides_between_the_same_junctions(self):
+        g = bay(22)
+        g.edges[g.add(0, 1, [(0, 0), (10, 23), (60, 23), (70.0, 0)], frozenset("s"))].update(order=["s"], dirs={})
+        self.assertEqual(repair.fold_bays(g), 1)
+        self.assertEqual(sorted(sorted(e["lines"]) for e in g.edges.values()), [["a", "b"], ["s"]])
+
     def test_a_block_and_a_long_loop_are_real_streets(self):
         for g in (bay(60), bay(20, long=150.0), bay(20, around=("c",))):
             self.assertEqual(repair.fold_bays(g), 0)
@@ -62,6 +68,13 @@ class Freeways(unittest.TestCase):
         for e in g.edges.values():  # everything still meets at the junctions
             self.assertEqual((tuple(e["c"][0]), tuple(e["c"][-1])), (tuple(g.pos[e["a"]]), tuple(g.pos[e["b"]])))
         self.assertEqual([e["c"][-1] for e in g.edges.values() if e["lines"] == {"z"}], [(300, 80.0), (300, 160.0)])
+
+    def test_a_side_street_never_shrinks_to_nothing(self):
+        g = freeway([0, 35, -30, 0])
+        g.pos[200] = (0.5, 80.0)
+        g.edges[g.add(1, 200, [(35, 80.0), (0.5, 80.0)], frozenset("y"))].update(order=["y"], dirs={})
+        repair.straighten_freeway(g, self.ZONE)
+        self.assertTrue(all(g.length(k) > 15 for k in g.edges))
 
     def test_a_curve_a_street_and_a_quiet_line_stay(self):
         for g, zone in ((freeway([0, 40, 50, 40, 0]), self.ZONE), (freeway([0, 35, -30, 0]), box(500, 0, 600, 10)),

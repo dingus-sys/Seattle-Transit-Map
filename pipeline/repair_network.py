@@ -451,7 +451,7 @@ def fold_bays(g):
         eids.sort(key=lambda k: (LineString(g.edges[k]["c"]).length, k))
         for i, keep in enumerate(eids):
             for k in eids[i + 1:]:
-                if k not in g.edges:
+                if keep not in g.edges or k not in g.edges:
                     continue
                 a, b = g.edges[keep], g.edges[k]
                 both = a["lines"] & b["lines"]
@@ -533,6 +533,10 @@ def straighten_freeway(g, mask):
                     continue
                 t = [line.project(Point(g.pos[n])) for n in at]
                 if any(y - x < 5 for x, y in zip(t, t[1:])):
+                    continue
+                # a side street must not shrink to nothing as its junction moves towards its other end
+                if any(math.dist(line.interpolate(d).coords[0], g.pos[g.other(k, n)]) < 15
+                       for n, d in list(zip(at, t))[1:-1] for k in g.adj[n] - set(part)):
                     continue
                 for n, d in list(zip(at, t))[1:-1]:
                     to = line.interpolate(d).coords[0]

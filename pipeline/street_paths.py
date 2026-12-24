@@ -23,8 +23,8 @@ def to_m(c):
     return [((x - LON0) * KX, (y - LAT0) * KY) for x, y, *_ in c]
 
 
-def street_paths(patterns, slugs, matched):
-    """Repath the patterns whose route has guessed lines; returns (how many were, how many of those could be)."""
+def street_paths(patterns, slugs, matched, where={}):
+    """where: each stop's own place, {id: (lon, lat)}. Repath the patterns whose route has guessed lines; returns (how many were, how many of those could be)."""
     lines = {slug: [LineString(to_m(c)) for c, n in zip(s["lines"], s["guessed"]) if n]
              for slug, s in matched.items() if any(s.get("guessed") or ())}
     done = total = 0
@@ -33,7 +33,7 @@ def street_paths(patterns, slugs, matched):
             continue
         total += 1
         old = LineString(to_m(p["c"]))
-        stops = [old.interpolate(d).coords[0] for d in p["d"]]
+        stops = [to_m([where[sid]])[0] if sid in where else old.interpolate(d).coords[0] for sid, d in zip(p["s"], p["d"])]
         ruler = sum(math.dist(a, b) for a, b in zip(stops, stops[1:]))  # no way along streets is shorter
         best = None
         for line in lines[slugs[p["r"]]]:
@@ -59,7 +59,9 @@ def main():
         slugs = [r["id"] for r in json.load(f)["routes"]]
     with open(os.path.join(CACHE, "route_shapes_matched.json")) as f:
         matched = json.load(f)
-    done, total = street_paths(sched["patterns"], slugs, matched)
+    with open(os.path.join(DATA, "stops.json")) as f:
+        where = {i: (s["lon"], s["lat"]) for s in json.load(f)["stops"] for i in (s["id"],)}
+    done, total = street_paths(sched["patterns"], slugs, matched, where)
     with open(path, "w") as f:
         json.dump(sched, f, separators=(",", ":"))
     print(f"timetable paths: {done} of {total} drawn as straight lines between stops now follow the streets")

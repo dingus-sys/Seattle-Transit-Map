@@ -32,6 +32,12 @@ class StreetPaths(unittest.TestCase):
         _, c = self.run_on(p)
         self.assertEqual([(round(x), round(y)) for x, y in c], [(400, 300), (900, 300)])
 
+    def test_a_stop_is_where_it_is_not_where_the_straight_line_passes_it(self):
+        p = {**trip([(0, 0), (900, 300)], [0, 380, 949]), "s": ["a", "b", "c"]}
+        where = dict(zip("abc", deg([(0, 0), (400, 250), (900, 300)])))
+        sp.street_paths([p], ["r"], {"r": {"lines": [CORNER], "guessed": [1]}}, where)
+        self.assertEqual([round(v / 10) * 10 for v in p["d"]], [0, 650, 1200])
+
     def test_the_wrong_way_a_far_stop_and_a_drawn_shape_stay(self):
         for p, guessed in ((trip([(900, 300), (400, 300), (0, 0)], [0, 500, 1000]), (1,)),
                            (trip([(0, 0), (400, 500)], [0, 640]), (1,)),

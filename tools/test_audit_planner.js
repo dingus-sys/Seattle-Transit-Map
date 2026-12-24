@@ -139,6 +139,21 @@ test('one vehicle can go on twice: A as B as D, each stretch a leg of its own', 
   }), 3);
   assert.ok((o || []).some((x) => x.sig.startsWith('a@s0>s1|b@s1>s2|d@s2>s3')), JSON.stringify((o || []).map((x) => x.sig)));
 });
+test('a bus that may go on as either of two routes is no promise to stay aboard', () => {
+  const o = planOne(base({
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 1, s: ['s1', 's3'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [2, 8 * H + 1200, 600]], prev: [] },
+    through: [[0, 8 * H, 1, 8 * H + 1200], [0, 8 * H, 2, 8 * H + 1200]],
+  }));
+  assert.ok(!(o || []).some((x) => x.stayOn), 'nobody knows which way it goes');
+});
+test('staying aboard past an end where nobody may get off', () => {
+  const o = planOne(base({
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1], na: [1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600]], prev: [] }, through: [[0, 8 * H, 1, 8 * H + 1200]],
+  }));
+  assert.ok((o || []).some((x) => x.stayOn), 'the rider stays in their seat');
+});
 test('the headsign is the trip\'s own sign, not the route pattern that overlaps most', () => {
   const w = base({
     patterns: [{ r: 0, s: ['s0', 's1', 's2'], f: [0, 0.5, 1], h: 'Northgate Station' }],
@@ -210,6 +225,9 @@ test('two buses of one line two minutes apart are both listed; one bus passing t
   // a loop: s0 again 100 s into the same trip
   const loop = base({ patterns: [{ r: 0, s: ['s0', 's2', 's0', 's1'], f: [0, 0.05, 0.1, 1] }], days: { weekday: [[0, 8 * H + 600, 1000]], prev: [] } });
   assert.deepEqual(rows(loop), [600]);
+  // two of those buses a minute apart: two rows, not a third for the first one coming round
+  loop.days.weekday.push([0, 8 * H + 660, 1000]);
+  assert.deepEqual(rows(loop), [600, 660]);
 });
 test('nextDepartures finds post-midnight next-day departures at 23:30 PM', () => {
   const fridayNight = new Date('2026-12-19T07:30:00Z'); // 23:30 PST Friday

@@ -4613,9 +4613,11 @@
     // stop again, the two platforms of a G Line stop): keep one. Another bus of the line at the same
     // platform a minute or more later is a departure of its own (two 4s at Boston St, 10:10 and 10:12)
     out.sort((a, b) => a.t - b.t);
-    const last = new Map(), res = [];
+    const last = new Map(), passed = new Map(), res = [];
     for (const d of out) {
-      const was = last.get(d.key);
+      const was = last.get(d.key), before = passed.get(d.trip);
+      passed.set(d.trip, d.t);
+      if (before != null && d.t - before < 150) continue;
       if (was && d.t - was.t < 150 && !(d.t - was.t >= 59 && d.at === was.at && d.trip !== was.trip)) continue;
       last.set(d.key, d);
       res.push(d);
@@ -5827,7 +5829,8 @@
       return {
         routes: Array.isArray(parsed.routes) ? parsed.routes : [],
         stops: Array.isArray(parsed.stops) ? parsed.stops : [],
-        trips: Array.isArray(parsed.trips) ? parsed.trips : [],
+        // a damaged record must not stop the page from starting
+        trips: Array.isArray(parsed.trips) ? parsed.trips.filter((t) => [t?.orig, t?.dest].every((e) => e && (e.isLocation || (Number.isFinite(e.lat) && Number.isFinite(e.lon))))) : [],
       };
     } catch {
       return { routes: [], stops: [], trips: [] };
@@ -5836,15 +5839,17 @@
   function saveFavs(f) {
     try { localStorage.setItem(FAVS_KEY, JSON.stringify(f)); } catch {}
   }
+  // a stop two agencies share has two ids (kcm-64650 is kcm-64980): saved under either, it is one stop
+  const favIndex = (type, list, id) => list.findIndex((x) => x === id || (type === "stop" && stopIndex[x] && stopIndex[x] === stopIndex[id]));
   function isFav(type, id) {
     const f = getFavs();
-    return (f[type === "route" ? "routes" : "stops"] || []).includes(id);
+    return favIndex(type, f[type === "route" ? "routes" : "stops"] || [], id) >= 0;
   }
   function toggleFav(type, id) {
     const f = getFavs();
     const key = type === "route" ? "routes" : "stops";
     const list = f[key] || [];
-    const idx = list.indexOf(id);
+    const idx = favIndex(type, list, id);
     let added = false;
     if (idx >= 0) {
       list.splice(idx, 1);
@@ -6297,7 +6302,7 @@
     if (specialFilter === "favs") {
       const favs = getFavs();
       const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
-      const favStops = (favs.stops || []).map((id) => stopIndex[id]).filter(Boolean);
+      const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
       const favTrips = (favs.trips || []);
       const totalSaved = favRoutes.length + favStops.length + favTrips.length;
       const html = `<div class="home-view">
@@ -6377,7 +6382,7 @@
 
     const favs = getFavs();
     const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean);
-    const favStops = (favs.stops || []).map((id) => stopIndex[id]).filter(Boolean);
+    const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
     const favTrips = (favs.trips || []);
     const hasFavs = favRoutes.length > 0 || favStops.length > 0 || favTrips.length > 0;
     const favSectionHTML = hasFavs ? `
@@ -7115,7 +7120,9 @@
       special: routeSpecial,
       baseDiffers,
       trips: (SCHED.days[now.day] || []).filter(mine),
+      // the evening before's trips still to end; a night bus among them may not have left yet
       running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - 86400 > now.secs),
+      onRoad: (SCHED.days[now.prev] || []).some((t) => mine(t) && t[1] - 86400 <= now.secs && t[1] + t[2] - 86400 > now.secs),
     };
   }
 
@@ -7214,8 +7221,8 @@
     } else if (today && today.special) {
       const meta = curPeriodMeta;
       const n = meta ? today.trips.filter(([, s0]) => s0 >= meta[2] * 3600 && s0 < meta[3] * 3600).length : 0;
-      isServiceActive = n > 0 || today.running.length > 0;
-      statusTitle = n > 0 ? `${n} scheduled trip${n > 1 ? "s" : ""} in this period` : today.running.length ? "A trip is running now" : "No service right now";
+      isServiceActive = n > 0 || today.onRoad;
+      statusTitle = n > 0 ? `${n} scheduled trip${n > 1 ? "s" : ""} in this period` : today.onRoad ? "A trip is running now" : "No service right now";
       statusDetail = `${curPeriodLabel}${curPeriodHours ? ` (${curPeriodHours})` : ""} · Today runs a holiday or special timetable`;
     }
 
@@ -9716,7 +9723,8 @@
       const j = tt.rawIx.get(want);
       if (j != null) out.push([bp, j]);
     }
-    return out;
+    // two buses that start together at one stop and part afterwards (Kitsap 104: 105 and 108): nobody can say which one this is
+    return out.length > 1 ? [] : out;
   }
 
   // seconds a change at stop s from one pattern's route to another's takes: the planner's own two
@@ -9803,10 +9811,10 @@
           for (let pos = start; pos < len; pos++) {
             const s = st[pos];
             if (s < 0) continue;
-            if (trip >= 0 && !(naArr && naArr[pos])) {
+            if (trip >= 0) {
               // in when the vehicle arrives, not when it leaves (it may wait at the stop)
               const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
-              if (a < best[s] && a < target) {
+              if (a < best[s] && a < target && !(naArr && naArr[pos])) {
                 cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
                 pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
                 if (aboard) pStay[k].set(s, aboard); else pStay[k].delete(s);
