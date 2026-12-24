@@ -1270,6 +1270,12 @@ td.sched-cell-now {
 .vs-early { background: color-mix(in srgb, #2f7fd3 16%, transparent); color: #1d64b3; }
 :root[data-dark="1"] .vs-early { color: #7ab6ff; }
 /* how busy a vehicle is: plenty of seats -> packed */
+/* how full a vehicle is: three people, the words beside them after a tap */
+.vo-pill { border: 0; font-family: inherit; display: inline-flex; align-items: center; gap: 5px; min-height: 22px; vertical-align: middle; }
+button.vo-pill { cursor: pointer; }
+.vo-pill .sc-meter { width: 20px; height: 12px; }
+.vo-pill .vo-text { display: none; }
+.vo-pill[aria-expanded="true"] .vo-text { display: inline; }
 .vo-ok { background: color-mix(in srgb, var(--live-fg) 14%, transparent); color: var(--live-fg); }
 .vo-some { background: color-mix(in srgb, #7a8b99 20%, transparent); color: #55646f; }
 .vo-busy { background: color-mix(in srgb, var(--warn-fg) 18%, transparent); color: var(--warn-fg); }

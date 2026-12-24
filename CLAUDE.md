@@ -144,6 +144,9 @@ python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
 node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
                                               #   county paths drawn and filtered, card, route page, Snow Routes view
+node tools/test_highlights.js                 # 20 checks (issues 35-38): a bike key row lights its kind like a route and
+                                              #   the rest fades alike, a snow label lights its route and moves the map to
+                                              #   it and back, three people for how full, E Line stops on their own sides
 node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
 node tools/test_stop_live_match.js             # 7 checks: live and timetable buses matched on a stop page, "Kent Station", late trains
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
@@ -360,6 +363,16 @@ inlines it all into one file for the artifact):
   (`#svcInfoBtn`, `svcInfoHTML`): each service type with its routes on the map, midday weekday
   headway, hours a day and weekend share from `routes.json` `sched`, then how to read the drawing.
   A quiet home refresh keeps an open "i" open.
+- Bike key hover (`setBikeLegendHover`, Dec 24): a kind (or "all") lights on the `bike-hl` layers and
+  the rest fades with `setHoverDim(BIKE_KIND_DIM)`, the same fade a bike line under the pointer uses.
+  Don't bring back a separate fade: it left vehicles and RapidRide brighter than the lines beside them.
+- Snow card labels (`snowPreview`): the route lights, and if it isn't all in view the map moves to it
+  after 220 ms and back when the pointer leaves (`snowCam`, dropped once the rider moves the map).
+- A route's stop dots (`snapStops`/`mergeStops`): a bus stop's dot sits on its own side of the line
+  (`side`, `edge`), so two directions don't look like two stops in a row; pairs merge while the dots
+  would touch (up to 160 m), and a merged pair is one dot in the middle. Rail and streetcar stay centered.
+- How full a vehicle is (`occMeter`, `occPill`): three people, 1 lit empty, 2 seats left, 3 standing
+  or full; the words are the title, and a tap writes them out. Hover cards write them (no way to point in).
 - Hovered rush-hour routes are drawn solid and bold with light dashes down the middle (the
   `mid` stroke in `ribbons.js`), so they stay bold but don't look like all-day buses.
 - Overview one-way arrows: where the one-way service types on a street all go the same way, only

@@ -1756,6 +1756,7 @@
       map.getSource("sellabels").setData({ type: "FeatureCollection", features: m.selLabels });
       refreshStations();
       if (still && !map.isMoving()) tagsBack();
+      if (hovDim.ids) map.once("idle", hoverTags); // the lit route's own tags moved with the new layout
     }
     for (const id of buildZoom.keys()) if (id <= m.id) buildZoom.delete(id);
     // the selected route's stops sit on its drawn line (which moves with the lanes as you zoom)
@@ -2238,12 +2239,12 @@
     CRUSHED_STANDING_ROOM_ONLY: 4, FULL: 5, NOT_ACCEPTING_PASSENGERS: 6, NO_DATA_AVAILABLE: 7, NOT_BOARDABLE: 8 };
   const OCC_TEXT = ["Empty", "Plenty of seats", "A few seats left", "Standing room only", "Packed", "Full", "Not picking up"];
   const OCC_CLS = ["ok", "ok", "some", "busy", "busy", "full", "full"];
-  // the same as three small figures, narrow enough to sit beside a destination in a stop
-  // card's row: one for seats, two once riders are standing, three when it's packed or full
+  // the same as three small figures (Nicholas, issue 37): one lit when it's empty, two while there
+  // are seats, three once riders stand or it's full; the words are a hover or a tap away
+  const OCC_PEOPLE = [1, 2, 2, 3, 3, 3, 3];
   function occMeter(code) {
     if (code == null) return "";
-    const n = code <= 2 ? 1 : code <= 3 ? 2 : 3;
-    const person = (i) => `<g transform="translate(${i * 6} 0)" opacity="${i < n ? 1 : 0.28}"><circle cx="2.5" cy="2" r="1.8"/>`
+    const person = (i) => `<g transform="translate(${i * 6} 0)" opacity="${i < OCC_PEOPLE[code] ? 1 : 0.28}"><circle cx="2.5" cy="2" r="1.8"/>`
       + `<path d="M0 10V7.6C0 6.1 1.1 5 2.5 5S5 6.1 5 7.6V10z"/></g>`;
     return `<svg class="sc-meter" width="17" height="10" viewBox="0 0 17 10" fill="currentColor" aria-hidden="true">${[0, 1, 2].map(person).join("")}</svg>`;
   }
@@ -3089,9 +3090,53 @@
     </div>`;
   }
   function bindSnowCard(opts) {
+    // the panel is drawn again under the pointer: a label or key row that went away lets go of its highlight
+    if (snowHover || trailHoverCat) setTimeout(() => {
+      const on = (q) => !!body().querySelector(`${q}:hover, ${q}:focus-visible`);
+      if (snowHover && !on(`[data-snow-route="${CSS.escape(snowHover)}"]`)) snowPreviewEnd();
+      if (trailHoverCat && !on("[data-bike-cat]")) setBikeLegendHover(null);
+    }, 300);
     $("#snowShowNet")?.addEventListener("click", () => setSpecialFilter("snow"), opts);
     $("#snowHide")?.addEventListener("click", () => { snow.hidden = !snow.hidden; syncSnow(); showHome(true); }, opts);
-    for (const b of body().querySelectorAll("[data-snow-route]")) b.addEventListener("click", () => selectRoute(b.dataset.snowRoute), opts);
+    for (const b of body().querySelectorAll("[data-snow-route]")) {
+      const r = RBY[b.dataset.snowRoute];
+      b.addEventListener("click", () => { clearTimeout(snowTimer); snowCam = null; snowLight(null); selectRoute(b.dataset.snowRoute); }, opts);
+      if (!r || matchMedia("(hover: none)").matches) continue; // a finger only taps
+      for (const ev of ["mouseenter", "focus"]) b.addEventListener(ev, () => snowPreview(r), opts);
+      for (const ev of ["mouseleave", "blur"]) b.addEventListener(ev, snowPreviewEnd, opts);
+    }
+  }
+  // Pointing at a route in the snow card lights it like any other line and fades the rest. These are
+  // often far off the view (Lynnwood, while the map shows Seattle), so the map moves to show the whole
+  // route, and goes back when the pointer leaves, unless the rider has moved the map meanwhile.
+  let snowHover = null, snowCam = null, snowTimer = 0, snowMoves = false;
+  function snowLight(id) {
+    snowHover = id;
+    for (const l of ["snow-case", "snow-line", "snow-label"]) if (map.getLayer(l)) map.setFilter(l, id ? ["==", ["get", "id"], id] : null);
+  }
+  function snowPreview(r) {
+    if (!map || panelView !== "home") return;
+    clearTimeout(snowTimer);
+    if (!snowMoves) { snowMoves = true; map.on("movestart", (e) => { if (e.originalEvent) snowCam = null; }); }
+    snowLight(r.id);
+    focusRoute(r);
+    snowTimer = setTimeout(() => {
+      if (snowHover !== r.id || !r.bbox) return;
+      const pad = fitPadding(), box = map.getContainer(), a = map.project([r.bbox[0], r.bbox[3]]), b = map.project([r.bbox[2], r.bbox[1]]);
+      if (a.x >= pad.left && a.y >= 0 && b.x <= box.clientWidth && b.y <= box.clientHeight) return; // all of it is in view
+      snowCam ||= { center: map.getCenter(), zoom: map.getZoom() };
+      map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: padLeft(pad), maxZoom: Math.min(13, map.getZoom()), duration: 800 });
+    }, 220); // passing over a label on the way elsewhere moves nothing
+  }
+  function snowPreviewEnd() {
+    if (!snowHover) return;
+    clearTimeout(snowTimer);
+    snowLight(null);
+    focusOff();
+    snowTimer = setTimeout(() => {
+      if (snowCam && panelView === "home" && !selected) map.easeTo({ ...snowCam, duration: 700 });
+      snowCam = null;
+    }, 350); // on to the next label: the map stays out until the pointer leaves them all
   }
   const onSnowRouting = (r) => snow.routes.has(r.id) || (snow.all && !!snow.paths?.has(r.id));
   function snowRouteHTML(r) {
@@ -4025,7 +4070,7 @@
     if (code == null) return null;
     const n = fresh && fresh.occN, cap = fresh && fresh.occCap;
     const detail = n > 0 && cap > 0 ? `${n} of ${cap}` : v.occPct > 0 ? `${v.occPct}% full` : "";
-    return { text: OCC_TEXT[code], cls: OCC_CLS[code], detail };
+    return { code, text: OCC_TEXT[code], cls: OCC_CLS[code], detail };
   }
   const CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
   function updatedText(ts) {
@@ -4068,7 +4113,18 @@
       if (el && el.dataset.vid === String(vid)) el.innerHTML = vehicleTripHTML(t, crossing ? fallbackHead : t?.head || fallbackHead);
     });
   }
-  function vehicleLines(id, est) {
+  // three people; pointing at them names it, a tap writes it out beside them
+  let occOpen = false;
+  function occPill(oc, tip) {
+    const t = esc(oc.text + (oc.detail ? ` · ${oc.detail}` : ""));
+    if (tip) return `<span class="vs vo-pill vo-${oc.cls}">${occMeter(oc.code)}<span>${t}</span></span>`; // a hover card can't be pointed into: it says it
+    return `<button type="button" class="vs vo-pill vo-${oc.cls}" title="${t}" aria-label="How full: ${t}" aria-expanded="${occOpen}">${occMeter(oc.code)}<span class="vo-text">${t}</span></button>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.(".vo-pill");
+    if (b) { occOpen = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", occOpen); }
+  });
+  function vehicleLines(id, est, tip = false) {
     if (est) return `<span class="vs-note" style="color:var(--muted)">Estimated position from timetable (not GPS)</span>`;
     const v = live.vehicles.get(id), st = vehicleStatus(v);
     // the newest report for this vehicle: its position, or its agency's status report
@@ -4076,7 +4132,7 @@
     const ts = Math.max((v && v.ts) || 0, raw && raw.upd ? raw.upd / 1000 : 0);
     const oc = vehicleOccupancy(v);
     return `${st ? `<span class="vs vs-${st.cls}">${st.text}</span>` : ""}`
-      + `${oc ? `<span class="vs vo-${oc.cls}">${esc(oc.text)}${oc.detail ? ` · ${esc(oc.detail)}` : ""}</span>` : ""}`
+      + `${oc ? occPill(oc, tip) : ""}`
       + `<span class="vs-note">Live GPS fix · ${esc(updatedText(ts))}</span>`;
   }
 
@@ -4414,6 +4470,7 @@
     stopCache.set(r.id, list);
     return list;
   }
+  const curbStops = (r) => r.cat === "rapidride" || r.cat === "swift" || CAT[dkey(r)]?.group === "bus"; // a pole on each side of the street
   function stopFeatures(routes, withEnds) {
     const color = keyColor(dkey(routes[0])), seen = new Map();
     for (const r of routes) {
@@ -4421,7 +4478,7 @@
         const k = st.lon + "," + st.lat;
         if (seen.has(k)) continue;
         const susp = stopIsSuspended(st.id);
-        seen.set(k, { type: "Feature", properties: { id: st.id, name: st.name, c: color, end: withEnds ? st.end : 0, suspended: susp ? 1 : 0 },
+        seen.set(k, { type: "Feature", properties: { id: st.id, name: st.name, c: color, curb: curbStops(r) ? 1 : 0, end: withEnds ? st.end : 0, suspended: susp ? 1 : 0 },
           geometry: { type: "Point", coordinates: [st.lon, st.lat] } });
       }
     }
@@ -4545,7 +4602,10 @@
       if (!hit) continue;
       // snapped onto a loose end from well beyond it: the drawing doesn't get to this stop
       if (hit.d > endTol && ix.loose.some((e) => Math.hypot(e[0] - hit.q[0], e[1] - hit.q[1]) < 1)) continue;
-      out.push({ ...f, geometry: { type: "Point", coordinates: toLonLat(hit.q) } });
+      // which side of the line the stop is on, and how far out the line's edge is (meters)
+      const ux = p[0] - hit.q[0], uy = p[1] - hit.q[1], L = Math.hypot(ux, uy);
+      const side = f.properties.curb && !f.properties.end && L >= 3 ? [ux / L, uy / L] : null;
+      out.push({ ...f, side, edge: ((hit.props?.wm || 0) * (hit.props?.zu || 0) * MPP0) / 2, geometry: { type: "Point", coordinates: toLonLat(hit.q) } });
     }
     return out;
   }
@@ -4553,20 +4613,33 @@
   // A stop usually comes as a pair, one on each side of the street (one per direction). On the
   // single line the map draws they land close together and read as double dots, so stops
   // within ~24 px (and at most 38 m) of each other along the line become one dot that stands for both.
+  // Pairs further apart (the far corners of a crossing, 100 m on Aurora) merge too while their dots
+  // would touch; once there is room, each bus stop's dot sits on its own side of the line, so two
+  // directions don't look like two stops in a row (issue 38).
   function mergeStops(feats, lineFeats) {
-    const mpp = MPP0 / 2 ** map.getZoom(), d = Math.min(38, Math.max(16, 20 * mpp)), out = [];
+    const mpp = MPP0 / 2 ** map.getZoom(), d = Math.min(38, Math.max(16, 20 * mpp)), pair = Math.min(160, 17 * mpp), out = [];
+    const facing = (a, b) => !!(a && b) && a[0] * b[0] + a[1] * b[1] < 0;
+    // two bus stops not known to be on the same side of the street
+    const other = (o, f) => !!(o.f.properties.curb && f.properties.curb) && (!o.side || !f.side || facing(o.side, f.side));
     for (const f of feats) {
       const p = toM(...f.geometry.coordinates);
-      const g = out.find((o) => Math.hypot(o.m[0] - p[0], o.m[1] - p[1]) < d);
-      if (!g) { out.push({ m: p, n: 1, f: { ...f, properties: { ...f.properties, ids: f.properties.id } } }); continue; }
+      let g = null, gd = Infinity;
+      for (const o of out) {
+        const x = Math.hypot(o.m[0] - p[0], o.m[1] - p[1]);
+        if (x < gd && (x < d || (x < pair && o.n === 1 && other(o, f)))) { g = o; gd = x; }
+      }
+      const { side, edge, ...feat } = f;
+      if (!g) { out.push({ m: p, n: 1, side, edge, f: { ...feat, properties: { ...f.properties, ids: f.properties.id } } }); continue; }
       g.m = [(g.m[0] * g.n + p[0]) / (g.n + 1), (g.m[1] * g.n + p[1]) / (g.n + 1)];
       g.n++;
+      if (!side || facing(g.side, side)) g.side = null; // both directions: in the middle
       g.f.properties.ids += "," + f.properties.id;
       g.f.properties.end = Math.max(g.f.properties.end || 0, f.properties.end || 0);
     }
     const ix = lineFeats && lineFeats.length ? segIndex(lineFeats) : null;
     return out.map((g) => {
-      const pt = ix ? (nearestOn(ix, g.m, 80)?.q || g.m) : g.m;
+      let pt = ix ? (nearestOn(ix, g.m, 80)?.q || g.m) : g.m;
+      if (g.side) pt = [pt[0] + g.side[0] * g.edge, pt[1] + g.side[1] * g.edge];
       return { ...g.f, geometry: { type: "Point", coordinates: toLonLat(pt) } };
     });
   }
@@ -5672,7 +5745,7 @@
       const baseTO = trailBase("trail-labels", "text-opacity");
       map.setPaintProperty("trail-labels", "text-opacity", level === 1 ? baseTO : (typeof baseTO === "number" ? baseTO * level : baseTO));
     }
-    if (trailHlCat != null || trailHoverCat != null) refreshTrailPaint(); // the bike refinement on top of the generic fade
+    if (trailHlCat != null) refreshTrailPaint(); // the bike refinement on top of the generic fade
     syncHoverDim(); // a hover fade only applies on top of the full-strength map
   }
 
@@ -5711,7 +5784,7 @@
   const HOVER_DIM_DASHED = 0.32;
   const hoverDimTarget = () => {
     if (!hovDim.ids || netDim !== 1) return 1;
-    if (hovDim.ids === BIKE_DIM) return HOVER_DIM_DASHED; // a bike line is thin: the rest fades further
+    if (hovDim.ids === BIKE_DIM || hovDim.ids === BIKE_KIND_DIM) return HOVER_DIM_DASHED; // a bike line is thin: the rest fades further
     for (const id of hovDim.ids) { const r = RBY[id], c = r && CAT[dkey(r)]; if (c && c.dash && c.group !== "water") return HOVER_DIM_DASHED; }
     return HOVER_DIM;
   };
@@ -5726,7 +5799,7 @@
     if (!map || !map.getLayer("line-bus")) return;
     const to = hoverDimTarget(), dur = calm() ? 0 : to < 1 ? 200 : 190;
     if (to !== hovDim.to) {
-      for (const [id, prop] of DIM_OWN) dimPaint(id, prop, to, dur);
+      for (const [id, prop] of DIM_OWN) if (!(snowHover && id.startsWith("snow-"))) dimPaint(id, prop, to, dur); // (its snow path stays bright with the route)
       tagHov = to;
       if (netDim === 1) {
         paintBadges(dur);
@@ -6850,7 +6923,7 @@
         // the key is drawn again: keep the keyboard on the control that was pressed
         if (hadFocus) body().querySelector(`[data-bike-cat="${CSS.escape(btn.dataset.bikeCat || "")}"]${btn.classList.contains("bike-filter-pill") ? ".bike-filter-pill" : ".bike-legend-row"}`)?.focus();
       }, opts);
-      btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || null); }, opts);
+      btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || "all"); }, opts);
       btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); }, opts);
     });
   }
@@ -12409,7 +12482,7 @@
   // at a bike line lights its whole route, solid and bold on a white casing (a lit greenway kept its
   // dashes and was as hard to follow as an unlit one), and fades the rest of the map, buses
   // included, further than a bus hover does; tapping it chooses it (the rest fades like a route
-  // selection). Hovering a row of the bike legend brings out every line of that kind instead.
+  // selection). Pointing at a row of the bike key lights every line of that kind the same way.
   const TRAIL_LINE_LAYERS = ["trail-case", ...BIKE_KINDS.map((d) => bikeLayerOf(d.k))];
   const trailBasePaint = {};
   function trailBase(id, prop) {
@@ -12425,27 +12498,18 @@
     return BIKE_BY[p.facility] ? p.facility : "trail";
   }
   let trailHoverCat = null, trailHlCat = null, bikeHoverB = null;
-  const BIKE_DIM = new Set(["__bike"]); // hover-dim ids: no route stays bright
+  const BIKE_DIM = new Set(["__bike"]), BIKE_KIND_DIM = new Set(["__bikes"]); // hover-dim ids: no route stays bright
   function bikeHlFilter() {
     const ids = [...new Set([bikeHoverB, trailHlCat].filter((x) => x != null))];
-    for (const id of BIKE_HL_LAYERS) if (map.getLayer(id)) map.setFilter(id, ["in", ["get", "b"], ["literal", ids]]);
+    const lit = ["any", ["in", ["get", "b"], ["literal", ids]], ["in", ["get", "k"], ["literal", trailHoverCat ? BIKE_FILTERS[trailHoverCat] || BIKE_KINDS.map((d) => d.k) : []]]];
+    for (const id of BIKE_HL_LAYERS) if (map.getLayer(id)) map.setFilter(id, lit);
   }
   function refreshTrailPaint() {
     if (!map || !map.getLayer("trail-trail")) return;
-    const active = trailHoverCat ? new Set([...(TRAIL_CAT_LAYERS[trailHoverCat] || []), "trail-case"]) : null;
-    for (const id of TRAIL_LINE_LAYERS) {
-      if (!map.getLayer(id)) continue;
-      const baseO = trailBase(id, "line-opacity");
-      // a legend row: its kind stays, the other kinds fade; a chosen bike route: the rest fade;
-      // otherwise the lines follow the map's own fade (setNetDim)
-      const f = active ? (active.has(id) ? 1 : 0.2) : trailHlCat != null ? 0.3 : netDim;
-      map.setPaintProperty(id, "line-opacity", baseO * f);
-    }
-    if (map.getLayer("trail-labels")) {
-      const baseTO = trailBase("trail-labels", "text-opacity");
-      map.setPaintProperty("trail-labels", "text-opacity",
-        active ? (active.has("trail-labels") ? baseTO : baseTO * 0.2) : trailHlCat != null ? baseTO * 0.3 : baseTO * netDim);
-    }
+    // a chosen bike route: the rest fade; otherwise the lines follow the map's own fade (setNetDim)
+    const f = trailHlCat != null ? 0.3 : netDim;
+    for (const id of TRAIL_LINE_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", trailBase(id, "line-opacity") * f);
+    if (map.getLayer("trail-labels")) map.setPaintProperty("trail-labels", "text-opacity", trailBase("trail-labels", "text-opacity") * f);
     bikeHlFilter();
   }
   // Pointing at a bike line (the pointer handler asks on every move; the last answer of a move
@@ -12465,13 +12529,16 @@
     });
   }
   const setTrailHoverName = () => setBikeHover(null); // (older callers: the pointer left the map)
+  // Pointing at a kind in the bike key ("all": the whole network) lights its lines the way a bike line
+  // under the pointer lights, and everything else on the map fades by the same amount.
   function setBikeLegendHover(cat) {
-    if (!map || !map.getLayer("trail-trail") || trailHoverCat === cat) return;
+    if (!map || !map.getLayer("trail-trail")) return;
+    if (cat && (!enabled.has("trails") || matchMedia("(hover: none)").matches)) cat = null; // a finger only taps
+    if (trailHoverCat === cat) return;
     trailHoverCat = cat;
-    // Dim transit (and its vehicle badges) so the hovered kind reads clearly against the rest of the
-    // map, without hiding the streets it runs alongside.
-    setNetDim(cat ? 0.55 : ((trailHlCat != null || (selected && selected.type === "route")) ? 0.38 : 1));
-    refreshTrailPaint();
+    bikeHlFilter();
+    if (cat) { clearTimeout(hoverTimer); setHoverDim(BIKE_KIND_DIM); }
+    else if (hovDim.ids === BIKE_KIND_DIM) setHoverDim(null);
   }
   // Choose a bike route (its id in data/bikes.json), or none. Clears any route/stop selection first
   // so only one kind of line is ever focused at a time.
@@ -12930,7 +12997,7 @@
           showLens(null);
           map.getCanvas().style.cursor = "pointer";
           highlightStop(null);
-          tipShow("veh:" + vh.properties.id, `${badgeHTML(r)}<span class="tt"><b>${esc(routeTitle(r))}</b>${vesselLine(vh.properties.id)}<span class="vs-row">${vehicleLines(vh.properties.id, vh.properties.est)}</span></span>`, "", ev(e),
+          tipShow("veh:" + vh.properties.id, `${badgeHTML(r)}<span class="tt"><b>${esc(routeTitle(r))}</b>${vesselLine(vh.properties.id)}<span class="vs-row">${vehicleLines(vh.properties.id, vh.properties.est, true)}</span></span>`, "", ev(e),
             { on: (pt) => { const v = pickVehicle(pt); return !!v && v.properties.id === vh.properties.id; }, click: () => openVehicleFeature(vh) });
           return;
         }
@@ -13160,7 +13227,7 @@
     });
     map.on("movestart", () => {
       if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
-      cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions") focusOff(); highlightStop(null);
+      cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions" && !(snowHover && panelView === "home")) focusOff(); highlightStop(null); // (a snow label moves the map itself)
       setTrailHoverName(null);
     });
     // The map can turn under us: by the user's hand, or a route fitted to the screen (north-up). In

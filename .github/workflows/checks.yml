@@ -130,6 +130,7 @@ jobs:
               node tools/test_timetable_over.js      # past an agency's published timetable: routes stay, no departures
               node tools/test_stop_live_match.js  # each bus once on a stop page; a late train on its trip card
               node tools/test_snow_routes.js         # snow notices switch snow routing on; county layer mocked
+              node tools/test_highlights.js          # bike key, snow labels, how full a bus is, stops of two directions
               node tools/run_browser_check.js tools/mobile_check.js
           - suite: browser-4
             commands: |
