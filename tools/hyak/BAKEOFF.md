@@ -24,3 +24,16 @@ with another user's 30-core job) is the bottleneck: the GPUs sat at 0%. Bigger i
 thinking on task A; Qwen4 2.3K), so a sweep of the whole app runs about four times faster. Flint is the
 second opinion: when the two disagree on a finding, that finding needs a closer look.
 
+## Second comparison: telling real claims from false ones (Dec 24)
+
+41 claims about this repo with known answers (14 real, 27 false; `bakeoff2/`, one run each, on an A100 80 GB, Ollama 0.40.25):
+
+| Model | Real bugs kept | False alarms | Median / total time |
+|---|---|---|---|
+| `qwen4:35b-a3b-q4_K_M` | 7 of 14 | 1 of 27 | 19 s / 15 min |
+| `muse-glimmer-1.5:30b-q4_K` | 12 of 14 | 2 of 27 | 23 s / 18 min |
+
+Both answered all 41, with every quote and line right. The rule set beforehand was to switch only for clearly fewer false
+alarms, no real bugs lost and similar speed. Glimmer has one more false alarm, so **the default stays Qwen4**. But Qwen4
+drops half the real bugs when asked to disprove them (round 9: it threw out a real snow-notice bug), so Glimmer is the better
+candidate for that second pass; tried there on round 9's 124 claims (`r9g-no`).
