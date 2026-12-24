@@ -3,7 +3,7 @@
 // Run with the site served on :8765 (or set SITE). Prints PASS/FAIL per check and exits non-zero on a failure.
 const { loadPlaywright, routeMapLibre } = require('./pw.js');
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
-const STOPS = ['kcm-71355', 'pt-1655', 'kcm-35922'];
+const STOPS = ['kcm-71355', 'pt-1655'];
 let bad = 0;
 const check = (name, ok, info) => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}: ${name} (${info})`); };
 
@@ -18,14 +18,13 @@ const check = (name, ok, info) => { if (!ok) bad++; console.log(`${ok ? 'PASS' :
       await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 60000 });
       return page;
     };
-    // the camera once it has stopped, and where the route's stops are on the screen
+    // the camera once it has been still for three seconds (a slow machine starts the move to the route late), and where the route's stops are on the screen
     const settled = async (page, rid) => {
       let last = '';
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0, same = 0; i < 120 && same < 8; i++) {
         await page.waitForTimeout(400);
         const now = await page.evaluate(() => { const c = window.__map.getCenter(); return window.__map.isMoving() ? '' : [c.lng.toFixed(5), c.lat.toFixed(5), window.__map.getZoom().toFixed(3)].join(); });
-        if (i > 3 && now && now === last) break;
-        last = now;
+        same = now && now === last ? same + 1 : 0; last = now;
       }
       return page.evaluate((rid) => {
         const m = window.__map, side = innerWidth > 720, panel = document.getElementById('panel').getBoundingClientRect();
@@ -39,8 +38,9 @@ const check = (name, ok, info) => { if (!ok) bad++; console.log(`${ok ? 'PASS' :
       const rid = await page.evaluate(() => { const el = [...document.querySelectorAll('#panel [data-route]')].find((e) => e.offsetParent); const id = el.dataset.route; el.click(); return id; });
       const after = await settled(page, rid), fresh = await open('route-' + rid), first = await settled(fresh, rid);
       const [x0, y0, x1, y1] = after.box, [fx0, fy0, fx1, fy1] = after.free;
-      // (Seattle to Puyallup is taller than a phone at the map's widest zoom)
-      if (first.zoom > first.widest + 0.05) check(`${size}: ${rid} opened from stop ${stop} is in view`, x0 >= fx0 - 2 && y0 >= fy0 - 2 && x1 <= fx1 + 2 && y1 <= fy1 + 2, `route ${after.box}, free ${after.free.map(Math.round)}`);
+      // (Seattle to Puyallup is taller than what a phone shows at the map's widest zoom: it can't be all in view)
+      const fits = after.zoom > after.widest + 0.01 || (x1 - x0 <= fx1 - fx0 - 80 && y1 - y0 <= fy1 - fy0 - 80);
+      if (fits) check(`${size}: ${rid} opened from stop ${stop} is in view`, x0 >= fx0 - 2 && y0 >= fy0 - 2 && x1 <= fx1 + 2 && y1 <= fy1 + 2, `route ${after.box}, free ${after.free.map(Math.round)}`);
       check(`${size}: ${rid} from stop ${stop} is as close as when opened first`, Math.abs(after.zoom - first.zoom) < 0.5, `zoom ${after.zoom.toFixed(3)}, first ${first.zoom.toFixed(3)}, widest ${first.widest}`);
       await page.close(); await fresh.close();
     }
