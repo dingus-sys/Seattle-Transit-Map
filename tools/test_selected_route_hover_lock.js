@@ -56,6 +56,7 @@ const SCHED = {
 };
 const routeBadgesHTML = new Function("SCHED", "LINEIDX", "exactSchedSec", "esc", "isEveryday", "runDays", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary",
   `const nWord = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+   const planNextDay = (at) => at.day; // every day here is the one weekday
    ${serviceCode} ${routeBadgesMatch[0]} return routeBadgesHTML;`)(
   SCHED, { "metro-988": 0, "metro-e-line": 1 }, (p, i, start) => start, mockEnv.esc, mockEnv.isEveryday,
   runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
