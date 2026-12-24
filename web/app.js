@@ -9658,9 +9658,8 @@
 
   // earliest trip leaving position pos at or after t (trips of one pattern keep their order). Stop times are
   // kept as shares of the trip, a few hundredths of a second off: a change of exactly two minutes still counts
-  const TIME_SLACK_SEC = 0.5;
   function raptorEarliest(T, f, t) {
-    t -= TIME_SLACK_SEC;
+    t -= 0.5;
     const s0 = T.s0, du = T.du, n = s0.length;
     let lo = 0, hi = n;
     while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
@@ -9742,7 +9741,7 @@
             }
           }
           const need = pa + buffer;
-          if (trip >= 0 && need - TIME_SLACK_SEC > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
+          if (trip >= 0 && need - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
           let t2 = raptorEarliest(tt, f[pos], need);
           if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
           if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
