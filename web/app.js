@@ -9999,14 +9999,24 @@
 
   // seconds a change at stop s from one pattern's route to another's takes: the planner's own two
   // minutes, or more where the agency's feed asks for more (transfers.txt)
+  // The rules are indexed once a stop: this is asked for every stop of every route a search looks at.
   function minTransferSec(net, fromPat, pat, s) {
     const rules = SCHED.xferMap;
     if (!rules || !rules.size) return MIN_TRANSFER_SEC;
-    const sid = net.stopId[s];
-    let sec = MIN_TRANSFER_SEC;
-    for (const k of [sid + "|" + sid, "|" + sid, sid + "|", "|"]) {
-      for (const [ra, rb, t] of rules.get(k) || []) if ((ra < 0 || ra === fromPat.ri) && (rb < 0 || rb === pat.ri) && t > sec) sec = t;
+    const ra = fromPat.ri, rb = pat.ri, key = (a, b) => (a + 1) * 65536 + b + 1; // -1: any route
+    if (net.xferRules !== rules) {
+      net.xferRules = rules; net.xferStop = []; net.xferRoute = new Map();
+      for (const [a, b, t] of rules.get("|") || []) {
+        const k = key(a < 0 ? -1 : a, b < 0 ? -1 : b);
+        if (t > (net.xferRoute.get(k) || MIN_TRANSFER_SEC)) net.xferRoute.set(k, t);
+      }
     }
+    const sid = net.stopId[s];
+    const here = net.xferStop[s] ||= [sid + "|" + sid, "|" + sid, sid + "|"].flatMap((k) => rules.get(k) || []).filter((x) => x[2] > MIN_TRANSFER_SEC);
+    if (!here.length && !net.xferRoute.size) return MIN_TRANSFER_SEC;
+    let sec = MIN_TRANSFER_SEC;
+    for (const [a, b, t] of here) if ((a < 0 || a === ra) && (b < 0 || b === rb) && t > sec) sec = t;
+    if (net.xferRoute.size) for (const k of [key(ra, rb), key(ra, -1), key(-1, rb), key(-1, -1)]) sec = Math.max(sec, net.xferRoute.get(k) || 0);
     return sec;
   }
 
@@ -10110,6 +10120,7 @@
             const how = prevKind[s];
             if (how === 1 || how === 2) {
               buffer = MIN_TRANSFER_SEC;
+              if (trip >= 0 && pa + buffer - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue; // a longer change misses it too
               const r0 = prevSet[s];
               const viaStop = how === 1 ? s : pFrom[r0]?.[s];
               const fromPat = viaStop >= 0 ? net.pats[pPat[r0][viaStop]] : null;
