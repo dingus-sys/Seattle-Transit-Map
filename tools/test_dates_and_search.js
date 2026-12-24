@@ -60,7 +60,7 @@ test('a suspended route loses the trips that leave while it is out, not the ones
     ${cut('  function withoutCancelledRuns(', '\n  }\n')}\n  }\n return withoutCancelledRuns;`)(
     { byRoute: new Map([['r', [alert]]]) }, () => [alert], () => pacificAt(new Date(now)), (v) => new Date(v.slice(0, 16)), { current: live }, { patterns: [{ s: ['a'] }] }, {},
     Object.assign(function (x) { return new Date(x); }, { now: () => new Date(now).getTime(), UTC: Date.UTC }));
-  const T = new Map([[0, { s0: [11 * 3600 + 300, 11 * 3600 + 960], du: [600, 600] }]]);
+  const T = new Map([[0, { s0: [11 * 3600 + 300, 11 * 3600 + 960], du: [600, 600], raw: [0, 1], rawIx: null }]]);
   const net = { pats: [{ route: { id: 'r' }, f: [0, 1] }] }, today = { ymd: '20261230' };
   assert.deepEqual(run([])(T, net, today).get(0).s0, [11 * 3600 + 960]);
   assert.equal(run([])(T, net, { ymd: '20261231' }), T, 'tomorrow is not touched');
