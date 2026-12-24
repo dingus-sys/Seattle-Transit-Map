@@ -342,10 +342,11 @@
   // from it, its elevator or its car park leave it as it is (Dec 23: an elevator out of service at SR 520
   // & Evergreen Point hid every departure of six routes behind "Stop temporarily closed").
   // A detour, or "Route 62 will no longer serve stop #1530", takes away only the routes it names, so the
-  // stop is closed only when those are all it has.
+  // stop is closed only when those are all it has, in one notice or in several together.
   const stopNoticeState = (ids, routes) => {
     if (!alerts || !alerts.byStop) return "";
     let state = "";
+    const gone = new Set();
     for (const id of ids) {
       for (const a of alerts.byStop.get(id) || []) {
         if (!alertActive(a)) continue;
@@ -354,7 +355,9 @@
         if (k !== "stops" && k !== "detour") continue;
         const title = a.title || "";
         const itself = k === "stops" && !/\bRoutes?\s+\d/i.test(title.split(/\bstops?\b/i)[0]);
-        if (itself || (a.routes?.size && routes?.length && routes.every((x) => a.routes.has(x)))) return "closed";
+        if (itself) return "closed";
+        for (const x of a.routes || []) gone.add(x);
+        if (routes?.length && routes.every((x) => gone.has(x))) return "closed";
       }
     }
     return state;
@@ -2718,6 +2721,23 @@
     const doc = new DOMParser().parseFromString(String(h || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n"), "text/html");
     return (doc.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
   };
+  // WSF gives a bulletin only its publishing time. When it says "No service on Dec. 24", that day is when it holds
+  // ([start, end] in seconds), so the route isn't struck out two days early.
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function bulletinDays(title, published) {
+    const re = /\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b(?:\s*(?:-|–|to|through|and|&)\s*(\d{1,2})\b(?!:|\s*[ap]\.?m))?/gi;
+    const days = [...title.matchAll(re)].flatMap((m) => [m[2], m[3]].filter(Boolean).map((d) => [MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), +d]));
+    if (!days.length) return null;
+    const from = pacificAt(new Date(published)).ymd, y = +from.slice(0, 4), m0 = +from.slice(4, 6) - 1;
+    const at = ([m, d], more) => {
+      const day = new Date(Date.UTC(y + (m < m0 - 6 ? 1 : m > m0 + 6 ? -1 : 0), m, d + more)).toISOString().slice(0, 10);
+      return wallToInstant(`${day}T00:00`).getTime() / 1000;
+    };
+    const start = at(days[0], 0), end = at(days[days.length - 1], 1) - 1;
+    if (/\b(until|through|thru)\s+\w+\.?\s+\d/i.test(title) && days.length === 1) return [published / 1000, end];
+    if (/\b(starting|beginning|effective|from|since|as of)\b/i.test(title) && days.length === 1) return [start, 0];
+    return end >= start ? [start, end] : null;
+  }
   function wsfAlerts(list, now) {
     const out = [];
     for (const b of list || []) {
@@ -2734,8 +2754,9 @@
       // a bulletin that names no route this map has is still the ferry system's news: keep it with the agency
       const desc = stripHTML(b.BulletinText || b.HomepageAlertText || "");
       const scope = alertScope([{ route: "wsf" }], 0, title, desc);
+      const days = scope.kind === "route" ? bulletinDays(title, wsfDate(b.PublishDate)) : null;
       out.push({ id: `95:${b.BulletinID}`, agency: "95", title, desc, url: "https://wsdot.wa.gov/travel/washington-state-ferries",
-        level: alertLevel(title + " " + desc, 0, scope), scope, start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
+        level: alertLevel(title + " " + desc, 0, scope), scope, start: days ? days[0] : Math.round(wsfDate(b.PublishDate) / 1000), end: days ? days[1] : 0, routes: new Set(ids), stops: new Set(),
         agencyWide: !ids.length });
     }
     return out;
@@ -3026,8 +3047,11 @@
   }
   function cancelledAt(r, stopName, sec) {
     if (!r || sec == null || !alerts.byRoute) return null;
+    // the notice has to hold when the bus leaves, not when the card is opened: at 11:55 PM, last night's
+    // cancelled 12:00 AM trip isn't the one leaving in five minutes
+    const leaves = Date.now() / 1000 + ((sec - pacificNow().secs + 600) % 86400 + 86400) % 86400 - 600;
     for (const a of routeAlerts(r.id)) {
-      if (!tripCancellation(a) || !alertActive(a)) continue;
+      if (!tripCancellation(a) || !alertActive(a, leaves)) continue;
       for (const x of a.scope.trips || []) {
         if (cancellationTimeMatches(x.t, sec) && cancellationStopMatches(x.from, stopName)) return a;
       }
@@ -5822,44 +5846,97 @@
 
   // ---------------------------------------------------------------- toast, favorites & sharing
   const FAVS_KEY = "stm_favs_v2";
-  function getFavs() {
+  function readFavs() {
     try {
       const raw = localStorage.getItem(FAVS_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
       return {
         routes: Array.isArray(parsed.routes) ? parsed.routes : [],
         stops: Array.isArray(parsed.stops) ? parsed.stops : [],
+        at: Object.assign(Object.create(null), parsed.at),
         // a damaged record must not stop the page from starting
         trips: Array.isArray(parsed.trips) ? parsed.trips.filter((t) => [t?.orig, t?.dest].every((e) => e && (e.isLocation || (Number.isFinite(e.lat) && Number.isFinite(e.lon))))) : [],
       };
     } catch {
-      return { routes: [], stops: [], trips: [] };
+      return { routes: [], stops: [], at: Object.create(null), trips: [] };
     }
   }
   function saveFavs(f) {
     try { localStorage.setItem(FAVS_KEY, JSON.stringify(f)); } catch {}
   }
+  const favStopPlace = (s) => [s.name, s.lat, s.lon];
+  const favStopName = (name) => name.toLowerCase().replace(/\s/g, "");
+  function findFavStop([name, lat, lon]) {
+    const key = favStopName(name);
+    let best = null, meters = 60;
+    for (const s of [...STOPS.stops, ...STOPS.stations]) {
+      if (favStopName(s.name) !== key) continue;
+      const d = distMeters(lat, lon, s.lat, s.lon);
+      if (d <= meters) { best = s; meters = d; }
+    }
+    return best;
+  }
+  function resolveFavStops(f) {
+    const shown = new Map(f.stops.map((id) => [id, id]));
+    if (!STOPS) return shown;
+    const moved = new Map();
+    let changed = false;
+    for (const id of shown.keys()) {
+      const s = Object.hasOwn(stopIndex, id) ? stopIndex[id] : null;
+      const at = f.at[id];
+      if (!Array.isArray(at) || typeof at[0] !== "string" || !Number.isFinite(at[1]) || !Number.isFinite(at[2])) {
+        if (s) { f.at[id] = favStopPlace(s); changed = true; }
+      } else if (!s || distMeters(at[1], at[2], s.lat, s.lon) > 250) {
+        const next = findFavStop(at);
+        if (next) { shown.set(id, next.id); moved.set(id, next); }
+        else shown.delete(id); // keep the old place so a later feed can recover it
+      }
+    }
+    // A recovered stop can use an id still needed by an unresolved favorite.
+    const held = new Set(f.stops.filter((id) => !shown.has(id)));
+    for (const id of held) {
+      for (const [old, next] of moved) if (next.id === id) held.add(old);
+    }
+    const remapped = [...moved].filter(([id]) => !held.has(id));
+    if (remapped.length) {
+      const savedId = (id) => held.has(id) ? id : moved.get(id)?.id ?? id;
+      for (const [id] of remapped) delete f.at[id];
+      for (const [, next] of remapped) f.at[next.id] = favStopPlace(next);
+      f.stops = [...new Set(f.stops.map(savedId))];
+      saveFavs(f);
+      return new Map([...shown].map(([id, current]) => [savedId(id), current]));
+    }
+    if (changed) saveFavs(f);
+    return shown;
+  }
+  function getFavs() {
+    const f = readFavs();
+    return { ...f, stops: [...new Set(resolveFavStops(f).values())] };
+  }
   // a stop two agencies share has two ids (kcm-64650 is kcm-64980): saved under either, it is one stop
-  const favIndex = (type, list, id) => list.findIndex((x) => x === id || (type === "stop" && stopIndex[x] && stopIndex[x] === stopIndex[id]));
+  const sameFavStop = (a, b) => a === b || (stopIndex[a] && stopIndex[a] === stopIndex[b]);
   function isFav(type, id) {
-    const f = getFavs();
-    return favIndex(type, f[type === "route" ? "routes" : "stops"] || [], id) >= 0;
+    return type === "route" ? readFavs().routes.includes(id) : getFavs().stops.some((x) => sameFavStop(x, id));
   }
   function toggleFav(type, id) {
-    const f = getFavs();
+    const f = readFavs();
     const key = type === "route" ? "routes" : "stops";
-    const list = f[key] || [];
-    const idx = favIndex(type, list, id);
-    let added = false;
-    if (idx >= 0) {
-      list.splice(idx, 1);
+    const remove = new Set();
+    if (type === "route") {
+      if (f.routes.includes(id)) remove.add(id);
+    } else {
+      for (const [saved, shown] of resolveFavStops(f)) if (sameFavStop(shown, id)) remove.add(saved);
+    }
+    const added = !remove.size;
+    if (!added) {
+      f[key] = f[key].filter((x) => !remove.has(x));
+      if (key === "stops") for (const saved of remove) delete f.at[saved];
       showToast("Removed from favorites");
     } else {
-      list.push(id);
-      added = true;
+      if (!f[key].includes(id)) f[key].push(id);
+      if (key === "stops" && stopIndex[id]) f.at[id] = favStopPlace(stopIndex[id]);
       showToast("Saved to favorites");
     }
-    f[key] = list;
     saveFavs(f);
     if (specialFilter === "favs") {
       refreshStations();
@@ -5875,7 +5952,7 @@
     return Boolean(orig && dest) && favTripIndex(getFavs().trips || [], orig, dest) >= 0;
   }
   function toggleFavTrip(orig, dest, it) {
-    const f = getFavs();
+    const f = readFavs();
     const trips = f.trips || [];
     const idx = favTripIndex(trips, orig, dest);
     let added = false;
@@ -5903,7 +5980,7 @@
     return added;
   }
   function removeFavTrip(id) {
-    const f = getFavs();
+    const f = readFavs();
     f.trips = (f.trips || []).filter((t) => t.id !== id);
     saveFavs(f);
     showToast("Saved trip removed");
@@ -8007,10 +8084,12 @@
   }
   // a station's name without the words for what it is: "Kent Station" means Kent Sounder Station, not Kent Des Moines
   function plainStation(n) { return n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim(); }
+  // what was typed, the way names are written: "#7002" is stop 7002, "3rd Ave and Pike St" is "3rd Ave & Pike St"
+  const asNamed = (q) => q.toLowerCase().replace(/#\s*(?=\d)/g, "").replace(/\s+and\s+/g, " & ").replace(/\s+/g, " ").trim();
   function search(q) {
-    q = q.trim().toLowerCase();
+    q = asNamed(q);
     if (!q) { const empty = []; empty.related = []; return empty; }
-    const words = q.split(/\s+/), scored = [], relatedScored = [];
+    const words = q.split(" ").filter((w, i, all) => w !== "&" || all.length === 1), scored = [], relatedScored = [];
     const implied = (it, w) => (it.kind === "station" && (/^(station|stations|stn|sta)$/.test(w) || (it.s.kind === "ferry" && /^(ferry|terminal|dock)$/.test(w))))
       || (it.kind === "stop" && /^(stop|bus)$/.test(w));
     const namesKind = words.some((w) => /^(station|stn|sta|terminal)$/.test(w));
@@ -9675,9 +9754,16 @@
     const ymd = planningTime.ymd;
     const midnight = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6));
     let filtered = T;
+    const out = new Map(); // route → suspended, as its card says
+    const suspended = (r) => { if (!out.has(r.id)) out.set(r.id, isRouteSuspended(r)); return out.get(r.id); };
     for (const [pi, tt] of T) {
       const pat = net.pats[pi];
       const matches = [];
+      if (ymd === today && suspended(pat.route)) {
+        if (filtered === T) filtered = new Map(T);
+        filtered.delete(pi);
+        continue;
+      }
       for (const a of routeAlerts(pat.route.id)) {
         if (!tripCancellation(a)) continue;
         for (const x of a.scope.trips || []) {
@@ -11434,7 +11520,7 @@
   }
 
   function searchLocalStopsAndPois(q) {
-    q = q.trim().toLowerCase();
+    q = asNamed(q);
     if (!q) return [];
     const items = search(q);
     const results = [];
@@ -11466,7 +11552,8 @@
     const bare = q.replace(/\s+(station|stn|sta|terminal|stop)$/, "").trim() || q;
     const rank = (r) => {
       const n = (r.name || "").toLowerCase(), k = r.kind === "station" ? bare : q;
-      return n === k || (r.kind === "station" && plainStation(n) === k) ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
+      // "SeaTac Airport" is the station "SeaTac/Airport", before the bus bays that start with it
+      return n === k || (r.kind === "station" && [n, plainStation(n)].some((x) => x === k || x.replace(/\//g, " ") === k)) ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
     };
     return results.map((r, i) => [rank(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]).slice(0, 5);
   }

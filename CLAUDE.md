@@ -121,6 +121,8 @@ node tools/test_offline_keep.js               # 4 checks: a street block saved w
 node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock change; saved trips (late location, same
                                               #   trip from elsewhere); the timetable's 3-6 AM banner
 node tools/test_run_days.js                   # 17 checks: day labels fit the timetable; a ferry notice's "Friday" isn't Friday Harbor
+node tools/test_dates_and_search.js           # ferry bulletin days, midnight cancellations, two detours at a stop, typed searches
+node tools/test_saved_stops.js                # saved stops keep name and place (`at`), so a renumbered id isn't another stop
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
 node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
