@@ -24,8 +24,8 @@ runs:
       shell: bash
       run: |
         mkdir -p /tmp/pages && ln -sfn "$PWD/site" /tmp/pages/Seattle-Transit-Map
-        nohup python3 -m http.server -d site 8765 > /tmp/http-root.log 2>&1 &
-        nohup python3 -m http.server -d /tmp/pages 8766 > /tmp/http-prefix.log 2>&1 &
+        nohup python3 tools/serve.py site 8765 > /tmp/http-root.log 2>&1 &
+        nohup python3 tools/serve.py /tmp/pages 8766 > /tmp/http-prefix.log 2>&1 &
         # wait until both answer with the page, rather than a fixed sleep
         for i in $(seq 1 60); do
           curl -sf -o /dev/null http://127.0.0.1:8765/index.html \

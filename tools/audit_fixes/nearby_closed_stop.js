@@ -76,6 +76,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     }
 
     // a notice that arrives while the list is open shows at once
+    await page.context().close(); // a map nobody looks at still draws, and slows the next one
     const late = await open();
     await locate(late);
     await closeStop(late, target.stop);
@@ -84,6 +85,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     expect(!now.rows.length && /Stop temporarily closed/.test(now.text), `a notice that arrived later is not shown: ${now.text}`);
 
     // one closed platform does not close the whole station
+    await late.context().close();
     const station = await open({ latitude: 47.6116, longitude: -122.3368 });
     await locate(station);
     const open3 = await cards(station);
