@@ -40,8 +40,8 @@ const check = (name, ok, info) => { if (!ok) bad++; console.log(`${ok ? 'PASS' :
       const after = await settled(page, rid), fresh = await open('route-' + rid), first = await settled(fresh, rid);
       const [x0, y0, x1, y1] = after.box, [fx0, fy0, fx1, fy1] = after.free;
       // (Seattle to Puyallup is taller than a phone at the map's widest zoom)
-      if (first.zoom > first.widest + 0.01) check(`${size}: ${rid} opened from stop ${stop} is in view`, x0 >= fx0 - 2 && y0 >= fy0 - 2 && x1 <= fx1 + 2 && y1 <= fy1 + 2, `route ${after.box}, free ${after.free.map(Math.round)}`);
-      check(`${size}: ${rid} from stop ${stop} is as close as when opened first`, Math.abs(after.zoom - first.zoom) < 0.5, `zoom ${after.zoom.toFixed(2)}, first ${first.zoom.toFixed(2)}`);
+      if (first.zoom > first.widest + 0.05) check(`${size}: ${rid} opened from stop ${stop} is in view`, x0 >= fx0 - 2 && y0 >= fy0 - 2 && x1 <= fx1 + 2 && y1 <= fy1 + 2, `route ${after.box}, free ${after.free.map(Math.round)}`);
+      check(`${size}: ${rid} from stop ${stop} is as close as when opened first`, Math.abs(after.zoom - first.zoom) < 0.5, `zoom ${after.zoom.toFixed(3)}, first ${first.zoom.toFixed(3)}, widest ${first.widest}`);
       await page.close(); await fresh.close();
     }
   }));

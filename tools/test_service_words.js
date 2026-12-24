@@ -84,7 +84,7 @@ test('Sound Transit 547 shows its one stretch overnight in the badge, tile and F
   const windows = 'Midnight – 5:20 AM';
   assert.equal(hours(badges), windows);
   assert.equal(word(tiles, /class="v sm">(.*?)<\/span>/), windows);
-  assert.match(table, /First \/ last<\/th><td>Midnight – 5:20\sAM<\/td>/);
+  assert.match(table, /First \/ last<\/th><td class=\"sched-windows\"><span>Midnight\s– 5:20\sAM<\/span><\/td>/);
 });
 test('RapidRide E keeps 24 hours and the crescent icon', () => {
   const { badges, table } = real('metro-e-line', 'weekday');
@@ -97,6 +97,9 @@ test('Monorail Today and NOW appear on a sample weekday and disappear on Christm
   const { table } = real('monorail-monorail', '20261225');
   assert.deepEqual(todayMarks(table), [false, '']);
   assert.match(table, /No service today/);
+});
+test('Route 65, with over two hours between buses before morning, is not called 24 hours', () => {
+  for (const day of ['weekday', 'saturday', 'sunday']) assert.doesNotMatch(real('metro-65', day).badges, /24 hours/);
 });
 test('Clallam 40 has one Saturday trip and weekday trips outside rush hour', () => {
   assert.equal(headway(real('clallam-40', 'saturday').badges), '1 trip a day');
@@ -122,12 +125,12 @@ function fixture(trips, row, options = {}) {
 const row = (trips, fields = {}) => ({ trips: trips.length, first: '5:20 AM', last: '12:00 AM', ...fields });
 const hourly = Array.from({ length: 24 }, (_, h) => trip(h));
 
-test('a same-direction gap of exactly 2½ hours, including at midnight, rules out 24 hours', () => {
-  const times = hourly.slice(0, -1).map((t, i) => i === 0 ? trip(0, 30) : t);
+test('a same-direction gap of exactly two hours, including at midnight, rules out 24 hours', () => {
+  const times = hourly.slice(0, -1);
   const opposite = [trip(22, 30, 1), trip(23, 30, 1)];
   assert.match(hours(fixture(hourly, row(hourly)).badges), /^24 hours/);
   assert.doesNotMatch(hours(fixture([...times, ...opposite], row(times)).badges), /24 hours/);
-  times[0] = trip(0, 29);
+  times[22] = trip(22, 1);
   assert.match(hours(fixture(times, row(times)).badges), /^24 hours/);
 });
 test('a single midnight departure can be its own window', () => {

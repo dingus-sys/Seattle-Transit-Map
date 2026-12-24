@@ -6145,6 +6145,9 @@
 
   const serviceDays = new WeakMap(), serviceStops = new WeakMap();
   const SERVICE_GAP = 2.5 * 3600;
+  // "24 hours" is for routes that never leave a rider waiting two hours: the all-night ones run at least every 90
+  // minutes, while the 65, 67, 124, 160 and the weekday H Line stop for over two hours before morning.
+  const ALL_NIGHT_GAP = 2 * 3600;
   function routeDayTrips(r, day) {
     const list = SCHED?.days[day];
     if (!list) return [];
@@ -6183,10 +6186,10 @@
 
   function serviceHours(trips) {
     const allNight = serviceDepartures(trips).some((times) => {
-      if (times.length * SERVICE_GAP <= 86400) return false;
+      if (times.length * ALL_NIGHT_GAP <= 86400) return false;
       const clock = times.map((t) => t % 86400).sort((a, b) => a - b);
-      return clock[0] + 86400 - clock[clock.length - 1] < SERVICE_GAP
-        && clock.every((t, i) => !i || t - clock[i - 1] < SERVICE_GAP);
+      return clock[0] + 86400 - clock[clock.length - 1] < ALL_NIGHT_GAP
+        && clock.every((t, i) => !i || t - clock[i - 1] < ALL_NIGHT_GAP);
     });
     if (allNight) return { allNight, windows: [] };
     const windows = [];
@@ -7520,7 +7523,8 @@
       if (!s) return `<td class="none">No service</td>`;
       const { allNight, windows } = serviceHours(routeDayTrips(r, d));
       if (allNight) return `<td>24 hours</td>`;
-      if (windows.length) return `<td>${windows.map((t) => esc(capFirst(t))).join("<br>")}</td>`;
+      // (a line may break after the dash, never inside a time)
+      if (windows.length) return `<td class="sched-windows">${windows.map((t) => `<span>${esc(capFirst(t)).replace(/ (AM|PM|–)/g, "\u00a0$1")}</span>`).join("")}</td>`;
       return `<td>${s.first.replace(" ", " ")}<br>${s.last.replace(" ", " ")}</td>`;
     }).join("");
 

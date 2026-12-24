@@ -927,6 +927,9 @@ table.sched td { font-size: var(--fs-footnote); font-weight: 500; vertical-align
   table.sched th, table.sched td { padding: 6px 4px; font-size: var(--fs-caption); }
   table.sched th[scope="row"] { font-size: var(--fs-footnote); }
 }
+table.sched td.sched-windows { white-space: normal; }
+table.sched td.sched-windows span { display: block; }
+table.sched td.sched-windows span + span { margin-top: 5px; }
 table.sched td.none { color: var(--muted); font-weight: 400; }
 table.sched td.good { color: var(--good); font-weight: 650; }
 
