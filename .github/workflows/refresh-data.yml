@@ -1,10 +1,15 @@
 name: Refresh transit data
 
-# Rebuilds routes, stops, schedules and the bundled network from the latest
-# agency feeds every Monday, and commits the result (which re-publishes the site).
+# Rebuilds routes, stops, schedules and the bundled network from the latest agency feeds, and
+# commits the result (which re-publishes the site). Scheduled every day: the first run rebuilds only
+# if a feed changed or the data is 7 days old (tools/feeds_changed.py); the two later runs do nothing
+# unless the one before them failed, and then rebuild. An issue is opened when the third fails.
+# Cron is in UTC. The three times are written again below (the gate and the report job).
 on:
   schedule:
-    - cron: "17 11 * * 1"   # Mondays, 4:17 AM Pacific (standard time)
+    - cron: "17 11 * * *"   # 3:17 AM Seattle in winter, 4:17 in summer
+    - cron: "17 15 * * *"   # first retry: 7:17 AM / 8:17 AM
+    - cron: "17 19 * * *"   # last retry: 11:17 AM / 12:17 PM
   workflow_dispatch:
     inputs:
       today:
@@ -17,8 +22,80 @@ permissions:
   actions: write
   issues: write
 
+# scheduled runs wait for one another, so a retry sees how the run before it ended; a manual run
+# has a group of its own and never waits
+concurrency:
+  group: ${{ github.event_name == 'schedule' && 'refresh-scheduled' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  # Whether to rebuild at all, and what the feed servers give right now.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.gate.outputs.mode == 'full' || steps.feeds.outputs.build == 'true' }}
+      state: ${{ steps.feeds.outputs.state }}
+    steps:
+      # mode: skip (an earlier run today did the job), check (build if something changed), full (build)
+      - name: What is this run for?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          mode=full
+          if [ "$EVENT" = schedule ]; then
+            mode=check
+            if [ "$CRON" != "17 11 * * *" ]; then
+              today=$(date -u +%Y-%m-%d)
+              # how the latest finished scheduled run of today ended
+              if last=$(gh run list --workflow refresh-data.yml --event schedule --branch main --limit 20 \
+                  --json databaseId,status,conclusion,createdAt \
+                  --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .status == \"completed\" and (.createdAt | startswith(\"$today\")))] | sort_by(.createdAt) | last | .conclusion // \"none\""); then
+                case "$last" in
+                  success) mode=skip ;;
+                  none) mode=check ;;   # the earlier runs never happened: stand in for the first
+                  *) mode=full ;;
+                esac
+              else
+                echo "::warning::could not list today's earlier runs; checking the feeds instead"
+              fi
+            fi
+          fi
+          echo "mode: $mode"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      # only main records what it was built from; a manual run on a branch goes straight to the build
+      - uses: actions/checkout@v4
+        if: github.ref_name == 'main' && steps.gate.outputs.mode != 'skip'
+      - uses: actions/setup-python@v5
+        if: github.ref_name == 'main' && steps.gate.outputs.mode != 'skip'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+        if: github.ref_name == 'main' && steps.gate.outputs.mode != 'skip'
+      - name: Have the feeds changed?
+        id: feeds
+        if: github.ref_name == 'main' && steps.gate.outputs.mode != 'skip'
+        env:
+          TRANSIT_TODAY: ${{ inputs.today }}
+          MODE: ${{ steps.gate.outputs.mode }}
+        run: |
+          if [ "$MODE" = full ]; then
+            python tools/feeds_changed.py --force
+          else
+            python tools/feeds_changed.py
+          fi
+
   refresh:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     # street matching takes ~11 min and the graph build ~30 for the Bellingham-Olympia region;
     # 40 minutes left no room
@@ -27,6 +104,8 @@ jobs:
       TRANSIT_CACHE: ${{ github.workspace }}/.cache
       # feed picks and sample days follow the Seattle date, not the runner's UTC clock
       TRANSIT_TODAY: ${{ inputs.today }}
+      # each feed's newest copy that read cleanly, carried from run to run as an artifact
+      TRANSIT_LAST_GOOD: ${{ github.workspace }}/last-good-feeds
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,6 +116,28 @@ jobs:
         with:
           node-version: "22"
       - run: pip install -r requirements.txt
+      # only artifacts uploaded by a run of this repository's main (a fork's branch can be called main too)
+      - name: Restore the last good copies of the feeds
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$TRANSIT_LAST_GOOD"
+          if ! ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=feeds-last-good&per_page=100" \
+              --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | reverse | .[:3][].id'); then
+            echo "::warning title=Last good feeds::could not list the stored copies; building without them"
+            exit 0
+          fi
+          for id in $ids; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/last-good.zip" \
+                && unzip -ojq "$RUNNER_TEMP/last-good.zip" '*.zip' -d "$TRANSIT_LAST_GOOD"; then
+              echo "restored artifact $id"; ls -l "$TRANSIT_LAST_GOOD"
+              exit 0
+            fi
+            echo "::warning title=Last good feeds::artifact $id could not be restored"
+            rm -f "$TRANSIT_LAST_GOOD"/*.zip
+          done
+          echo "::warning title=Last good feeds::no stored copies; building without them"
       - run: python tools/check_repair.py
       - run: python pipeline/build_all.py --no-tiles --fresh
       - run: python pipeline/build_site.py
@@ -52,11 +153,28 @@ jobs:
           node tools/ribbon_check.js
           node tools/test_routing_engine.js
           node tools/stress_test_routing.js
+      # reached only when every check above passed; a copy that failed its own check was never stored
+      - name: Keep the last good copies for later runs
+        if: github.ref_name == 'main'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: feeds-last-good
+          path: last-good-feeds/*.zip
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: warn
+          overwrite: true
       - name: Commit updated data
         run: |
           git config user.name "transit-data-bot"
           git config user.email "transit-data-bot@users.noreply.github.com"
           git add site
+          # what the feed servers gave when this data was built (the next daily check compares with it)
+          if [ -n "$FEEDS_STATE" ]; then
+            printf '%s\n' "$FEEDS_STATE" > pipeline/feeds_built.json
+            git add pipeline/feeds_built.json
+          fi
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Refresh transit data $(TZ=America/Los_Angeles date +%Y-%m-%d)"
           built_from=$(git rev-parse HEAD~1)
@@ -87,12 +205,29 @@ jobs:
           gh workflow run pages.yml --ref main
         env:
           GH_TOKEN: ${{ github.token }}
+          FEEDS_STATE: ${{ needs.check.outputs.state }}
+
+  # a manual run reports at once; a scheduled one only when the day's last try failed
+  report:
+    needs: [check, refresh]
+    if: failure() && github.ref_name == 'main' && (github.event_name != 'schedule' || github.event.schedule == '17 19 * * *')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
       - name: Report refresh failure without pushing broken data
-        if: failure() && github.ref_name == 'main'
-        run: |
-          gh issue create \
-            --title "Weekly transit data refresh failed ($(date -u +%Y-%m-%d))" \
-            --body "Automated refresh failed verification before pushing to \`main\`. Inspect run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}." \
-            || true
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if ! open=$(gh issue list --state open --limit 500 --json title \
+              --jq '[.[] | select(.title | test("transit data refresh failed"; "i"))] | length'); then
+            echo "::warning::could not list the open issues; not opening one"
+            exit 0
+          fi
+          if [ "$open" != 0 ]; then echo "an issue about this is already open"; exit 0; fi
+          gh issue create \
+            --title "Transit data refresh failed ($(date -u +%Y-%m-%d))" \
+            --body "Automated refresh failed before its data reached \`main\`. Inspect run $RUN_URL." \
+            || echo "::warning::could not open the issue"
