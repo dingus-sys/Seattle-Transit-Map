@@ -1526,6 +1526,31 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
+def stops_along(pts, stops):
+    """How far along a path (points in meters) each of these stops is, in order, and how far off it."""
+    pts = np.asarray(pts, float)
+    a, b = pts[:-1], pts[1:]
+    ab = b - a
+    L = np.hypot(ab[:, 0], ab[:, 1])
+    cum = np.concatenate([[0], np.cumsum(L)])
+    d, off, last = [], [], 0.0
+    for p in stops:
+        t = np.clip(((np.asarray(p) - a) * ab).sum(1) / np.maximum(L ** 2, 1e-9), 0, 1)
+        dist = np.hypot(*(a + ab * t[:, None] - p).T)
+        along = cum[:-1] + t * L
+        okm = along >= last - 1
+        if not okm.any():
+            d.append(last)
+            off.append(float(math.dist(pts[-1], p)))
+            continue
+        best = dist[okm].min()
+        i = np.where(okm & (dist <= best + 20))[0][0]  # earliest good match, so loops don't skip ahead
+        last = max(last, float(along[i]))
+        d.append(last)
+        off.append(float(best))
+    return d, off
+
+
 def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, off=None, idle=frozenset()):
     """Timetable for estimated vehicle positions.
 
@@ -1634,26 +1659,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
                 pat_index[key] = None
                 geo_base[gkey] = None
                 continue
-            a, b = pts[:-1], pts[1:]
-            ab = b - a
-            L = np.hypot(ab[:, 0], ab[:, 1])
-            cum = np.concatenate([[0], np.cumsum(L)])
-            d, last = [], 0.0
-            for sid in stops_t:
-                p = np.array(coord[sid])
-                t = np.clip(((p - a) * ab).sum(1) / np.maximum(L ** 2, 1e-9), 0, 1)
-                proj = a + ab * t[:, None]
-                dist = np.hypot(*(proj - p).T)
-                along = cum[:-1] + t * L
-                okm = along >= last - 1
-                if not okm.any():
-                    d.append(last)
-                    continue
-                best = dist[okm].min()
-                cand = np.where(okm & (dist <= best + 20))[0]  # earliest good match, so loops don't skip ahead
-                i = cand[0]
-                last = max(last, float(along[i]))
-                d.append(last)
+            d, _ = stops_along(pts, [coord[sid] for sid in stops_t])
             lonlat = [[round(x / KX + LON0, 5), round(y / KY + LAT0, 5)] for x, y in pts]
             pat_index[key] = len(pat_out)
             geo_base[gkey] = len(pat_out)

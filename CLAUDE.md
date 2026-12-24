@@ -179,7 +179,9 @@ secrets or the Pages API (the proxy blocks them); check the live page with `curl
 
 **Pipeline** (`pipeline/`, run in this order by `build_all.py`): `build_basemap` (tiles and fonts)
 then `process_gtfs` (routes, stops, schedules) then `build_areas` (DART, Access, Flex) then
-`match_shapes` (snaps every bus and streetcar shape onto the real street network with an HMM)
+`match_shapes` (snaps every bus and streetcar shape onto the real street network with an HMM; Everett
+Transit's shapes are only its stops joined by straight lines, `guesses`, and are routed along the streets)
+then `street_paths` (gives such a route's timetable trips the matched path, so its live buses stay on the street)
 then `build_graph` (the shared-corridor network, `site/data/network.json`) then `tidy_junctions`,
 `repair_network` (remaining source-path omissions and 2 m simplification; an out-and-back restored
 as a flat loop, e.g. Island Transit 4 out to Troxell Rd, becomes a dead-end stub: `open_skinny_loops`;
@@ -367,7 +369,11 @@ max(30 min, half the trip) of the fastest, one card per route sequence, tagged F
 transfers / Least walking ("Best" when one wins all three). Later departures of the same ride (same
 routes and stops) are one card with "Leave in 29 min · 9:23 PM" buttons (`groupTripRuns`; `runOf`
 is the run a card shows); a card's departure and live time are its own trip's, matched by the
-agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Arrive-by (`planArriveBy`) binary-searches
+agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Staying aboard (`stays` in `raptorSearch`) is kept apart from each stop's best arrival, so another line
+getting there seconds earlier doesn't put the rider off the vehicle (Dec 24: the 24 goes on as the 124).
+Stations carry each platform's own place (`at` in stops.json) for walks; changes allow half a second of
+rounding. `tools/planner_vs_gtfs.py` checks 142 trips against its own search of the raw GTFS files.
+Arrive-by (`planArriveBy`) binary-searches
 the departure (earliest arrival only grows with it) for the latest one that still arrives in time,
 then plans from there and a little earlier so each way of going shows at its latest departure.
 No estimated times: a trip the timetable doesn't run is never offered. 5-70 ms per plan, so it
@@ -474,7 +480,7 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   `xfer` = agency minimum transfer times (transfers.txt). The page indexes both in `buildDepIndex`.
 - A route is on the map if any trip runs on any date within 120 days, not just the three sample days.
 - `data/water.json` (`build_water.py`, from the z11 base-map tiles) is a ~100 m picture of the water; the page
-  refuses walks (direct, to/from stops, between stops) whose line runs over water for more than 450 m.
+  refuses walks (direct, to/from stops, between stops) whose line runs over water for more than 140 m (`WATER_WALK_MAX_M`).
 - Arrive-by never returns a departure before now (`tooSoon`), and searches the evening before midnight
   (`raptorTrips(..., from)` keeps the previous day's trips back to the search start).
 - Stops are kept only inside REGION (no pad): the network is clipped there, so a stop beyond it sat hundreds of
