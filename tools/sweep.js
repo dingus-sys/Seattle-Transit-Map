@@ -179,7 +179,7 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
     const t = await page.locator('.hero h2').innerText().catch(() => '');
     if (!/Westlake/.test(t)) console.log('station click debug:', await page.evaluate(() => ({ popup: document.querySelector('.maplibregl-popup')?.textContent?.slice(0, 80) || null, hash: location.hash })));
     check('clicking a station opens its card', /Westlake/.test(t), t);
-    check('station lists nearby buses', /short walk/.test(await page.locator('.view').innerText()));
+    check('station lists nearby transfers', /nearby transfers/i.test(await page.locator('.view').innerText()));
   } else check('station visible to click', false);
 
   // theme cycle
