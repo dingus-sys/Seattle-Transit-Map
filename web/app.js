@@ -9046,17 +9046,20 @@
     if (target.dataset.qtime) {
       const q = target.dataset.qtime;
       let newH = curDate.getHours(), newM = curDate.getMinutes();
+      let onDate = curDate;
       if (q === "now") {
-        const now = wallNow();
-        newH = now.getHours();
-        newM = Math.ceil(now.getMinutes() / 5) * 5;
-        if (newM >= 60) { newH = (newH + 1) % 24; newM = 0; }
+        // "Now" is today's date too: just before midnight the default time is already tomorrow's.
+        // Minute 60 rolls over into the next hour, and the next day.
+        onDate = wallNow();
+        newH = onDate.getHours();
+        newM = Math.ceil(onDate.getMinutes() / 5) * 5;
       } else if (q === "8:00 AM") { newH = 8; newM = 0; }
       else if (q === "12:00 PM") { newH = 12; newM = 0; }
       else if (q === "5:30 PM") { newH = 17; newM = 30; }
       else if (q === "9:00 PM") { newH = 21; newM = 0; }
 
-      const newDate = new Date(curDate.getFullYear(), curDate.getMonth(), curDate.getDate(), newH, newM);
+      const newDate = new Date(onDate.getFullYear(), onDate.getMonth(), onDate.getDate(), newH, newM);
+      if (q === "now") { calViewYear = newDate.getFullYear(); calViewMonth = newDate.getMonth(); }
       dirTimeValue = localDateTimeValue(newDate);
       syncDirTimeControls();
       scheduleTripPlan(60);
@@ -13595,7 +13598,10 @@
       const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
 
       let depsHTML = "";
-      if (list.length) {
+      // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
+      if (sIds.some((id) => stopState(id) === "closed")) {
+        depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
+      } else if (list.length) {
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
