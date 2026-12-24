@@ -7,10 +7,10 @@ const appJs = fs.readFileSync(path.join(__dirname, "../web/app.js"), "utf8");
 
 // Test 1: Verify isLateNightSpan function exists and handles various times correctly
 console.log("Test 1: Testing isLateNightSpan logic...");
-const isLateNightSpanMatch = appJs.match(/function isLateNightSpan\(w\) \{([\s\S]*?)\n  \}/);
+const isLateNightSpanMatch = appJs.match(/function isLateNightSpan\(w, allNight\) \{([\s\S]*?)\n  \}/);
 assert(isLateNightSpanMatch, "isLateNightSpan function must exist in web/app.js");
 
-const isLateNightSpan = new Function("w", isLateNightSpanMatch[1]);
+const isLateNightSpan = new Function("w", "allNight", isLateNightSpanMatch[1]);
 
 // Route 988: ends 3:34 PM -> Daytime (not late night)
 assert.strictEqual(isLateNightSpan({ last: "3:34 PM", span_h: 8.3 }), false, "3:34 PM should not be late night");
@@ -26,8 +26,7 @@ assert.strictEqual(isLateNightSpan({ last: "12:02 AM", span_h: 19.9 }), true, "1
 assert.strictEqual(isLateNightSpan({ last: "11:55 PM", span_h: 19.9 }), true, "11:55 PM should be late night");
 // Route ending at 2:30 AM
 assert.strictEqual(isLateNightSpan({ last: "2:30 AM", span_h: 21 }), true, "2:30 AM should be late night");
-// 24-hour Night Owl route (span_h >= 22)
-assert.strictEqual(isLateNightSpan({ last: "3:52 AM", span_h: 23.4 }), true, "span_h >= 22 should be late night");
+assert.strictEqual(isLateNightSpan({ last: "5:15 AM" }, true), true, "24-hour service should be late night");
 
 console.log("✓ isLateNightSpan logic passed all cases");
 
@@ -50,7 +49,16 @@ assert(routeBadgesMatch, "routeBadgesHTML function must exist in web/app.js");
 // the app's own runDays, which reads isEveryday beside it
 const daysCode = appJs.slice(appJs.indexOf("const isEveryday = "), appJs.indexOf("// is the notice in force this moment?"));
 const runDays = new Function(daysCode + "; return runDays;")();
-const routeBadgesHTML = new Function("r", "at", "esc", "isEveryday", "runDays", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary", routeBadgesMatch[1]);
+const serviceCode = appJs.slice(appJs.indexOf("  const serviceDays = "), appJs.indexOf("  function isLateNightSpan("));
+const SCHED = {
+  patterns: [{ r: 1, s: ["a", "b"], f: [0, 1] }],
+  days: { weekday: Array.from({ length: 24 }, (_, h) => [0, h * 3600, 600]) },
+};
+const routeBadgesHTML = new Function("SCHED", "LINEIDX", "exactSchedSec", "esc", "isEveryday", "runDays", "poiIconSVG", "isLateNightSpan", "pacificNow", "depTimeSummary",
+  `const nWord = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+   ${serviceCode} ${routeBadgesMatch[0]} return routeBadgesHTML;`)(
+  SCHED, { "metro-988": 0, "metro-e-line": 1 }, (p, i, start) => start, mockEnv.esc, mockEnv.isEveryday,
+  runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
 
 const r988 = {
   id: "metro-988",
@@ -71,7 +79,7 @@ const r988 = {
   },
 };
 
-const html988 = routeBadgesHTML(r988, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
+const html988 = routeBadgesHTML(r988);
 
 // Must contain "Last trip 3:34 PM" (with narrow space or normal space)
 assert(/Last trip 3:34[ \s]PM/.test(html988), "Route 988 pill must contain 'Last trip 3:34 PM'");
@@ -100,7 +108,7 @@ const rOwl = {
   },
 };
 
-const htmlOwl = routeBadgesHTML(rOwl, mockEnv.pacificNow(), mockEnv.esc, mockEnv.isEveryday, runDays, mockEnv.poiIconSVG, mockEnv.isLateNightSpan, mockEnv.pacificNow, mockEnv.depTimeSummary);
+const htmlOwl = routeBadgesHTML(rOwl);
 assert(htmlOwl.includes("24 hours · Night Owl"), "Night Owl route must contain '24 hours · Night Owl'");
 assert(htmlOwl.includes("M6 .278a.768"), "Night Owl route must contain the moon icon");
 

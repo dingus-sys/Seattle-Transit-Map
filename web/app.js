@@ -456,16 +456,16 @@
     // (Dec 17: one service change made every route's pills read "Special schedule" on a Thursday)
     const ri = LINEIDX[r.id];
     const V = at.special ? SCHED?.variants?.[Number(String(at.day).slice(1))] : null;
-    const realKey = (() => { const w = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase); return w === "Sat" ? "saturday" : w === "Sun" ? "sunday" : "weekday"; })();
+    const realKey = !at.special ? baseKey : (() => { const w = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase); return w === "Sat" ? "saturday" : w === "Sun" ? "sunday" : "weekday"; })();
     const routeSpecial = !!at.special && (!V || V.base !== realKey || (ri != null && (V.drop.includes(ri) || V.add.some(([pi]) => SCHED.patterns[pi]?.r === ri))));
     const dayName = routeSpecial ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
     const ended = timetableOver(r, at.ymd);
-    if (ended) return { active: false, ended, dayKey: baseKey, dayName, trips: 0, mid_n: 0, exact: true };
+    if (ended) return { active: false, ended, dayKey: realKey, dayName, trips: 0, mid_n: 0, exact: true };
     if (SCHED?.byPat && SCHED.days?.[at.day]) {
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
-      if (!trips.length) return { active: false, dayKey: baseKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
+      if (!trips.length) return { active: false, dayKey: realKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
       const baseSched = !routeSpecial && r.sched?.[baseKey];
-      if (baseSched) return { ...baseSched, active: true, dayKey: baseKey, dayName, exact: true };
+      if (baseSched) return { ...baseSched, active: true, dayKey: realKey, dayName, exact: true };
       const sorted = trips.slice().sort((a, b) => a[1] - b[1]);
       const starts = sorted.map((t) => t[1]);
       const winHeadway = (h0, h1) => {
@@ -478,7 +478,7 @@
       const [eve, eve_n] = winHeadway(18, 22);
       const firstS = starts[0], lastS = starts[starts.length - 1];
       return {
-        active: true, dayKey: baseKey, dayName, trips: starts.length,
+        active: true, dayKey: realKey, dayName, trips: starts.length,
         am, am_n, mid, mid_n, pm, pm_n, eve, eve_n,
         first: CLOCK.format(new Date(dtBase.getTime() + (firstS - at.secs) * 1000)),
         last: CLOCK.format(new Date(dtBase.getTime() + (lastS - at.secs) * 1000)),
@@ -486,8 +486,8 @@
       };
     }
     const s = r.sched?.[baseKey];
-    if (!s) return { active: false, dayKey: baseKey, dayName, trips: 0, exact: false };
-    return { ...s, active: true, dayKey: baseKey, dayName, exact: !routeSpecial };
+    if (!s) return { active: false, dayKey: realKey, dayName, trips: 0, exact: false };
+    return { ...s, active: true, dayKey: realKey, dayName, exact: !routeSpecial };
   };
   // The last date of a route's published timetable, once `ymd` (today unless said) is past it: there
   // is nothing to show until the agency publishes the next one. routes.json "ends" marks a route
@@ -5457,6 +5457,8 @@
     refreshRouteDeparturesCard();
     const badges = body().querySelector(".freq-badge-row");
     if (badges) badges.outerHTML = routeBadgesHTML(r);
+    const details = body().querySelector(".route-schedule-details");
+    if (details) details.innerHTML = routeScheduleHTML(r);
   }
   function refreshStopAfterSched() {
     if (!selected || selected.type !== "stop") return;
@@ -6119,9 +6121,90 @@
     </div>`;
   }
 
-  function isLateNightSpan(w) {
+  const serviceDays = new WeakMap(), serviceStops = new WeakMap();
+  const SERVICE_GAP = 2.5 * 3600;
+  function routeDayTrips(r, day) {
+    const list = SCHED?.days[day];
+    if (!list) return [];
+    if (!serviceDays.has(list)) {
+      const byRoute = new Map();
+      for (const t of list) {
+        const ri = SCHED.patterns[t[0]].r;
+        if (!byRoute.has(ri)) byRoute.set(ri, []);
+        byRoute.get(ri).push(t);
+      }
+      serviceDays.set(list, byRoute);
+    }
+    return serviceDays.get(list).get(LINEIDX[r.id]) || [];
+  }
+
+  // Follow one direction at a stop so trips the other way can't fill a gap.
+  function serviceDepartures(trips) {
+    if (serviceStops.has(trips)) return serviceStops.get(trips);
+    const hops = new Map();
+    for (const [pi, s0, du] of trips) {
+      const p = SCHED.patterns[pi];
+      for (let i = 0; i < p.s.length - 1; i++) {
+        if (p.nb?.includes(i)) continue;
+        const hop = `${p.s[i]}>${p.s[i + 1]}`;
+        if (!hops.has(hop)) hops.set(hop, []);
+        hops.get(hop).push(exactSchedSec(p, i, s0, du));
+      }
+    }
+    const departures = [...hops.values()].map((times) => times.sort((a, b) => a - b));
+    serviceStops.set(trips, departures);
+    return departures;
+  }
+
+  function serviceHours(trips) {
+    const allNight = serviceDepartures(trips).some((times) => {
+      if (times.length * SERVICE_GAP <= 86400) return false;
+      const clock = times.map((t) => t % 86400).sort((a, b) => a - b);
+      return clock[0] + 86400 - clock[clock.length - 1] < SERVICE_GAP
+        && clock.every((t, i) => !i || t - clock[i - 1] < SERVICE_GAP);
+    });
+    if (allNight) return { allNight, windows: [] };
+    const windows = [];
+    for (const [, start] of trips) {
+      const last = windows[windows.length - 1];
+      if (!last || start - last[1] >= SERVICE_GAP) windows.push([start, start]);
+      else last[1] = start;
+    }
+    // Keep the ordinary first/last wording when there is one service window.
+    const clock = (s) => {
+      const h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+      return h === 0 && m === 0 ? "midnight" : `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+    };
+    return { allNight, windows: windows.length < 2 ? [] : windows.map(([a, b]) => a === b ? clock(a) : `${clock(a)} – ${clock(b)}`) };
+  }
+
+  function rushOnly(trips) {
+    return trips.length >= 2 && trips.every(([, t]) =>
+      (t >= 6 * 3600 && t < 9 * 3600) || (t >= 15 * 3600 && t < 18 * 3600));
+  }
+
+  // The published headway is a count in the busier direction. Check the waits too.
+  function regularHeadway(trips, min, h0, h1) {
+    const start = h0 * 3600, end = h1 * 3600, limit = (min + Math.max(1, min * 0.15)) * 60;
+    return serviceDepartures(trips).some((times) => {
+      const inPeriod = times.filter((t) => t >= start && t <= end);
+      return inPeriod.length >= 2 && end - inPeriod[inPeriod.length - 1] <= limit
+        && inPeriod.every((t, i) => t - (i ? inPeriod[i - 1] : start) <= limit);
+    });
+  }
+
+  function routeCardFrequency(w, trips, tile = false) {
+    if (!w?.active) return tile ? "No service" : `No ${w.dayName.toLowerCase()} service`;
+    if (w.trips === 1) return tile ? "1<small> trip a day</small>" : "1 trip a day";
+    const min = (w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve);
+    if (min) return `Every ${min}${tile ? "<small> min</small>" : " min"}`;
+    if (w.dayKey === "weekday" && rushOnly(trips)) return tile ? "Rush hour" : "Rush hour only";
+    return tile ? `${w.trips}<small> trips</small>` : `${nWord(w.trips, "trip")} (${w.dayName})`;
+  }
+
+  function isLateNightSpan(w, allNight) {
     if (!w) return false;
-    if (w.span_h >= 22) return true;
+    if (allNight) return true;
     if (!w.last) return false;
     const m = w.last.match(/(\d+):(\d+)\s*(AM|PM)/i);
     if (!m) return false;
@@ -6138,19 +6221,18 @@
     const w = depTimeSummary(r, at);
     if (!w) return "";
     if (w.ended) return `<div class="freq-badge-row"><span class="freq-pill headway">${poiIconSVG("calendar", 13)} ${esc(noTimetableText(w.ended))}</span></div>`;
-    const headwayText = !w.active ? `No ${w.dayName.toLowerCase()} service`
-      : (w.mid_n >= 3 && w.mid) ? `Every ${w.mid} min`
-      : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
-      : (w.am_n || w.pm_n) ? "Rush hour only"
-      : `${nWord(w.trips, "trip")} (${w.dayName})`;
+    const trips = routeDayTrips(r, at.day);
+    const headwayText = routeCardFrequency(w, trips);
+    const { allNight, windows } = serviceHours(trips);
     const spanText = !w.active ? (runDays(r)?.full || "Runs other days")
-      : w.span_h >= 22 ? "24 hours · Night Owl"
+      : allNight ? "24 hours · Night Owl"
+      : windows.length ? windows.join(" and ")
       : w.last ? `Last trip ${w.last.replace(" ", " ")}` : "";
     const peakText = (w.active && w.am_n && w.am && w.mid && w.am < w.mid) ? `Peak: every ${w.am} min` : "";
     const everyday = isEveryday(r);
     const days = runDays(r);
     const runsPill = days ? `<span class="freq-pill ${everyday ? "everyday" : "parttime"}" title="${esc(days.full)}">${poiIconSVG(everyday ? "calendar" : "clock", 13)} ${esc(days.pill)}</span>` : "";
-    const isNight = w.active && isLateNightSpan(w);
+    const isNight = w.active && isLateNightSpan(w, allNight);
     const spanIcon = isNight
       ? `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg>`
       : `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a2 2 0 0 0-2 2v.29C4.24 4.55 3 6.38 3 8.5v3l-1.5 1.5v.5h13v-.5L13 11.5v-3c0-2.12-1.24-3.95-3-4.71V3.5a2 2 0 0 0-2-2zm-1.5 13a1.5 1.5 0 0 0 3 0h-3z"/></svg>`;
@@ -7222,11 +7304,10 @@
 
   // this route's trips on the service day it is now (from the timetable), and the trips from the day
   // before that are still running after midnight; null until the timetable has loaded
-  function routeTripsToday(r) {
+  function routeTripsToday(r, now = pacificNow()) {
     if (!SCHED || !r) return null;
     const ri = ROUTES.findIndex((x) => x.id === r.id);
     if (ri < 0) return null;
-    const now = pacificNow();
     const mine = ([pi]) => SCHED.patterns[pi] && SCHED.patterns[pi].r === ri;
     const v = SCHED.special && SCHED.special[now.ymd];
     const variant = v !== undefined && SCHED.variants ? SCHED.variants[v] : null;
@@ -7240,9 +7321,10 @@
     return {
       ri,
       ymd: now.ymd,
+      baseDow,
       special: routeSpecial,
       baseDiffers,
-      trips: (SCHED.days[now.day] || []).filter(mine),
+      trips: routeDayTrips(r, now.day),
       // the evening before's trips still to end; a night bus among them may not have left yet
       running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - 86400 > now.secs),
       onRoad: (SCHED.days[now.prev] || []).some((t) => mine(t) && t[1] - 86400 <= now.secs && t[1] + t[2] - 86400 > now.secs),
@@ -7273,6 +7355,14 @@
     }
     if (today.baseDiffers) return `Holiday schedule today · Next service: ${fmt}`;
     return `Next service: ${fmt}`;
+  }
+
+  function sameServiceTrips(a, b) {
+    if (a === b) return true;
+    if (a.length !== b.length) return false;
+    const keys = (trips) => trips.map((t) => t.join("/")).sort();
+    const other = keys(b);
+    return keys(a).every((t, i) => t === other[i]);
   }
 
   // 3 to 6 AM: whether the day's first trip has left, is close, or is hours away
@@ -7336,12 +7426,15 @@
 
     // The table above is the typical weekday, Saturday or Sunday. What runs today can differ (a holiday
     // timetable, a service change), and the timetable knows: say what today's trips are.
-    const today = routeTripsToday(r);
+    const at = pacificNow(), today = routeTripsToday(r, at);
+    const todayMatches = today && sameServiceTrips(today.trips, routeDayTrips(r, today.baseDow));
+    const markToday = todayMatches && (curSlot.decHour >= 3
+      || sameServiceTrips(routeDayTrips(r, at.prev), routeDayTrips(r, curSlot.dayKey)));
     if (today && !today.trips.length && !today.running.length) {
       isServiceActive = false;
       statusTitle = "No service today";
       statusDetail = nextServiceNotice(r, today);
-    } else if (today && today.special) {
+    } else if (today && today.special && !todayMatches) {
       const meta = curPeriodMeta;
       const n = meta ? today.trips.filter(([, s0]) => s0 >= meta[2] * 3600 && s0 < meta[3] * 3600).length : 0;
       isServiceActive = n > 0 || today.onRoad;
@@ -7359,7 +7452,7 @@
 
     const cell = (d, k) => {
       const s = r.sched[d];
-      const isNow = (d === curSlot.dayKey && k === curSlot.period);
+      const isNow = markToday && d === curSlot.dayKey && k === curSlot.period;
       if (!s) {
         if (isNow) {
           return `<td class="none sched-cell-now"><div class="sched-now-box"><span class="sched-now-tag"><span class="sched-now-pulse-dot"></span>NOW</span><span class="sched-now-val">—</span></div></td>`;
@@ -7396,12 +7489,14 @@
     const span = days.map(([d]) => {
       const s = r.sched[d];
       if (!s) return `<td class="none">No service</td>`;
-      if (s.span_h >= 22) return `<td>24 hours</td>`;
+      const { allNight, windows } = serviceHours(routeDayTrips(r, d));
+      if (allNight) return `<td>24 hours</td>`;
+      if (windows.length) return `<td>${windows.map(esc).join("<br>")}</td>`;
       return `<td>${s.first.replace(" ", " ")}<br>${s.last.replace(" ", " ")}</td>`;
     }).join("");
 
     const theadCols = days.map(([d, l]) => {
-      const isToday = (d === curSlot.dayKey);
+      const isToday = markToday && d === curSlot.dayKey;
       return `<th scope="col" class="${isToday ? "sched-col-today" : ""}">${l}${isToday ? ' <span class="sched-today-pill">Today</span>' : ""}</th>`;
     }).join("");
 
@@ -7615,12 +7710,25 @@
     return !!(info && r1.id !== r2.id && info.partners.some((p) => p.id === r2.id && (p.agency || "") === (r2.agency || "")));
   }
 
-  function showRoute(r) {
-    const w = depTimeSummary(r);
-    const freq = !w || !w.active ? "No service" : (w.mid_n >= 3 && w.mid) ? `${w.mid}<small> min</small>` : (w.eve_n >= 3 && w.eve) ? `${w.eve}<small> min</small>` : (w.am_n || w.pm_n) ? "Rush hour" : `${w.trips}<small> ${w.trips === 1 ? "trip" : "trips"}</small>`;
-    const span = (!w || !w.active || !w.first) ? "—" : w.span_h >= 22 ? "24 hours" : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
+  function routeScheduleHTML(r) {
+    const at = pacificNow(), w = depTimeSummary(r, at);
+    const trips = routeDayTrips(r, at.day);
+    const freq = routeCardFrequency(w, trips, true);
+    const { allNight, windows } = serviceHours(trips);
+    const span = (!w?.active || !w.first) ? "—" : allNight ? "24 hours" : windows.length ? windows.join(" and ")
+      : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
     const tileFreqLabel = w ? `${w.dayName} frequency` : "Frequency";
     const tileHoursLabel = w ? `${w.dayName} hours` : "Service hours";
+    return `<summary>Service pattern and timetable</summary>
+      ${w?.ended ? "" : `<div class="tiles">
+        <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${freq}</span></div>
+        <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
+      </div>`}
+      ${scheduleTable(r)}
+      ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}`;
+  }
+
+  function showRoute(r) {
     const pats = (r.patterns || []).filter((p) => p.stops && p.stops.length);
     const color = keyColor(dkey(r));
     const fav = isFav("route", r.id);
@@ -7670,15 +7778,7 @@
       <div id="routeAlerts"></div>
       <div id="routeDepsCardSlot"></div>
       ${r.id.startsWith("wsf-") ? showFerryInfo([...new Set(pats.flatMap((p) => p.stops).filter((id) => /^wsf-\d+$/.test(id)).map((id) => +id.slice(4)))]) : ""}
-      <details class="route-schedule-details">
-        <summary>Service pattern and timetable</summary>
-        ${w?.ended ? "" : `<div class="tiles">
-          <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${w?.active && ((w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve)) ? "Every " : ""}${freq}</span></div>
-          <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
-        </div>`}
-        ${scheduleTable(r)}
-        ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}
-      </details>
+      <details class="route-schedule-details">${routeScheduleHTML(r)}</details>
       ${hillNotice}`;
     if (pats.length) {
       html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist" aria-label="Direction">${pats.map((p, i) =>
@@ -12431,17 +12531,19 @@
         return `<div class="tt-service-info"><span class="tt-sched suspended">${poiIconSVG("alert", 13)} Service suspended · Temporarily closed</span></div>`;
       }
       let catText = "";
-      const w = depTimeSummary(r);
+      const at = pacificNow(), w = depTimeSummary(r, at);
       if (w?.ended) return `<div class="tt-service-info"><span class="tt-cat">${esc(CAT_NAME[r.cat] || "Transit route")}</span><span class="tt-run-pill part-time">${esc(noTimetableText(w.ended))}</span></div>`;
       const midMin = w && w.active && w.mid_n >= 3 ? w.mid : null;
-      if (r.cat === "frequent") {
-        catText = midMin ? `Frequent bus · Every ${midMin} min all day` : "Frequent bus · Every 10–15 min all day";
-      } else if (r.cat === "rapidride") {
-        catText = midMin ? `RapidRide · Every ${midMin} min all day` : "RapidRide · Frequent arterial service";
-      } else if (r.cat === "swift") {
-        catText = midMin ? `Swift · Every ${midMin} min all day` : "Swift · Frequent arterial service";
+      if (r.cat === "frequent" || r.cat === "rapidride" || r.cat === "swift") {
+        const name = r.cat === "frequent" ? "Frequent bus" : r.cat === "rapidride" ? "RapidRide" : "Swift";
+        const trips = routeDayTrips(r, at.day);
+        const headway = !midMin ? "" : regularHeadway(trips, midMin, 6, 22) ? `Every ${midMin} min all day`
+          : regularHeadway(trips, midMin, 9, 15) ? `Every ${midMin} min midday` : `About every ${midMin} min midday`;
+        catText = headway ? `${name} · ${headway}` : r.cat === "frequent" ? name : `${name} · Frequent arterial service`;
       } else if (r.cat === "peak") {
-        catText = "Peak commute only · Weekday rush hours (dashed line)";
+        const peak = rushOnly(routeDayTrips(r, w?.dayKey === "weekday" ? at.day : "weekday"));
+        catText = peak ? "Peak commute only · Weekday rush hours (dashed line)"
+          : w?.trips === 1 ? "1 trip a day (dashed line)" : "Limited bus service (dashed line)";
       } else if (r.cat === "dart") {
         catText = "Dial-a-Ride (DART) · Flexible on-demand zone (dashed line)";
       } else if (r.cat === "local") {

@@ -125,6 +125,7 @@ node tools/test_dates_and_search.js           # ferry bulletin days, midnight ca
 node tools/test_boats.js                      # ferry popup goes by WSF's fresh crossing; a terminus countdown names the way back
 node tools/test_stop_links.js                 # stop links carry the place (?at=stop-x@lat,lon#stop-x), old links still work
 node tools/test_planner_inputs.js             # editing From or To drops the old trip; toolbar pages clear the address
+node tools/test_service_words.js              # "24 hours", "rush hour only", "all day", Today and NOW only where the timetable says so
 node tools/test_saved_stops.js                # saved stops keep name and place (`at`), so a renumbered id isn't another stop
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
