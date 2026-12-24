@@ -5,12 +5,14 @@ const test = require('node:test');
 const src = fs.readFileSync(require('node:path').join(__dirname, '..', 'web/app.js'), 'utf8');
 const cut = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
 
-const bindInputs = new Function('$', 'dirOrigin', 'dirDest', 'trip', 'calls', `
+const bindInputs = new Function('$', 'dirOrigin', 'dirDest', 'trip', 'calls', 'location', 'history', 'stopIndex', `
   let currentItineraries = [trip], selectedItinerary = trip;
+  const document = { title: 'Transit Map' };
   const clearTripMap = () => calls.push('clear');
   const renderTripPlanView = () => calls.push('render');
   const renderDirSuggestions = (value) => calls.push(value);
-  ${cut('    const bindDirFieldInput = ', '    const dirSugBox = ')}
+  ${cut('  let appPushes = 0;', '  function selectRoute(')}
+  ${cut('    $("#dirTimeInput")?.addEventListener("change",', '    const dirSugBox = ')}
   return () => [dirOrigin, dirDest, currentItineraries, selectedItinerary];
 `);
 
@@ -24,8 +26,9 @@ test('replacing either chosen endpoint clears the trip as soon as the text chang
     const calls = [];
     const input = (value) => ({ value, addEventListener(type, handler) { this[type] = handler; } });
     const elements = { '#dirOrig': input('Westlake'), '#dirDest': input('Your location'),
-      '#dirOrigClear': { hidden: false }, '#dirDestClear': { hidden: false } };
-    const state = bindInputs((id) => elements[id], origin, dest, trip, calls);
+      '#dirOrigClear': input(''), '#dirDestClear': input('') };
+    const state = bindInputs((id) => elements[id], origin, dest, trip, calls,
+      new URL('https://example.test/map/'), {}, {});
     const edited = elements[`#dir${field}`];
     edited.input();
     assert.deepEqual(state(), [origin, dest, [trip], trip]);
@@ -38,6 +41,26 @@ test('replacing either chosen endpoint clears the trip as soon as the text chang
     assert.equal(edited.value, replacement);
     assert.equal(elements[`#dir${field}Clear`].hidden, !replacement);
   }
+});
+
+test('editing the stop used as From replaces its address and keeps other query parameters', () => {
+  const westlake = { id: 'westlake-st-c03', name: 'Westlake', lat: 47.611572, lon: -122.33672 };
+  const hash = 'station-' + westlake.id;
+  const location = new URL(`https://example.test/map/?offline=1&at=${hash}@47.6116,-122.3367#${hash}`);
+  const history = {
+    replaceState(state, title, url) { location.href = new URL(url, location).href; },
+    pushState() { assert.fail('editing a planner input must not push history'); },
+  };
+  const input = (value) => ({ value, addEventListener(type, handler) { this[type] = handler; } });
+  const elements = { '#dirOrig': input('Westlake'), '#dirDest': input('Capitol Hill') };
+  bindInputs((id) => elements[id], westlake, { name: 'Capitol Hill' }, {}, [], location, history, { [westlake.id]: westlake });
+  elements['#dirOrig'].input();
+  elements['#dirDest'].value = 'Roosevelt';
+  elements['#dirDest'].input();
+  assert.equal(location.hash, '#' + hash);
+  elements['#dirOrig'].value = 'Northgate';
+  elements['#dirOrig'].input();
+  assert.equal(location.href, 'https://example.test/map/?offline=1');
 });
 
 const bindToolbar = new Function('document', 'location', 'history', 'pages', `

@@ -1,5 +1,6 @@
 // Stop links across feed updates: node tools/test_stop_links.js
 const assert = require('node:assert/strict');
+const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const app = fs.readFileSync(path.join(__dirname, '..', 'web/app.js'), 'utf8');
@@ -8,25 +9,30 @@ function cut(from, to) {
   assert.ok(start >= 0 && end > start, from);
   return app.slice(start, end);
 }
-const load = new Function('STOPS', 'location', `
+const load = new Function('STOPS', 'location', 'RBY', `
   const stopIndex = Object.fromEntries([...STOPS.stops, ...STOPS.stations].flatMap((s) =>
     [s.id, ...(s.alias || [])].map((id) => [id, s])));
-  const document = { title: 'Transit Map' }, RBY = {};
+  const document = { title: 'Transit Map' }, META = null;
   let selected = null, panelView = 'home', appPushes = 0, trailHlCat = null, SCHED = {};
-  const calls = [];
+  const calls = [], entries = [location.href];
   const history = {
-    pushState(state, title, url) { calls.push('push'); location.href = new URL(url, location); },
-    replaceState(state, title, url) { location.href = new URL(url, location); },
+    pushState(state, title, url) { calls.push('push'); entries.push(location.href = new URL(url, location).href); },
+    replaceState(state, title, url) { entries[entries.length - 1] = location.href = new URL(url, location).href; },
   };
-  const map = { getZoom: () => 14, flyTo() {}, jumpTo(opts) { calls.push(opts.center); } };
+  const map = { getZoom: () => 14, getMinZoom: () => 0, getMaxZoom: () => 20,
+    flyTo() {}, jumpTo(opts) { calls.push(opts.center); } };
   const rebuild = () => {}, applySelectionStyle = () => {}, showRouteStops = () => {};
   const highlightDartArea = () => {}, announce = () => {}, fitPadding = () => {};
+  const ribbons = null, routeTitle = (r) => r.id, renderLive = () => {};
+  const showRoute = () => { panelView = 'route'; };
   const showStop = (s) => { panelView = 'stop'; calls.push(s.id); };
   const showToast = (msg) => calls.push(msg);
-  const clearSelection = () => { selected = null; panelView = 'home'; setHash(''); };
-  const closeAllToHome = clearSelection;
+  let activeRouteStop, activeRouteObj, corridorRoutes;
+  const closePopup = () => {}, setNetDim = () => {}, focusOff = () => {}, showHome = () => {}, openSheet = () => {};
+  const clearSelection = () => closeAllToHome();
   ${cut('  const BASE_TITLE = ', '  function selectRoute(')}
-  ${cut('  function selectStop(', '  function clearSelection(')}
+  ${cut('  function selectRoute(', '  function clearSelection(')}
+  ${cut('  function closeAllToHome(', '  // ---------------------------------------------------------------- panel views')}
   ${cut('  const favStopName = ', '  function resolveFavStops(')}
   ${cut('  function distMeters(', '  function getPlannerStops(')}
   ${cut('  function applyStopHash(', '  // When the timetables were built')}
@@ -37,7 +43,12 @@ const load = new Function('STOPS', 'location', `
     ${cut('    $("#stopShareBtn")', '    const bindStopsAndRoutes =')}
     return url;
   }
-  return { applyHash, selectStop, setHash, share, calls };
+  function back() {
+    entries.pop();
+    location.href = entries.at(-1);
+    applyHash(true);
+  }
+  return { applyHash, selectStop, selectRoute, setHash, share, calls, back, view: () => [panelView, selected?.id] };
 `);
 
 const base = 'https://example.test/map/';
@@ -46,9 +57,11 @@ const link = `?at=${hash}@${at}#${hash}`;
 const stop = (id, meters = 0) => ({ id, name: id, kind: 'stop', lat: 47.9123 + meters / 111195, lon: -122.2345 });
 function setup(url, stops, stations = []) {
   const location = new URL(url, base);
-  return { ...load({ stops, stations }, location), location };
+  const routes = Object.fromEntries(['metro-7', 'metro-8'].map((id) => [id, { id }]));
+  return { ...load({ stops: stops.map((s) => ({ ...s, kind: 'stop' })), stations }, location, routes), location };
 }
-function test(name, fn) { fn(); console.log('PASS ' + name); }
+
+const bundled = require('../site/data/stops.json');
 
 test('Share and the address bar round the place and keep the legacy stop hash', () => {
   const s = { ...stop(id), lat: 47.91234, lon: -122.23451 };
@@ -88,6 +101,19 @@ test('a missing or reused id opens the nearest replacement within 60 m', () => {
   }
 });
 
+test('Everett stop 192 opens its same-agency replacement at Broadway and 14th', () => {
+  const page = setup('?at=stop-et-192@47.9987,-122.2012#stop-et-192', bundled.stops, bundled.stations);
+  page.applyHash();
+  assert.deepEqual(page.view(), ['stop', 'et-935']);
+  assert.equal(page.location.hash, '#stop-et-935');
+});
+
+test('a noticeably farther same-agency stop leaves the closest stop as the fallback', () => {
+  const page = setup(link, [stop('et-other', 30), stop('ct-1', 1)]);
+  page.applyHash();
+  assert.deepEqual(page.view(), ['stop', 'ct-1']);
+});
+
 test('when no replacement is close enough, the map opens at the old place', () => {
   const page = setup(link, [stop(id, 251), stop('far', 61)]);
   page.applyHash();
@@ -113,4 +139,29 @@ test('leaving a stop link drops its place and keeps other query parameters', () 
   assert.equal(page.location.searchParams.has('at'), false);
   assert.equal(page.location.searchParams.has('noworker'), true);
   assert.equal(page.location.hash, '#route-et-7');
+});
+
+test('Back from Metro 7 to the removed Clallam stop closes the route card', () => {
+  const page = setup('?at=stop-clallam-26-40@48.1394,-123.5470#stop-clallam-26-40', bundled.stops, bundled.stations);
+  page.applyHash();
+  const place = page.location.href;
+  assert.equal(page.location.hash, '#loc=48.1394,-123.547');
+  page.selectRoute('metro-7');
+  assert.deepEqual(page.view(), ['route', 'metro-7']);
+  page.back();
+  assert.equal(page.location.href, place);
+  assert.deepEqual(page.calls.at(-1), [-123.547, 48.1394]);
+  assert.deepEqual(page.view(), ['home', undefined]);
+});
+
+test('Back restores a route card and then a stop card', () => {
+  const page = setup(link, [stop(id)]);
+  page.applyHash();
+  page.selectRoute('metro-7');
+  page.selectRoute('metro-8');
+  page.back();
+  assert.deepEqual(page.view(), ['route', 'metro-7']);
+  page.back();
+  assert.deepEqual(page.view(), ['stop', id]);
+  assert.equal(page.location.href, base + link);
 });

@@ -5943,12 +5943,12 @@
     if (homeBtn) homeBtn.hidden = isHome || isDir || (!appPushes && !location.hash);
     updatePanelToolState(view);
   }
-  function closeAllToHome() {
+  function closeAllToHome({ hash = "" } = {}) {
     if (typeof cancelMapPick === "function") cancelMapPick();
     if (panelView === "directions") closeTripPlanner();
     selected = null; activeRouteStop = null; activeRouteObj = null;
     panelView = "home"; corridorRoutes = [];
-    setHash("", false);
+    setHash(hash);
     closePopup();
     if (typeof clearPlaceMarker === "function") clearPlaceMarker();
     if (typeof highlightStop === "function") highlightStop(null);
@@ -6014,13 +6014,16 @@
   const favStopName = (name) => name.toLowerCase().replace(/\s/g, "");
   function findFavStop([name, lat, lon], except = null) {
     const key = name == null ? null : favStopName(name);
-    let best = null, meters = 60;
+    const agency = except?.split("-")[0];
+    let best = null, meters = 60, sameAgency = null, agencyMeters = 60;
     for (const s of [...STOPS.stops, ...STOPS.stations]) {
       if (s.id === except || (key !== null && favStopName(s.name) !== key)) continue;
       const d = distMeters(lat, lon, s.lat, s.lon);
       if (d <= meters) { best = s; meters = d; }
+      if (agency && s.id.startsWith(agency + "-") && d <= agencyMeters) { sameAgency = s; agencyMeters = d; }
     }
-    return best;
+    // Rounded coordinates can put another agency's nearby pole slightly closer.
+    return sameAgency && agencyMeters <= meters + 10 ? sameAgency : best;
   }
   function resolveFavStops(f) {
     const shown = new Map(f.stops.map((id) => [id, id]));
@@ -6252,38 +6255,60 @@
         hops.get(hop).push(exactSchedSec(p, i, s0, du));
       }
     }
-    const departures = [...hops.values()].map((times) => times.sort((a, b) => a - b));
-    serviceStops.set(trips, departures);
-    return departures;
+    for (const times of hops.values()) times.sort((a, b) => a - b);
+    serviceStops.set(trips, hops);
+    return hops;
   }
 
   const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   function hoursText(w) { return capFirst(w.length > 2 ? `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}` : w.join(" and ")); }
 
-  function serviceHours(trips) {
-    const allNight = serviceDepartures(trips).some((times) => {
-      if (times.length * ALL_NIGHT_GAP <= 86400) return false;
-      const clock = times.map((t) => t % 86400).sort((a, b) => a - b);
-      return clock[0] + 86400 - clock[clock.length - 1] < ALL_NIGHT_GAP
-        && clock.every((t, i) => !i || t - clock[i - 1] < ALL_NIGHT_GAP);
-    });
-    if (allNight) return { allNight, windows: [] };
+  function serviceWindows(trips) {
     const windows = [];
     for (const [, start] of trips) {
       const last = windows[windows.length - 1];
       if (!last || start - last[1] >= SERVICE_GAP) windows.push([start, start]);
       else last[1] = start;
     }
-    // Trips past midnight belong to the evening before: joined to the early ones, a night route has one stretch.
+    return windows;
+  }
+
+  function serviceHours(r, at) {
+    const trips = routeDayTrips(r, at.day);
+    if (!trips.length) return { allNight: false, windows: [] };
+    const prev = routeDayTrips(r, at.prev), next = routeDayTrips(r, planNextDay(at));
+    const before = serviceDepartures(prev), after = serviceDepartures(next);
+    const allNight = [...serviceDepartures(trips)].some(([hop, times]) => {
+      const prevTimes = before.get(hop) || [], nextTimes = after.get(hop) || [];
+      if ((prevTimes.length + times.length + nextTimes.length - 1) * ALL_NIGHT_GAP <= 86400) return false;
+      const clock = [...prevTimes.filter((t) => t > 86400 - ALL_NIGHT_GAP).map((t) => t - 86400), ...times,
+        ...nextTimes.filter((t) => t < ALL_NIGHT_GAP).map((t) => t + 86400)].sort((a, b) => a - b);
+      const first = clock.findLastIndex((t) => t <= 0), last = clock.findIndex((t) => t >= 86400);
+      return first >= 0 && last >= 0 && clock.slice(first + 1, last + 1)
+        .every((t, i) => t - clock[first + i] < ALL_NIGHT_GAP);
+    });
+    if (allNight) return { allNight, windows: [] };
+    const windows = serviceWindows(trips);
+    const beforeMidnight = serviceWindows(prev).at(-1), afterMidnight = serviceWindows(next)[0];
     const early = windows[0], late = windows[windows.length - 1];
-    const overnight = windows.length > 1 && early[0] + 86400 - late[1] < SERVICE_GAP;
-    if (overnight) { windows.pop(); windows[0] = [late[0], Math.max(late[1], early[1] + 86400)]; }
+    // Join across midnight only if the resulting window is shorter than a full day.
+    const overnight = (eve, am) => eve && am && am[1] < eve[0]
+      && am[0] + 86400 - eve[1] < SERVICE_GAP;
+    const fromPrev = overnight(beforeMidnight, early);
+    if (fromPrev) {
+      early[0] = Math.min(early[0], beforeMidnight[0] - 86400);
+      early[1] = Math.max(early[1], beforeMidnight[1] - 86400);
+    }
+    const intoNext = overnight(late, afterMidnight);
+    if (intoNext) late[1] = Math.max(late[1], afterMidnight[1] + 86400);
     // Keep the ordinary first/last wording when there is one service window.
+    if (windows.length < 2 && !fromPrev && !intoNext) return { allNight, windows: [] };
     const clock = (s) => {
-      const h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+      s = (s % 86400 + 86400) % 86400;
+      const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
       return h === 0 && m === 0 ? "midnight" : `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
     };
-    return { allNight, windows: windows.length < 2 && !overnight ? [] : windows.map(([a, b]) => a === b ? clock(a) : `${clock(a)} – ${clock(b)}`) };
+    return { allNight, windows: [...new Set(windows.map(([a, b]) => a === b ? clock(a) : `${clock(a)} – ${clock(b)}`))] };
   }
 
   function rushOnly(trips) {
@@ -6294,7 +6319,7 @@
   // The published headway is a count in the busier direction. Check the waits too.
   function regularHeadway(trips, min, h0, h1) {
     const start = h0 * 3600, end = h1 * 3600, limit = (min + Math.max(1, min * 0.15)) * 60;
-    return serviceDepartures(trips).some((times) => {
+    return [...serviceDepartures(trips).values()].some((times) => {
       const inPeriod = times.filter((t) => t >= start && t <= end);
       return inPeriod.length >= 2 && end - inPeriod[inPeriod.length - 1] <= limit
         && inPeriod.every((t, i) => t - (i ? inPeriod[i - 1] : start) <= limit);
@@ -6331,7 +6356,7 @@
     if (w.ended) return `<div class="freq-badge-row"><span class="freq-pill headway">${poiIconSVG("calendar", 13)} ${esc(noTimetableText(w.ended))}</span></div>`;
     const trips = routeDayTrips(r, at.day);
     const headwayText = routeCardFrequency(w, trips);
-    const { allNight, windows } = serviceHours(trips);
+    const { allNight, windows } = serviceHours(r, at);
     const spanText = !w.active ? (runDays(r)?.full || "Runs other days")
       : allNight ? "24 hours · Night Owl"
       : windows.length ? hoursText(windows)
@@ -7597,7 +7622,9 @@
     const span = days.map(([d]) => {
       const s = r.sched[d];
       if (!s) return `<td class="none">No service</td>`;
-      const { allNight, windows } = serviceHours(routeDayTrips(r, d));
+      const sample = SCHED?.dates?.[d];
+      const sampleAt = sample ? pacificAt(new Date(Date.UTC(+sample.slice(0, 4), +sample.slice(4, 6) - 1, +sample.slice(6), 20))) : null;
+      const { allNight, windows } = serviceHours(r, { ...sampleAt, day: d });
       if (allNight) return `<td>24 hours</td>`;
       // (a line may break after the dash, never inside a time)
       if (windows.length) return `<td class="sched-windows">${windows.map((t) => `<span>${esc(capFirst(t)).replace(/ (AM|PM|–)/g, "\u00a0$1")}</span>`).join("")}</td>`;
@@ -7830,7 +7857,7 @@
     const at = pacificNow(), w = depTimeSummary(r, at);
     const trips = routeDayTrips(r, at.day);
     const freq = routeCardFrequency(w, trips, true);
-    const { allNight, windows } = serviceHours(trips);
+    const { allNight, windows } = serviceHours(r, at);
     const span = (!w?.active || !w.first) ? "—" : allNight ? "24 hours" : windows.length ? hoursText(windows)
       : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
     const tileFreqLabel = w ? `${w.dayName} frequency` : "Frequency";
@@ -12194,7 +12221,14 @@
       syncDirTimeControls();
       scheduleTripPlan(50);
     });
+    const clearDirStopLink = (place) => {
+      if (!place) return;
+      const link = /^#(?:stop|station)-([^@]+)/.exec(location.hash);
+      const stop = link && stopIndex[link[1]];
+      if (stop && stop.lat === place.lat && stop.lon === place.lon) setHash("");
+    };
     $("#dirOrigClear")?.addEventListener("click", () => {
+      clearDirStopLink(dirOrigin);
       dirOrigin = null;
       clearTripMap();
       updateDirInputs();
@@ -12202,6 +12236,7 @@
       renderTripPlanView();
     });
     $("#dirDestClear")?.addEventListener("click", () => {
+      clearDirStopLink(dirDest);
       dirDest = null;
       clearTripMap();
       updateDirInputs();
@@ -12230,6 +12265,7 @@
         if (clr) clr.hidden = empty;
         // Editing a chosen end invalidates the trip just like clearing the field.
         if (empty || (place && input.value !== (place.isLocation ? "Your location" : place.name))) {
+          clearDirStopLink(place);
           if (field === "orig") dirOrigin = null;
           else dirDest = null;
           currentItineraries = [];
@@ -13836,7 +13872,10 @@
         const lat = parseFloat(parts[0]), lon = parseFloat(parts[1]), z = parseFloat(parts[2]);
         // only places on this map: a far-off point left the map drawn for the wrong zoom
         const inside = Number.isFinite(lat) && Number.isFinite(lon) && (!R || (lat >= R.south - 0.3 && lat <= R.north + 0.3 && lon >= R.west - 0.4 && lon <= R.east + 0.4));
-        if (inside) map.jumpTo({ center: [lon, lat], zoom: Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), Number.isFinite(z) ? z : 14.5)) });
+        if (inside) {
+          if (selected || panelView !== "home") closeAllToHome({ hash: h });
+          map.jumpTo({ center: [lon, lat], zoom: Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), Number.isFinite(z) ? z : 14.5)) });
+        }
         else showToast("That map link points outside the area this map covers");
       }
     }

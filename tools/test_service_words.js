@@ -12,7 +12,11 @@ const cut = (from, to) => {
 const { routes: ROUTES, meta: META } = read('routes.json');
 const SCHED = read('schedule.json');
 const LINEIDX = Object.fromEntries(ROUTES.map((r, i) => [r.id, i]));
-for (const p of SCHED.patterns) if (!p.s) p.s = SCHED.patterns[p.b].s;
+for (const p of SCHED.patterns) {
+  if (p.b == null) continue;
+  p.s = SCHED.patterns[p.b].s;
+  if (p.tp === undefined) p.tp = SCHED.patterns[p.b].tp;
+}
 SCHED.byPat = {};
 
 const hasDetails = src.includes('  function routeScheduleHTML(');
@@ -23,6 +27,7 @@ const load = new Function('SCHED', 'ROUTES', 'LINEIDX', 'META', 'Date', `
   ${cut('  const CLOCK = ', '\n')}
   ${cut('  const isEveryday = ', '  // is the notice in force')}
   ${cut('  const PT_FMT = ', '  // ---- where the water')}
+  ${cut('  function planNextDay(', '  // Turn a RAPTOR journey')}
   ${cut('  function periodDepartures(', '  const routeTitle = ')}
   ${cut(hasDetails ? '  const serviceDays = ' : '  function isLateNightSpan(', '  // Filter bar:')}
   ${cut('  const isPatTimepoint = ', '  const schedInstant = ')}
@@ -49,8 +54,9 @@ const todayMarks = (html) => [html.includes('sched-today-pill'), word(html, /cla
 
 const app = load(SCHED, ROUTES, LINEIDX, META, FixedDate);
 if (process.argv.includes('--snapshot')) {
+  const dates = process.argv.slice(process.argv.indexOf('--snapshot') + 1);
   const snapshot = ROUTES.map((r) => {
-    const sample = Object.values(SCHED.dates).map((d) => {
+    const sample = (dates.length ? dates : Object.values(SCHED.dates)).map((d) => {
       now = atNoon(d);
       const badges = app.routeBadgesHTML(r), details = app.routeScheduleHTML(r);
       return {
@@ -85,6 +91,19 @@ test('Sound Transit 547 shows its one stretch overnight in the badge, tile and F
   assert.equal(hours(badges), windows);
   assert.equal(word(tiles, /class="v sm">(.*?)<\/span>/), windows);
   assert.match(table, /First \/ last<\/th><td class=\"sched-windows\"><span>Midnight\s– 5:20\sAM<\/span><\/td>/);
+});
+test('Sound Transit 547 uses the adjacent weekday, weekend and holiday timetables', () => {
+  for (const [date, expected] of [
+    ['20261227', 'Midnight – 6:20 AM and 11:30 PM – 5:20 AM'],
+    ['20261226', '11:30 PM – 5:20 AM and midnight – 6:20 AM'],
+    ['20261224', 'Midnight – 5:20 AM and midnight – 6:20 AM'],
+    ['20261225', 'Midnight – 6:20 AM and 11:30 PM – 5:20 AM'],
+  ]) {
+    const { badges, tiles, table } = real('sound-transit-547', date);
+    assert.equal(hours(badges), expected, date);
+    assert.equal(word(tiles, /class="v sm">(.*?)<\/span>/), expected, date);
+    assert.match(table, /11:30\sPM\s– 5:20\sAM/);
+  }
 });
 test('RapidRide E keeps 24 hours and the crescent icon', () => {
   const { badges, table } = real('metro-e-line', 'weekday');
