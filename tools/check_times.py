@@ -1,12 +1,14 @@
 """The site's timetable against the agencies' own feeds, trip by trip and stop by stop.
 
-    python3 tools/check_times.py [YYYYMMDD ...]
+    python3 tools/check_times.py [--max-share PERCENT] [YYYYMMDD ...]
 
 For each date (default: today, the coming holidays, the weekend and a plain weekday later on):
   trips the agency runs that the site doesn't have, and trips the site has that don't run
   for the trips both have, how far the site's time at each stop is from the published one
+It fails when more than PERCENT of any date's trips are wrong (default 0: any at all).
 The feeds come from TRANSIT_CACHE (process_gtfs.load_feeds), downloaded when they aren't there.
 """
+import argparse
 import datetime as dt
 import json
 import os
@@ -48,6 +50,10 @@ def site_trips(sched, ymd):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--max-share", type=float, default=0.0)
+    ap.add_argument("dates", nargs="*")
+    args = ap.parse_args()
     with open(os.path.join(DATA, "schedule.json")) as f:
         sched = json.load(f)
     with open(os.path.join(DATA, "routes.json")) as f:
@@ -56,7 +62,7 @@ def main():
         lines = json.load(f)["lines"]
     T, versions = gtfs.load_feeds()
     slug = {g: r["id"] for r in routes for g in r["gtfs"]}
-    dates = sys.argv[1:] or default_dates(gtfs.service_today())
+    dates = args.dates or default_dates(gtfs.service_today())
     on = {d: gtfs.active_services(T["cal"], T["cal_dates"], d) for d in dates}
     trips = T["trips"][T["trips"].service_id.isin(set().union(*on.values())) & T["trips"].route_id.isin(slug)]
     st = T["st"][T["st"].trip_id.isin(set(trips.trip_id))].sort_values(["trip_id", "stop_sequence"], kind="stable")
@@ -103,7 +109,8 @@ def main():
                     off[k[0]] += 1
                 if gap > worst[0]:
                     worst = (gap, f"{k[0]} leaving {k[1] // 3600}:{k[1] % 3600 // 60:02d}")
-        bad += sum(lost.values()) + sum(extra.values()) + sum(off.values())
+        wrong = sum(lost.values()) + sum(extra.values()) + sum(off.values())
+        bad += wrong > args.max_share / 100 * max(1, seen + sum(lost.values()))
         top = lambda c: ", ".join(f"{r} {n}" for r, n in c.most_common(8))  # noqa: E731
         print(f"{d}: {seen} trips match; {sum(lost.values())} missing{' (' + top(lost) + ')' if lost else ''}; "
               f"{sum(extra.values())} not published{' (' + top(extra) + ')' if extra else ''}; "

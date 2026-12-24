@@ -17,10 +17,10 @@ const at = 'https://x/tiles/';
   };
   const save = new Function('caches', 'fetch', 'navigator', 'detailList', `const TILE_CACHE = 't',
     MANIFEST = { version: '1', archives: { base: {}, 'd-new': {}, 'd-old': {}, 'd-1': {} } }, archiveURL = (n) => 'tiles/' + n + '.txt?v=1';
-    ${m[0]} return saveTiles;`)({ open: async () => cache }, async () => ({ ok: true }), {}, () => list);
+    ${m[0]} return saveTiles;`)({ open: async () => cache }, async () => new Response('tiles'), { serviceWorker: { controller: {} } }, () => list); // a worker controls the page, but its own copy failed
   await save(['base']);
   const has = (n) => store.has(at + n);
-  const checks = [['the new place is kept', has('d-new.txt?v=1')], ['the base map is saved', has('base.txt?v=1')],
+  const checks = [['the new place is kept', has('d-new.txt?v=1')], ['the base map is saved, though the worker did not keep it', has('base.txt?v=1')],
     ['a place no longer remembered goes', !has('d-old.txt?v=1')], ['another tile build goes', !has('d-1.txt?v=0')]];
   for (const [what, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}: ${what}`);
   const good = checks.filter((c) => c[1]).length;
