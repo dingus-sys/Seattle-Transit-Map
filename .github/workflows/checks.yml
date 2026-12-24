@@ -126,6 +126,8 @@ jobs:
               node tools/test_hover_trace.js
               node tools/test_smooth_curves.js   # gentle bends draw as arcs, no Burke-Gilman spike
               node tools/test_live_tracking.js
+              node tools/test_heading_cone.js        # the location dot's cone points where the phone faces, however the map is turned
+              node tools/test_compass_follow.js      # compass mode follows the position and leaves pinch, drag, zoom and flights working
               node tools/test_hover_bold_no_dim.js
               node tools/test_audit_browser.js
               node tools/test_planner_edges.js
