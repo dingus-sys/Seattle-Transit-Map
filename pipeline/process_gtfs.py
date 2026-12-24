@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -527,6 +528,113 @@ def tidy_route_name(name):
     return kept.replace("\0", "-")
 
 
+# A new feed with less than this share of the trips of the last good copy (busiest day of each) is taken
+# for a broken export, not a service cut; the copy is kept only while its own calendar still has trips.
+FEW_TRIPS = 0.5
+
+
+def _busiest_day(tbl, today):
+    """The most trips with stop times on any date of the next 60; past those, of the first date in the
+    next year with any. 0: nothing runs from today on."""
+    trips = tbl["trips"]
+    per_service = trips[trips.trip_id.isin(set(tbl["st"].trip_id))].service_id.value_counts().to_dict()
+    best = 0
+    for off in range(367):
+        if off >= 60 and best:
+            break
+        on = active_services(tbl["cal"], tbl["cal_dates"], (today + dt.timedelta(days=off)).strftime("%Y%m%d"))
+        best = max(best, sum(per_service.get(s, 0) for s in on))
+    return best
+
+
+def check_feed(path, f, today, floor=0):
+    """Read one feed zip and say what is wrong with it: {"tbl", "problem", "peak"}. tbl is None when the
+    file can't be used at all; with a tbl, a problem (no service left, far fewer trips than `floor`)
+    means another copy is preferred."""
+    bad = lambda why: {"tbl": None, "problem": why, "peak": 0}  # noqa: E731
+    try:
+        with zipfile.ZipFile(path) as z:
+            missing = {"routes.txt", "trips.txt", "stops.txt", "stop_times.txt"} - set(z.namelist())
+            if missing:
+                return bad(f"has no {', '.join(sorted(missing))}")
+            tbl = _read_feed_zip(z, f)
+        if tbl is None or not len(tbl["routes"]):
+            return bad("has no routes")
+        for name, key in (("trips.txt", "trips"), ("stops.txt", "stops"), ("stop_times.txt", "st")):
+            if not len(tbl[key]):
+                return bad(f"has nothing usable in {name}")
+        if all(tbl[k] is None or not len(tbl[k]) for k in ("cal", "cal_dates")):
+            return bad("has no calendar")
+        unknown = 1 - tbl["st"].stop_id.isin(set(tbl["stops"].stop_id)).mean()
+        if unknown > 0.01:
+            return bad(f"has stop times at stops missing from stops.txt ({unknown:.0%})")
+        peak = _busiest_day(tbl, today)
+    except Exception as e:
+        return bad(f"can't be read ({type(e).__name__}: {e})")
+    problem = None
+    if not peak:
+        problem = "has no service from today on"
+    elif peak < floor:
+        problem = f"has far fewer trips than the last good copy ({peak} on its busiest day)"
+    return {"tbl": tbl, "problem": problem, "peak": peak}
+
+
+def last_good_path(key):
+    """Where this feed's last good copy is kept between builds: $TRANSIT_LAST_GOOD/<key>.zip, or None."""
+    folder = os.environ.get("TRANSIT_LAST_GOOD")
+    return os.path.join(folder, f"{key}.zip") if folder else None
+
+
+def choose_feed(f, path, today, fresh):
+    """The copy of a feed to build from, put at `path` (where the release checks read it): the agency's
+    own download, else its mirror, the last good copy, or the previous download. The first with nothing
+    wrong wins; failing that, the first that can be read (an ended timetable: see ended_feeds).
+    Returns (check_feed's answer plus "source"), or None when no copy can be read."""
+    key, good = f["key"], last_good_path(f["key"])
+    kept = check_feed(good, f, today) if good and os.path.exists(good) else None
+    floor = FEW_TRIPS * kept["peak"] if kept else 0
+
+    def download_to(url, dest):
+        try:
+            fetch(url, dest)
+            return dest
+        except Exception as e:
+            print(f"  ! {key}: {url} failed ({e})")
+
+    def copies():
+        got = None
+        if fresh or not os.path.exists(path):
+            got = download_to(f["url"], path + ".own")
+        yield "own", got or (path if os.path.exists(path) else None)
+        if f.get("fallback"):
+            yield "mirror", download_to(f["fallback"], path + ".mirror")
+        yield "last-good", good
+        yield "prev", path + ".prev"
+
+    best = None
+    for source, src in copies():
+        if not src or not os.path.exists(src):
+            continue
+        got = dict(check_feed(src, f, today, floor), source=source, path=src)
+        if got["problem"]:
+            print(f"::warning title=Bad feed::{key}: the {source} copy {got['problem']}")
+        if got["tbl"] is not None and (best is None or not got["problem"]):
+            best = got
+            if not got["problem"]:
+                break
+    if best and best["path"] != path:
+        if best["source"] == "last-good":
+            shutil.copyfile(best["path"], path)
+        else:
+            os.replace(best["path"], path)
+    for extra in (path + ".own", path + ".mirror"):
+        if os.path.exists(extra):
+            os.remove(extra)
+    if best and best["source"] in ("last-good", "prev"):
+        print(f"::warning title=Stale feed::{key}: built from the {best['source']} timetable, not a new download")
+    return best
+
+
 def load_feeds(feeds=None, today=None):
     """Read every feed in config.FEEDS into combined tables with feed-prefixed ids."""
     os.makedirs(FEED_DIR, exist_ok=True)
@@ -539,32 +647,16 @@ def load_feeds(feeds=None, today=None):
         key = f["key"]
         path = os.path.join(FEED_DIR, f"{key}.zip")
         prev_path = path + ".prev"
-        used_fallback = stale = False
-        if not os.path.exists(path) or fresh:
-            if fresh and os.path.exists(path) and not os.path.exists(prev_path):
-                os.replace(path, prev_path)
-            for idx, url in enumerate([f["url"], f.get("fallback")]):
-                if not url:
-                    continue
-                try:
-                    fetch(url, path)
-                    used_fallback = (idx > 0)
-                    break
-                except Exception as e:
-                    print(f"  ! {key}: {url} failed ({e})")
-        if not os.path.exists(path):
-            if os.path.exists(prev_path):
-                os.replace(prev_path, path)
-                stale = True
-            else:
-                if key in REQUIRED_FEEDS:
-                    raise RuntimeError(f"Required agency feed '{key}' failed to download: aborting to protect dataset integrity.")
-                print(f"  ! skipping optional {key}: no feed")
-                continue
-        z = zipfile.ZipFile(path)
-        tbl = _read_feed_zip(z, f)
-        if tbl is None:
+        if fresh and os.path.exists(path) and not os.path.exists(prev_path):
+            os.replace(path, prev_path)
+        got = choose_feed(f, path, today, fresh)
+        if got is None:
+            if key in REQUIRED_FEEDS:
+                raise RuntimeError(f"Required agency feed '{key}' has no usable copy: aborting to protect dataset integrity.")
+            print(f"::warning title=Agency missing::{key}: no usable feed and no good copy; it is left off this build")
             continue
+        tbl, source = got["tbl"], got["source"]
+        used_fallback, stale = source == "mirror", source == "prev"
         tbl["routes"]["mirror"] = used_fallback or stale  # a stand-in for the agency's own feed: see ended_feeds
         cal_min, first_active = _feed_window(tbl, today)
         # If a newly published feed starts in the future (pick change), bridge pre-pick active
@@ -583,6 +675,9 @@ def load_feeds(feeds=None, today=None):
                     print(f"  ! {key}: bridge fallback failed ({e})")
             if os.path.exists(prev_path):
                 candidates.append(("prev-cache", prev_path))
+            good = last_good_path(key)
+            if source != "last-good" and good and os.path.exists(good):
+                candidates.append(("last-good", good))
             for label, bpath in candidates:
                 try:
                     zb = zipfile.ZipFile(bpath)
@@ -601,6 +696,12 @@ def load_feeds(feeds=None, today=None):
                 print(f"  {key}: bridged pre-pick active service ({today_ymd}..{cutoff}) from {bridge_src}")
         if os.path.exists(prev_path):
             os.remove(prev_path)
+        # a timetable that starts later leaves the stored copy alone: it may be what bridges the days before
+        good = last_good_path(key)
+        if good and source == "own" and not got["problem"] and cutoff is None:
+            os.makedirs(os.path.dirname(good), exist_ok=True)
+            shutil.copyfile(path, good + ".new")
+            os.replace(good + ".new", good)
         for k in ("routes", "trips", "cal", "cal_dates", "stops", "st", "transfers", "shapes"):
             if tbl[k] is not None and len(tbl[k]):
                 parts[k].append(tbl[k])
