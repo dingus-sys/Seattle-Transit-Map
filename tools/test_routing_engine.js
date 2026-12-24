@@ -350,10 +350,19 @@ check('F6: Bus routes never adopt ferry water edges or dedicated train tracks du
 
 // F6b: a trip that leaves first but is overtaken is still found (raptorEarliest)
 check('F6b: earliest trip search finds an overtaken trip, ahead or behind where it lands', () => {
-  const i = appJsCode.indexOf('function raptorEarliest');
-  let d = 0, e = i;
-  for (let k = appJsCode.indexOf('{', i); k < appJsCode.length; k++) { if (appJsCode[k] === '{') d++; else if (appJsCode[k] === '}' && --d === 0) { e = k + 1; break; } }
-  const earliest = new Function(appJsCode.slice(i, e) + '; return raptorEarliest;')();
+  const from = appJsCode.indexOf('function raptorRangeEnds'), to = appJsCode.indexOf('// One RAPTOR search.', from);
+  assert(from > 0 && to > from, 'raptorRangeEnds and raptorEarliest not found in app.js');
+  const { ends, inRange } = new Function(appJsCode.slice(from, to) + '; return { ends: raptorRangeEnds, inRange: raptorEarliest };')();
+  // as the planner does: the best trip over every range in which none overtakes another
+  const earliest = (tt, f, t) => {
+    let best = -1, first = 0;
+    for (const end of ends(tt, 1)) {
+      const j = inRange(tt, f, t, first, end);
+      if (j >= 0 && (best < 0 || tt.s0[j] + f * tt.du[j] < tt.s0[best] + f * tt.du[best])) best = j;
+      first = end;
+    }
+    return best;
+  };
   const T = (trips) => ({ s0: trips.map((x) => x[0]), du: trips.map((x) => x[1]) });
   // trip 0 leaves at 0 and takes 10; trip 1 leaves at 1 and takes 7 (overtakes it). At t = 9 only
   // trip 0 still reaches the end (at 10)
@@ -361,6 +370,7 @@ check('F6b: earliest trip search finds an overtaken trip, ahead or behind where 
   assert.equal(earliest(T([[0, 5], [5, 5], [10, 5]]), 1, 9), 1, 'sorted trips');
   assert.equal(earliest(T([[0, 5], [5, 5]]), 1, 11), -1, 'nothing left');
   assert.equal(earliest(T([[0, 6], [1, 4], [2, 9], [3, 3]]), 1, 5), 1, 'the earliest arrival at or after t');
+  assert.equal(earliest(T([[0, 50], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5], [6, 5]]), 1, 40), 0, 'overtaken by many trips');
 });
 
 // F7: Extended Planning Date Range & Calendar

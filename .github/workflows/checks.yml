@@ -110,6 +110,8 @@ jobs:
               node tools/test_live_direction.js   # every live vehicle, trains included, points its way from the first poll
               node tools/test_audit_fixes.js        # one check for each bug the Mac audit fixed (tools/audit_fixes/)
               node tools/test_stand_in_vehicles.js   # no internal vehicle id is shown; a timetable stand-in is not live
+              node tools/test_heading_cone.js        # the location dot's cone points where the phone faces, however the map is turned
+              node tools/test_compass_follow.js      # compass mode follows the position and leaves pinch, drag, zoom and flights working
               node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
               node tools/run_browser_check.js tools/browser_check.js
           - suite: browser-3

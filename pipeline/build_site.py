@@ -211,7 +211,8 @@ def main():
     with open(os.path.join(SITE, "index.html"), "w") as fp:
         fp.write(full)
     sw_hasher = hashlib.sha1()
-    for chunk in (full, css, js, geom, ribbons, maplibre_css(), read("manifest.json")):
+    sw_template = read("sw.js")
+    for chunk in (full, css, js, geom, ribbons, maplibre_css(), read("manifest.json"), sw_template):
         sw_hasher.update(chunk.encode())
     for extra in ("manifest.json", "logo-mark.svg", "icon-180.png", "icon-192.png", "icon-512.png", "share.jpg"):
         src = os.path.join(web, extra)
@@ -223,7 +224,7 @@ def main():
     for _, _, data in logos:
         sw_hasher.update(data)
     sw_ver = sw_hasher.hexdigest()[:10]
-    sw_src = sub(read("sw.js"), "/*SW_VERSION*/", sw_ver)
+    sw_src = sub(sw_template, "/*SW_VERSION*/", sw_ver)
     with open(os.path.join(SITE, "sw.js"), "w") as fp:
         fp.write(sw_src)
     print(f"site/index.html {len(full)/1e3:.0f} KB (+ app.js {len(js)/1e3:.0f} KB, app.css {len(css)/1e3:.0f} KB, "
