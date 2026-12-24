@@ -61,6 +61,7 @@ jobs:
           node tools/test_run_days.js        # the days a route is said to run are the days it has trips
           node tools/test_alert_scope.js     # real agency notices: what each takes away, and which close a stop
           node tools/test_dates_and_search.js   # days a ferry bulletin is about, midnight cancellations, typed searches
+          node tools/test_boats.js           # a ferry's popup and a terminus countdown name where the boat goes
           node tools/test_saved_stops.js     # a saved stop stays that stop when the agency renumbers
           node tools/test_dashed_routes.js
           node tools/test_ferry_labels.js
