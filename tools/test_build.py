@@ -30,6 +30,29 @@ class BuildTests(unittest.TestCase):
             inline = build_site.build_artifact(page, 'styles', 'app', 'geometry', 'ribbons', [])
             self.assertIn('<script id="ribbons-src">ribbons</script>', inline)
 
+    def test_visitor_counter_is_off_without_a_token_and_only_on_the_real_address(self):
+        page = (Path(config.ROOT) / 'web' / 'page.html').read_text()
+        token = '0123456789abcdef' * 2
+        for value, counted in (('', False), (token, True)):
+            with tempfile.TemporaryDirectory() as directory, patch.object(build_site, 'SITE', directory), \
+                    patch.dict(os.environ, {'WEB_ANALYTICS_TOKEN': value}), patch.object(config, 'WEB_ANALYTICS_TOKEN', ''):
+                html = build_site.build_website(page, 'styles', 'app', 'geometry', 'ribbons', [], False)
+            self.assertEqual('cloudflareinsights' in html, counted)
+            self.assertEqual(token in html, counted)
+        self.assertIn('location.hostname === "dingus-sys.github.io"', html)
+        self.assertLess(html.index('ATLAS_COUNTED'), html.index('src="app.js'))
+        with patch.dict(os.environ, {'WEB_ANALYTICS_TOKEN': '"><script>'}), self.assertRaises(SystemExit):
+            config.analytics_token()
+
+    def test_share_picture_is_the_size_the_page_says(self):
+        from PIL import Image
+        page = (Path(config.ROOT) / 'web' / 'page.html').read_text()
+        with Image.open(Path(config.ROOT) / 'web' / 'share.jpg') as picture:
+            for side, size in zip(('width', 'height'), picture.size):
+                self.assertIn(f'og:image:{side}" content="{size}"', page)
+        self.assertIn('og:image" content="__SITE_URL__share.jpg"', page)
+        self.assertTrue(config.SITE_URL.startswith('https://') and config.SITE_URL.endswith('/'))
+
     def test_comment_lines_are_dropped_and_nothing_else(self):
         js = "a();\n  // why\nb('// not a comment'); // kept\n\n//x\nc();"
         self.assertEqual(build_site.without_comment_lines(js), "a();\n\nb('// not a comment'); // kept\n\n\nc();")

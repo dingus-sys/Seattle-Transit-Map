@@ -76,6 +76,8 @@ jobs:
           WSDOT_KEY: ${{ secrets.WSDOT_KEY || secrets.WSDOT_ACCESS_CODE || secrets.WSF_ACCESS_CODE || secrets.WSP_KEY }}
           # the Cloudflare Worker URL (worker/README.md); when set, the page carries no keys
           LIVE_PROXY: ${{ vars.LIVE_PROXY }}
+          # visitor counts (pipeline/config.py); not a secret, and nothing is counted without it
+          WEB_ANALYTICS_TOKEN: ${{ vars.WEB_ANALYTICS_TOKEN }}
         run: |
           python3 pipeline/build_site.py --with-key
           rm site/artifact.html   # the one-file claude.ai preview, not part of the website
