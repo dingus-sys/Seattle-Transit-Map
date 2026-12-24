@@ -6247,7 +6247,7 @@
       </ul>
       <h3 class="section">Privacy &amp; licence</h3>
       <div class="home-empty-card">
-        <p>No accounts, cookies, or tracking. Favorites and display settings stay in your browser. Your GPS location is requested only when you tap Locate or Use my location. Map code is MIT-licensed; transit schedules belong to each agency. <a href="https://github.com/dingus-sys/Seattle-Transit-Map" target="_blank" rel="noopener">Source on GitHub</a></p>
+        <p>${window.ATLAS_COUNTED ? "No accounts or cookies. Cloudflare counts visits to this site without cookies; the stops, trips and places you look at are not sent to it." : "No accounts, cookies, or tracking."} Favorites and display settings stay in your browser. Your GPS location is requested only when you tap Locate or Use my location. Map code is MIT-licensed; transit schedules belong to each agency. <a href="https://github.com/dingus-sys/Seattle-Transit-Map" target="_blank" rel="noopener">Source on GitHub</a></p>
       </div>
     </div>`;
     setView(html);
