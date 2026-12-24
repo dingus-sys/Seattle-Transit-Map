@@ -630,7 +630,11 @@ def main():
     raw = {}
     if graph.MATCHED:
         raw_routes, _, _ = graph.load_routes(prefer_matched=False)
-        raw = {slug: shape for slug, (layer, shape) in raw_routes.items() if layer == "surface"}
+        # An agency's shape that is only its stops joined by straight lines (match_shapes found
+        # guesses in it) shows no turnarounds of its own: its lines just cross each other.
+        with open(os.path.join(graph.CACHE, "route_shapes_matched.json")) as f:
+            guessed = {slug for slug, s in json.load(f).items() if any(s.get("guessed", ()))}
+        raw = {slug: shape for slug, (layer, shape) in raw_routes.items() if layer == "surface" and slug not in guessed}
     turnarounds = restore_turnarounds(g, surface, raw)
     opened, spikes = open_skinny_loops(g)
     print(f"final continuity: {filled} gaps filled, {bridged} loose ends reconnected, "
