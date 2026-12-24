@@ -21,6 +21,13 @@ async function open(browser, scheme) {
   return page;
 }
 
+// switch, then wait for the page to have done it (a busy machine takes longer than a fixed pause)
+async function setTheme(page, scheme) {
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.waitForFunction((d) => document.documentElement.getAttribute('data-dark') === d, scheme === 'dark' ? '1' : '0', { timeout: 60000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 600))));
+}
+
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   let pass = 0, fail = 0;
@@ -32,11 +39,9 @@ async function open(browser, scheme) {
     await dark.waitForTimeout(1200); await light.waitForTimeout(1200);
     const want = await dark.evaluate(swatches);
     const before = await light.evaluate(swatches);
-    await light.emulateMedia({ colorScheme: 'dark' });
-    await light.waitForTimeout(900);
+    await setTheme(light, 'dark');
     const got = await light.evaluate(swatches);
-    await light.emulateMedia({ colorScheme: 'light' });
-    await light.waitForTimeout(600);
+    await setTheme(light, 'light');
     const ok = want.length > 0 && JSON.stringify(got) === JSON.stringify(want);
     const changed = JSON.stringify(before) !== JSON.stringify(want);
     console.log(`${ok ? 'PASS' : 'FAIL'}: ${h} switched to dark matches ${h} opened in dark (${want.length} coloured elements${changed ? ', differ between themes' : ''})`);
@@ -46,6 +51,17 @@ async function open(browser, scheme) {
     }
     ok ? pass++ : fail++;
   }
+  // a route left selected under the Layers page (where Appearance is): the page stays when the theme changes
+  await light.evaluate(() => { location.hash = 'route-metro-40'; });
+  await light.waitForTimeout(800);
+  await light.evaluate(() => { document.querySelector('[data-tool="layers"]').click(); });
+  await light.waitForTimeout(600);
+  const title = () => light.evaluate(() => `${document.querySelector('#panel').dataset.view}, ${document.querySelector('#taskHeadTitle').textContent}`);
+  const was = await title();
+  await setTheme(light, 'dark');
+  const stays = was === await title();
+  console.log(`${stays ? 'PASS' : 'FAIL'}: the Layers page stays open over a selected route (${was} -> ${await title()})`);
+  stays ? pass++ : fail++;
   await browser.close();
   console.log(`${pass}/${pass + fail} passed`);
   process.exit(fail ? 1 : 0);

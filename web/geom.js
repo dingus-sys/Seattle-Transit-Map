@@ -186,6 +186,70 @@ const KCTMGeom = (() => {
   // instead of jogging. With `fit`, where a corridor gets wider or narrower (routes joining or
   // leaving) the narrower piece starts right inside the wider one with no slant, so a thick line
   // splits cleanly into its routes. Calls emit(stepIndex, coords).
+  // Drop the points a line runs straight on through (under ~0.7 degrees of turn, and within tol of
+  // the chord) and points bunched closer than a fraction of a line width, keeping every point where
+  // it bends, however gently.
+  function thin(pts, tol, gap = 0) {
+    if (pts.length < 3) return pts.slice();
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = out[out.length - 1], p = pts[i], b = pts[i + 1];
+      const ax = p[0] - a[0], ay = p[1] - a[1], bx = b[0] - p[0], by = b[1] - p[1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      // closer to the last point kept than a fraction of a line width: a sampling wiggle, not a bend
+      if (la < Math.max(gap, 0.6 * tol, 0.35)) continue;
+      if (lb < 1e-6) { out.push(p); continue; }
+      const sin = Math.abs(ax * by - ay * bx) / (la * lb), dot = ax * bx + ay * by;
+      const cx = b[0] - a[0], cy = b[1] - a[1], L = Math.hypot(cx, cy) || 1;
+      const dev = Math.abs(cx * (a[1] - p[1]) - (a[0] - p[0]) * cy) / L;
+      if (dot > 0 && sin < 0.02 && dev < tol) continue;
+      out.push(p);
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+  // Curves are smoothed from the zoom where their corners can be seen. Further out a corner is under a
+  // pixel or two, and the arcs would only make the view heavier (a third more to draw at zoom 13-15).
+  const CURVE_Z = 15.75;
+  let smooth = false; // set for each layout, from its zoom
+  const CURVE_DEV = 5; // metres: how far a smoothed bend may pass inside its corner point
+  // how much of a bend is a curve to smooth (1) rather than a corner to keep tight (0): under ~34
+  // degrees a curve, over ~55 an intersection
+  const gentleOf = (turn) => (!smooth ? 0 : turn <= 0.6 ? 1 : turn >= 0.95 ? 0 : (0.95 - turn) / 0.35);
+  // A curved street or path is many short straight pieces, each a few degrees off the last, and
+  // the arc drawPath gives a corner is sized for a bundle turning at an intersection: on a bend
+  // that gentle it is tiny, so once zoomed in every point of a curve showed as a little corner.
+  // Here each gentle bend becomes an arc taking up to half of each side (each side on its own, so
+  // a short piece beside a long one doesn't leave a corner), never straying more than CURVE_DEV
+  // inside its point; the pieces join into one smooth curve. Ends stay put. It runs on a street's
+  // whole shape before anything is cut from it, so a bike line beside a band and the band itself
+  // curve exactly alike.
+  function curve(pts, S) {
+    if (!smooth || pts.length < 3) return pts;
+    const out = [pts[0]];
+    for (let v = 1; v < pts.length - 1; v++) {
+      const A = pts[v - 1], P = pts[v], B = pts[v + 1];
+      const la = Math.hypot(P[0] - A[0], P[1] - A[1]), lb = Math.hypot(B[0] - P[0], B[1] - P[1]);
+      if (la < 1e-6 || lb < 1e-6) { out.push(P); continue; }
+      const dIn = [(P[0] - A[0]) / la, (P[1] - A[1]) / la], dOut = [(B[0] - P[0]) / lb, (B[1] - P[1]) / lb];
+      const turn = Math.acos(Math.max(-1, Math.min(1, dIn[0] * dOut[0] + dIn[1] * dOut[1])));
+      const g = gentleOf(turn);
+      if (turn < 0.02 || g < 1) { out.push(P); continue; }
+      const want = (4 * CURVE_DEV) / turn, tIn = Math.min(0.48 * la, want), tOut = Math.min(0.48 * lb, want);
+      // an arc too small to see at this zoom (S: metres per line unit, a pixel or two) stays a point
+      if (Math.max(tIn, tOut) < Math.max(0.3, 1.5 * S)) { out.push(P); continue; }
+      const kk = (4 / 3) * Math.tan(turn / 4) / Math.tan(turn / 2);
+      const p0 = [P[0] - dIn[0] * tIn, P[1] - dIn[1] * tIn], p3 = [P[0] + dOut[0] * tOut, P[1] + dOut[1] * tOut];
+      const p1 = [p0[0] + dIn[0] * kk * tIn, p0[1] + dIn[1] * kk * tIn], p2 = [p3[0] - dOut[0] * kk * tOut, p3[1] - dOut[1] * kk * tOut];
+      const N = Math.max(2, Math.min(12, Math.ceil(turn / 0.07), Math.ceil((tIn + tOut) / (1.5 * S)))); // every 4 degrees or so, never under a pixel or two apart
+      for (let q = 0; q <= N; q++) {
+        const s = q / N, m = 1 - s, a = m * m * m, b = 3 * m * m * s, c3 = 3 * m * s * s, d = s * s * s;
+        out.push([a * p0[0] + b * p1[0] + c3 * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c3 * p2[1] + d * p3[1]]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
   function drawPath(laneOf, steps, lay, S, emit, water = false, fit = false, easeAt = null) {
     const pts = [], seg = [], joints = [];
     for (let k = 0; k < steps.length; k++) {
@@ -198,7 +262,7 @@ const KCTMGeom = (() => {
       // line can't show as a corner at the radius a corner here gets, but they leave the arc no room,
       // so it collapses into a sharp elbow. Ends stay put, so junctions and lanes still line up.
       // (A bike line's own geometry is already a smooth curve: keep every point of it.)
-      if (g.length > 2 && !water && !Lo.keep) g = simplify(g, Math.min(0.25 * (1.25 * hwk + 6), 12));
+      if (g.length > 2 && !water && !Lo.keep) g = curve(simplify(g, Math.min(0.25 * (1.25 * hwk + 6), 12)), S);
       if (k > 0) { joints.push(pts.length - 1); g = g.slice(1); }
       for (const q of g) pts.push(q);
       const [c, h, r = 0] = laneOf(Lo, steps[k]);
@@ -221,16 +285,26 @@ const KCTMGeom = (() => {
       // what a 90 degree one did.) `want` is the radius a bundle this wide needs; where the
       // neighbouring points are too close for it, the arc takes what fits (up to ~half of each side).
       const turn = Math.acos(Math.max(-1, Math.min(1, cos))), half = Math.tan(turn / 2);
-      const room = 0.48 * Math.min(Math.hypot(P[0] - A[0], P[1] - A[1]), Math.hypot(B[0] - P[0], B[1] - P[1]));
-      const t = Math.min((1.25 * hw + 6) * half, room); // how far back from the corner the arc starts
-      if (cos > 0.9995 || t < 0.4) {
+      const la = Math.hypot(P[0] - A[0], P[1] - A[1]), lb = Math.hypot(B[0] - P[0], B[1] - P[1]);
+      const room = 0.48 * Math.min(la, lb);
+      let t = Math.min((1.25 * hw + 6) * half, room); // how far back from the corner the arc starts
+      // a gentle bend where two streets meet takes as much arc as fits, like one inside a street
+      // (see curve(): this is the same rounding for the one point it can't see)
+      let tIn = t, tOut = t;
+      const gentle = isJ ? gentleOf(turn) : 0;
+      if (gentle > 0) {
+        const want = (4 * CURVE_DEV) / Math.max(turn, 1e-3);
+        tIn = t + Math.max(0, Math.min(0.48 * la, want) - t) * gentle;
+        tOut = t + Math.max(0, Math.min(0.48 * lb, want) - t) * gentle;
+      }
+      if (cos > 0.9995 || Math.max(tIn, tOut) < 0.4) {
         line.push(P);
         if (isJ) { jointAt.push(line.length - 1); jk++; }
         continue;
       }
-      const R = t / half, k = (4 / 3) * Math.tan(turn / 4) * R; // handles of a cubic that follows a circular arc
-      const p0 = [P[0] - dIn[0] * t, P[1] - dIn[1] * t], p3 = [P[0] + dOut[0] * t, P[1] + dOut[1] * t];
-      const p1 = [p0[0] + dIn[0] * k, p0[1] + dIn[1] * k], p2 = [p3[0] - dOut[0] * k, p3[1] - dOut[1] * k];
+      const kk = (4 / 3) * Math.tan(turn / 4) / half; // handles of a cubic that follows a circular arc, per metre of t
+      const p0 = [P[0] - dIn[0] * tIn, P[1] - dIn[1] * tIn], p3 = [P[0] + dOut[0] * tOut, P[1] + dOut[1] * tOut];
+      const p1 = [p0[0] + dIn[0] * kk * tIn, p0[1] + dIn[1] * kk * tIn], p2 = [p3[0] - dOut[0] * kk * tOut, p3[1] - dOut[1] * kk * tOut];
       const N = Math.max(3, Math.min(18, Math.ceil(turn * 18 / Math.PI))); // about every 10 degrees
       for (let q = 0; q <= N; q++) {
         const s = q / N, m = 1 - s, a = m * m * m, b = 3 * m * m * s, c3 = 3 * m * s * s, d = s * s * s;
@@ -406,9 +480,11 @@ const KCTMGeom = (() => {
           if (clean.length >= 4) clean[clean.length - 1] = clean[0];
         }
       }
-      // Offset easing adds many points along straight stretches. Retain subpixel accuracy
-      // without sending every sample to the renderer and map's tile workers.
-      let simped = simplify(clean, 0.1 * S);
+      // Offset easing adds many points along straight stretches: those go, but every point where
+      // the line turns stays. (Douglas-Peucker at 0.1 line widths kept the line within a pixel of
+      // itself but dropped the gentle arcs of a curve, which bend by less than that, and left
+      // their corners: a curve drew as a chain of straight pieces.)
+      let simped = smooth ? thin(clean, 0.1 * S, 1.2 * S) : simplify(clean, 0.1 * S);
       if (!water && !isLoop) simped = pruneBikeSpikes(simped, 140, Math.max(30, 3 * seg[s].hw));
       else if (!water && isLoop && simped.length >= 5) {
         simped = pruneBikeSpikes(simped, 140, 25);
@@ -1055,6 +1131,7 @@ const KCTMGeom = (() => {
       // size lines from the same zoom their lanes were laid out for (no gaps opening between them
       // while you zoom, before the next layout arrives)
       const zu = u / 2 ** z;
+      smooth = z >= CURVE_Z;
       const S = u * MPP0 / 2 ** z; // meters per unit at this zoom
       // line width per service type; all-day and rush-hour buses are drawn slimmer when zoomed out
       const W = (v) => CAT[v].w * ((p.wscale && p.wscale[v]) || 1);
@@ -1240,7 +1317,7 @@ const KCTMGeom = (() => {
       // bike routes: one line per piece, beside the bundle where it shares a transit street
       const bikes = [];
       if (p.bikes) {
-        const tol = (zs <= 11.5 ? 1.2 : 0.6) * mpp, ck = `${zs}`;
+        const tol = (zs <= 11.5 ? 1.2 : 0.6) * mpp, ck = `${zs}${smooth}`;
         for (const B of BIKES) {
           if (B.bb[2] < V[0] || B.bb[0] > V[2] || B.bb[3] < V[1] || B.bb[1] > V[3]) continue;
           const bw = p.bikes[B.k] || 1.3, steps = [], blay = [];
@@ -1252,12 +1329,12 @@ const KCTMGeom = (() => {
               // simplified the same way drawPath simplifies it), cut where the bike line joins and
               // leaves it: so the bike line runs parallel to the bundle, not merely near it
               const hwk = (Lo.T / 2 + Math.abs(Lo.shift)) * S;
-              const full = Lo.simp.length > 2 ? simplify(Lo.simp, Math.min(0.25 * (1.25 * hwk + 6), 12)) : Lo.simp;
+              const full = Lo.simp.length > 2 ? curve(simplify(Lo.simp, Math.min(0.25 * (1.25 * hwk + 6), 12)), S) : Lo.simp;
               simp = subPath(full, st.f0, st.f1, Math.max(3, 1.5 * S));
             } else {
               // its own line, or a street whose transit this view doesn't show
               simp = st.simp.get(ck);
-              if (!simp) { simp = simplify(st.e >= 0 ? subPath(EDGES[st.e].pts, st.f0, st.f1) : st.pts, tol); st.simp.set(ck, simp); }
+              if (!simp) { simp = curve(simplify(st.e >= 0 ? subPath(EDGES[st.e].pts, st.f0, st.f1) : st.pts, tol), S); st.simp.set(ck, simp); }
             }
             if (simp.length < 2) return;
             // the bundle's centre, as an offset to the right of the direction of travel
@@ -1273,7 +1350,8 @@ const KCTMGeom = (() => {
             // worth: so where the map is zoomed out it lies flush against the band like a lane on the
             // street, and zoomed in it slides out toward its own place, continuously with the zoom
             blay.push({ T: Lo ? Lo.T : 0, s: Lo ? Lo.s : 1, wo, shift: Lo ? along * Lo.shift : 0, side,
-              far: Lo && st.d ? Math.max(0, Math.abs(st.d) - 14 * mpp) : 0, free: !Lo, simp, keep: true });
+              // (on a street whose transit this view doesn't show, it keeps its whole real distance)
+              far: st.d ? (Lo ? Math.max(0, Math.abs(st.d) - 14 * mpp) : Math.abs(st.d)) : 0, free: st.e < 0, simp, keep: true });
             steps.push({ E: { k: blay.length - 1, a: `b${j}a`, b: `b${j}b` }, fwd: true });
           });
           // Beside a bundle: flush against its outer edge (0.07 * Lo.s beyond Lo.wo / 2), while

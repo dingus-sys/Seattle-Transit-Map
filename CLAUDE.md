@@ -79,8 +79,10 @@ node tools/test_hover_release.js              # 7 checks: the old highlight lets
 node tools/test_hover_whole_route.js          # 27 checks over 9 areas: every strand picks its own route, hover lights
                                               #   every edge the route is drawn on, real mouse moves light the whole route
 node tools/test_hover_trace.js                # 4 checks: pointer walked along 128/8/106/5 never lets go or goes street-only
+                                              #   (no reachable card may be in the way: see Gotchas)
 node tools/test_hover_reach.js                # 21 checks: route, tag and bike cards wait while the pointer moves onto them
                                               #   (along the line they follow, off it they let go) and open their page on click
+node tools/test_smooth_curves.js              # 8 checks: gentle bends are arcs, no BG spike
 node tools/test_pin.js                        # 8 checks: the searched-place pin's tip is on its point, stays there
                                               #   straight after a pan or zoom, lifts on hover and opens its card;
                                               #   the location dot stays on its point after a pan
@@ -112,8 +114,11 @@ node tools/test_heading_cone.js               # 14 checks: faked compass reading
 node tools/test_compass_follow.js             # 13 checks: with compass readings every 33 ms the map still follows the
                                               #   position, pinches, drags, zooms and flies, keeps hover cards, and
                                               #   holds the heading while a route is fitted
+node tools/test_headways.js                   # 4 checks: the page's own headway sum (holiday dates) gives the published ones
 node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
-node tools/test_day_and_saved_trip.js         # 11 checks: "tomorrow" at a clock change; a saved trip's late location
+node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock change; saved trips (late location, same
+                                              #   trip from elsewhere); the timetable's 3-6 AM banner
+node tools/test_run_days.js                   # 17 checks: day labels fit the timetable; a ferry notice's "Friday" isn't Friday Harbor
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
 node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
@@ -131,6 +136,8 @@ python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
 node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
                                               #   county paths drawn and filtered, card, route page, Snow Routes view
+node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
+node tools/test_stop_live_match.js             # 7 checks: live and timetable buses matched on a stop page, "Kent Station", late trains
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
 node tools/close.js '[["name",[-122.3365,47.6085],16]]'   # screenshot views to shots/c-name.png
@@ -155,7 +162,7 @@ python3 tools/near.py -122.15 47.58 250       # network segments near a point
 
 Tile requests to openfreemap are blocked in the tests on purpose, so they use the bundled tiles.
 Test hooks: `window.__map` (MapLibre) and `window.__atlas` (`rebuild`, `idle()`, `lastFeats()`,
-`liveState()`, `alerts()`, `wsfState()`, `engineInit`, `lastParams`).
+`liveState()`, `alerts()`, `wsfState()`, `engineInit`, `lastParams`), and `window.__atlasPlainCards`.
 
 **The loop that has worked every round:** change code, rebuild, take screenshots of the exact
 places in question (and a few other busy places, to catch side effects) and look at them, run
@@ -255,8 +262,11 @@ inlines it all into one file for the artifact):
 - `ribbons.js` compiles the finished paths and their widths into a world-space GPU mesh in the
   worker. It is drawn as a custom MapLibre layer, with separate casing, color and pattern passes.
   Width and lane spacing use the same camera transform, so overzoomed parent tiles cannot pull
-  strands apart. During a gesture the current mesh follows the camera; layout/source replacement
-  waits for moveend and keeps only the latest request. Simplified shapes and tag spacing use the
+  strands apart. During a gesture the current mesh follows the camera; layout waits for
+  moveend and keeps only the latest request. Vehicles don't re-render while zooming (their
+  15 fps setData kept MapLibre's workers busy), and with ribbons the `net` source carries only the
+  arrow features (it re-tiled the whole layout for one symbol layer). `selectRoute` draws a cached
+  hover path at once and flies right away. Simplified shapes and tag spacing use the
   quarter step `zs`. Native line layers are a fallback (`?noribbons`); `?noworker` tests main-page
   layout. The mesh uses its own VAO, transfers typed buffers, and releases superseded GPU buffers.
 - Hover dim (`setHoverDim`/`syncHoverDim` in `app.js`): hovering a route eases everything else
@@ -300,11 +310,11 @@ inlines it all into one file for the artifact):
   so never use it to decide whether a band is shared: that made 72 and 128 light one block (Nov 27).
   Hold rules: the held route wins only when it is under the pointer or within 1.5 px (or 1 px of the
   best), never against a line that is under the pointer. Pointing at a stop or place label on the lit
-  route keeps the route lit (`onFocusLine`). `window.__atlasPick(pt)` is the test hook.
+  route keeps the route lit (`onFocusLine`), and so does any stop the hovered route serves. `window.__atlasPick(pt)` is the test hook.
 - Bike lines (`BIKES` in `geom.js`, drawn with the same `drawPath` as routes): an attached step sits
   flush outside the edge's bundle in the current view (`lane`: half the bundle plus half the bike
   width, which is a little under a bus); the offset is "rigid" so corner squeeze never pulls it onto
-  the band; joins between attached and free steps glide over `ease` metres instead of hooking.
+  the band; a free step meets an attached one through `joinBikeParts` (see Curves below).
   Hover/tap: a band under the pointer wins over a bike line unless the pointer is outside the band
   (`pickLineOrBike`, `bikeAt`); stops and places come first. Hover lights the whole bike route solid
   (no dashes) and dims everything else like a route hover. Hooks: `__atlas.lastBikes()`,
@@ -319,6 +329,15 @@ inlines it all into one file for the artifact):
   offset line a short glide later (it used to slant from the fold to the next point, a block away:
   a bike lane on N 45th St lay on the 44's band for 300 m). The corner squeeze also widens back
   within its reach (`scaleAt`), not at the next point of the line.
+- Curves (Nov 29: "every corner is a sharp corner, not a smooth line"): `curve()` in `geom.js` turns
+  every gentle bend (under ~34°) of a whole edge shape into a cubic arc before lanes are cut from it,
+  so bands and the bike lines beside them bend together; intersections (over ~55°) keep the tight
+  fillet in `drawPath`. Output is thinned by `thin()` (drops only near-straight points), not by
+  Douglas-Peucker, which deleted the arcs; the trails source uses `tolerance: 0.08, maxzoom: 19`
+  for the same reason. Bikes: consecutive attached steps are one `drawPath`; a free piece meets an
+  attached one through `joinBikeParts` (a tangent cubic bridge), which fixed the Burke-Gilman spike
+  at Montlake (the free path ended on the street centre, the attached lane 28 m off it).
+  `tools/test_smooth_curves.js` gates it (no gentle turn over 13° between 6 px pieces).
 - Bike kinds are one table, `BIKE_KINDS` in `app.js` (name, color light/dark, dashes, width, min zoom,
   family: separated / painted / shared, description): the map layers (`trail-<k>`), widths, swatches,
   the key (a row per kind grouped by family, each kind's share of SDOT's miles; filters by kind or
@@ -479,10 +498,21 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   check read the tile cache before the page had saved the street detail, and passed or failed by luck).
 - `tools/stress_test_routing.js` and others eval slices of `app.js` (e.g. from `depTimeSummary` to
   `routeTitle`): a helper such a function calls has to live inside the slice.
+- A test that walks the pointer along a line to see what the line lights sets `window.__atlasPlainCards`
+  (every card only follows the pointer). A reachable card (a stop's opens down-right of the pointer)
+  takes the pointer and lights the route of the row under it, and in its bridge (`inTipBridge`) the hover
+  freezes, so the walk judges the card, or nothing. Dec 23: `test_hover_trace.js` scored 65-83 of 83 by
+  which departure was listed where (67 needed); letting the pointer through the card with CSS alone gave
+  83/83 even with the line picker switched off.
+  It also waits a frame after each move (`requestAnimationFrame`): the app handles a move on the next
+  frame, which in headless Chromium often takes longer than 40 ms, so a timed wait reads stale state.
 - Browser tests served on :8765 get real live data: the key proxy allows that origin, and requests that go
   through the service worker skip Playwright's `page.route`. A test that must not see it needs
   `serviceWorkers: 'block'` and a route abort for `*.workers.dev` (Dec 23: live departures changed a stop
   card's height and failed `test_hover_trace.js` on CI).
+- A check of what runs "now" can fail at night: a station view lists the next two hours, and groups them
+  only when two or more directions have a train due. Hold the clock (`page.clock.setFixedTime`), as
+  `test_rider_audit.js` does at 2 PM (Dec 23: CI ran it at 2:35 AM Seattle time and it failed).
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
@@ -514,6 +544,8 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   sides of a freeway drawn as one line, and turnaround loops shorter than the drawing keeps.
 - Times QA: `python3 tools/check_times.py [dates]` compares every trip and stop time with the agencies' feeds
   (Dec 23: over 99.6% of trips match on most dates, and what differs had been republished since the build).
+- A feed's host can hand GitHub an old copy (Clallam: caches may keep it a year). `download` asks again under a
+  respelled address when the answer's `Age` is over a day.
 - Live data can use other ids than the agency's own feed: Everett renumbered 8 routes and 460 stops and
   OneBusAway didn't, so its live buses and arrivals matched nothing. The build compares each feed with
   OneBusAway's copy (`live_ids`): route aliases go in `rt`, stop pairs in `stops.json` `live` (`LIVESTOP`).
