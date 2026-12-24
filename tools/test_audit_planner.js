@@ -103,6 +103,12 @@ test('without a rule a 121 s change still works and 119 s does not', () => {
   assert.ok((planOne(mk(121)) || []).some((x) => x.type === 'transfer'));
   assert.ok(!(planOne(mk(119)) || []).some((x) => x.type === 'transfer'));
 });
+test('a change of exactly two minutes survives stop times that are hundredths of a second off', () => {
+  // as schedule.json holds them: the share of the trip times its length, 8:20:00.026 here (Dec 24: a rider was sent 15 min later)
+  const mk = (gap) => base({ days: { weekday: [[0, 8 * H, 1200.026], [1, 8 * H + 1200 + gap, 600]], prev: [] } });
+  assert.ok((planOne(mk(120)) || []).some((x) => x.type === 'transfer'));
+  assert.ok(!(planOne(mk(119)) || []).some((x) => x.type === 'transfer'));
+});
 test('stay aboard only when the vehicle block goes on: linked trips share a vehicle with no buffer', () => {
   const mk = (linked) => base({ days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600]], prev: [] }, through: linked ? [[0, 8 * H, 1, 8 * H + 1200]] : [] });
   const yes = planOne(mk(true)), no = planOne(mk(false));
