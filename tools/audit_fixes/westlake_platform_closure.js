@@ -12,7 +12,8 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
   const { loadPlaywright, routeMapLibre } = require(path.join(ROOT, 'tools', 'pw.js'));
   const browser = await loadPlaywright().chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block',
+      geolocation: { latitude: 47.611572, longitude: -122.33672 }, permissions: ['geolocation'] });
     await page.clock.setFixedTime(NOW);
     await routeMapLibre(page);
     await page.addInitScript(() => {
@@ -74,6 +75,29 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     expect(live.rows.every(northbound) && live.rows.some((row) => /Live/i.test(row)), `the open platform did not keep its live departures: ${live.rows.join(' | ')}`);
     const full = await render([SOUTH, NORTH]);
     expect(full.states[0] === 'closed' && full.banner && !full.rows.length, 'closing both platforms did not close the station');
+
+    // "Departures near you" follows the same rule: only the open platform's trains
+    predictions = false;
+    await render([]);
+    await page.evaluate(() => { location.hash = ''; });
+    await page.locator('.stop-hero').waitFor({ state: 'detached' });
+    await page.click('#locateBtn');
+    await page.waitForSelector('.nearby-card');
+    const nearby = (closed) => page.evaluate(({ station, closed }) => {
+      const T = window.__atlas.alertTools;
+      T.load(T.readAlerts('40', closed.map((stop) => ({ id: stop, periods: [], ents: [{ stop: stop.replace(/^st-/, '') }],
+        effect: 1, header: `Stop #${stop.slice(3)} at Westlake closed`, desc: '' })), Date.now() / 1000));
+      T.refresh();
+      const card = document.querySelector(`.nearby-card [data-stop="${station}"]`)?.closest('.nearby-card');
+      if (!card) throw new Error('station not listed nearby: ' + Array.from(document.querySelectorAll('.nearby-card [data-stop]'), (e) => e.dataset.stop));
+      return { rows: Array.from(card.querySelectorAll('.nearby-dep-row'), (r) => r.textContent), text: card.textContent };
+    }, { station: STATION, closed });
+    const all = await nearby([]);
+    if (all.rows.every(northbound)) throw new Error(`Need a southbound train nearby: ${all.rows.join(' | ')}`);
+    const near = await nearby([SOUTH]);
+    expect(near.rows.length && near.rows.every(northbound), `nearby lists trains from the closed platform: ${near.rows.join(' | ')}`);
+    const none = await nearby([SOUTH, NORTH]);
+    expect(!none.rows.length && /Stop temporarily closed/.test(none.text), `nearby does not say the station is closed: ${none.text}`);
     console.log('REGRESSION_PASS');
   } finally {
     await browser.close();

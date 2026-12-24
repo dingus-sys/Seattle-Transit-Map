@@ -13676,7 +13676,9 @@
       const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
       const keys = [s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))];
       const sIds = stopIdsOf(s);
-      const live = liveDepartures(sIds, 3), sched = nextDepartures(keys, 3);
+      const closedPlatforms = closedPlatformsOf(s);
+      const live = liveDepartures(sIds.filter((id) => !closedPlatforms.has(id)), 3);
+      const sched = nextDepartures(keys, 3, undefined, undefined, closedPlatforms);
       const list = (live && live.length) ? live : (sched && sched.length) ? sched : [];
 
       const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
@@ -13685,8 +13687,8 @@
 
       let depsHTML = "";
       // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
-      // (a station of several platforms stays listed: a notice for one platform leaves the others open)
-      if (!(s.stops?.length > 1) && stopState(s) === "closed") {
+      // (a station counts as closed only when every platform is; one closed platform drops out above)
+      if (stopState(s) === "closed") {
         depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
       } else if (list.length) {
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
