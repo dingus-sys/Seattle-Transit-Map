@@ -21,6 +21,38 @@ const { alertLevel, alertScope } = make({}, {});
 let pass = 0, fail = 0;
 const check = (name, ok, got) => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${got === undefined ? '' : `: got ${got}`}`); } };
 
+const parseAlerts = vm.runInNewContext(`(() => {
+  ${cut('  function varint(r)', '  function parseVehicles(u8)')}
+  ${cut('  function parseAlerts(u8)', '  // how much it matters: a trip or service')}
+  return parseAlerts;
+})()`, { TextDecoder });
+// All fixture fields have short, length-delimited payloads.
+const field = (number, value) => {
+  const bytes = Buffer.from(value);
+  return Buffer.concat([Buffer.from([number * 8 + 2, bytes.length]), bytes]);
+};
+const trip = (route) => field(4, Buffer.concat([field(1, 'trip-1'), ...(route ? [field(5, route)] : [])]));
+const alertEntity = (id, selector) => field(2, Buffer.concat([
+  field(1, id), field(5, Buffer.concat([field(5, selector), field(10, field(1, field(1, id)))])),
+]));
+const route = field(2, '100263');
+const unrelated = alertEntity('other alert', field(2, '100479'));
+const feed = (selector) => Buffer.concat([field(1, field(1, '2.0')), alertEntity('trip alert', selector), unrelated]);
+const expectTripFeed = (name, selector) => {
+  try {
+    const [first, second, ...rest] = parseAlerts(feed(selector));
+    const entity = first?.ents[0];
+    check(name, first?.id === 'trip alert' && entity?.route === '100263' && entity.trip && entity.tripId === 'trip-1'
+      && second?.id === 'other alert' && second.ents[0]?.route === '100479' && !rest.length, JSON.stringify([first, second, ...rest]));
+  } catch (error) {
+    check(name, false, error.message);
+  }
+};
+expectTripFeed('outer trip-selector route alone preserves both alerts', Buffer.concat([route, trip()]));
+expectTripFeed('nested trip route alone preserves both alerts', trip('100263'));
+expectTripFeed('duplicate trip-selector route preserves both alerts', Buffer.concat([route, trip('100263')]));
+expectTripFeed('outer route takes precedence over nested route', Buffer.concat([route, trip('100479')]));
+
 const list = JSON.parse(fs.readFileSync(path.join(__dirname, 'alert_fixture.json'), 'utf8'));
 for (const a of list) {
   const s = alertScope(a.ents, a.effect, a.title, a.desc), level = alertLevel(`${a.title} ${a.desc}`, a.effect, s);

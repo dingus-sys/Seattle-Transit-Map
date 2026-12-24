@@ -343,10 +343,8 @@
   // & Evergreen Point hid every departure of six routes behind "Stop temporarily closed").
   // A detour, or "Route 62 will no longer serve stop #1530", takes away only the routes it names, so the
   // stop is closed only when those are all it has.
-  const stopState = (stopId) => {
-    if (!stopId || !alerts || !alerts.byStop) return "";
-    const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
-    const ids = s ? stopIdsOf(s) : [stopId];
+  const stopNoticeState = (ids, routes) => {
+    if (!alerts || !alerts.byStop) return "";
     let state = "";
     for (const id of ids) {
       for (const a of alerts.byStop.get(id) || []) {
@@ -356,14 +354,25 @@
         if (k !== "stops" && k !== "detour") continue;
         const title = a.title || "";
         const itself = k === "stops" && !/\bRoutes?\s+\d/i.test(title.split(/\bstops?\b/i)[0]);
-        const here = s && s.routes && s.routes.length ? s.routes : null;
-        if (itself || (a.routes && a.routes.size && here && here.every((x) => a.routes.has(x)))) return "closed";
+        if (itself || (a.routes?.size && routes?.length && routes.every((x) => a.routes.has(x)))) return "closed";
       }
     }
     return state;
   };
+  const stopState = (stopId) => {
+    if (!stopId) return "";
+    const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
+    const own = stopNoticeState(s ? [s.id, s.key].filter(Boolean) : [stopId], s?.routes);
+    if (own === "closed" || !s?.stops?.length) return own;
+    // A platform ID can resolve to its station record. Check only that platform in this case.
+    if (s.stops.includes(stopId)) return stopNoticeState([stopId], s.routes) || own;
+    const states = s.stops.map((id) => stopNoticeState([id], s.routes));
+    if (states.every((state) => state === "closed")) return "closed";
+    return own || (states.includes("moved") ? "moved" : "");
+  };
   const stopIsSuspended = (stopId) => stopState(stopId) === "closed";
   const stopIsMoved = (stopId) => stopState(stopId) === "moved";
+  const closedPlatformsOf = (s) => new Set((s?.stops || []).filter((id) => stopNoticeState([id], s.routes) === "closed"));
   const keyColor = (key, th = theme) => LINE[th][key] || LINE[th].local;
   const tagColor = (r, th = theme) => {
     if (!r) return LINE[th].local;
@@ -2512,7 +2521,14 @@
             sub((g, w) => {
               if (g === 1 && w === 2) { e.agency = str(); return true; }
               if (g === 2 && w === 2) { e.route = str(); return true; }
-              if (g === 4 && w === 2) { e.trip = true; return sub((h, x) => { if (h === 1 && x === 2) { e.tripId = str(); return true; } if (h === 5 && x === 2) { e.route = e.route || str(); return true; } return false; }); }
+              if (g === 4 && w === 2) {
+                e.trip = true;
+                return sub((h, x) => {
+                  if (h === 1 && x === 2) { e.tripId = str(); return true; }
+                  if (h === 5 && x === 2) { const route = str(); e.route ||= route; return true; }
+                  return false;
+                });
+              }
               if (g === 5 && w === 2) { e.stop = str(); return true; }
               if (g === 6 && w === 0) { e.dir = vi() + 1; return true; } // one direction only
               return false;
@@ -3001,14 +3017,19 @@
   // the notice that cancels route r's trip leaving at clock time sec (seconds after midnight, Seattle)
   // from a stop named stopName: the time must match, and the stop too when the notice names one
   const normStop = (n) => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/\b(ave|av|avenue)\b/g, "av").replace(/\b(st|street)\b/g, "st").replace(/[^a-z0-9&]+/g, " ").trim();
+  const tripCancellation = (a) => a.scope?.kind === "trip" && /cancel/i.test(a.scope.label);
+  const cancellationTimeMatches = (t, sec) => Math.abs(((t - sec) % 86400 + 86400 + 43200) % 86400 - 43200) <= 59;
+  function cancellationStopMatches(from, stopName) {
+    if (!from || !stopName) return true;
+    const f = normStop(from), n = normStop(stopName);
+    return n.startsWith(f) || f.startsWith(n);
+  }
   function cancelledAt(r, stopName, sec) {
     if (!r || sec == null || !alerts.byRoute) return null;
     for (const a of routeAlerts(r.id)) {
-      if (!a.scope || a.scope.kind !== "trip" || !alertActive(a) || !/cancel/i.test(a.scope.label)) continue;
+      if (!tripCancellation(a) || !alertActive(a)) continue;
       for (const x of a.scope.trips || []) {
-        if (Math.abs(((x.t - sec) % 86400 + 86400 + 43200) % 86400 - 43200) > 59) continue;
-        if (x.from && stopName) { const f = normStop(x.from), n = normStop(stopName); if (!n.startsWith(f) && !f.startsWith(n)) continue; }
-        return a;
+        if (cancellationTimeMatches(x.t, sec) && cancellationStopMatches(x.from, stopName)) return a;
       }
     }
     return null;
@@ -4562,13 +4583,15 @@
     if (maxSec < 0) return null;
     return CLOCK.format(schedInstant(at, maxSec));
   }
-  function nextDepartures(keys, limit = 4, windowS = 5400, at = pacificNow()) {
+  function nextDepartures(keys, limit = 4, windowS = 5400, at = pacificNow(), closedPlatforms) {
     if (!SCHED || !DEP) return null;
     const now = at, out = [];
     for (const k of keys) {
       for (const [pi, i] of DEP.get(k) || []) {
         const p = SCHED.patterns[pi];
         if (!p || !p.f || !p.s || !p.s.length || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue; // the end of the line, or no pickup here
+        // A station shares one lookup key across platforms. The pattern has the actual platform ID.
+        if (closedPlatforms?.has(p.s[i])) continue;
         const isTp = isPatTimepoint(p, i);
         const days = [[now.day, 0], [now.prev, 86400]];
         if (now.secs + windowS > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
@@ -4861,10 +4884,12 @@
     const now = pacificNow();
     const stopObj = opts.stopObj || (stopIds[0] ? stopIndex[stopIds[0]] : null);
     const stopNameStr = stopObj?.name || STOPNAMES[stopIds[0]] || "";
-    const stopClosed = stopIds.some((id) => stopState(id) === "closed");
-    const status = liveStopStatus(stopIds);
-    const live = liveDepartures(stopIds, opts.limit || 8);
-    const sched = nextDepartures(keys, 45, 7200, now);
+    const stopClosed = stopObj?.stops?.length ? stopIsSuspended(stopObj) : stopIds.some(stopIsSuspended);
+    const closedPlatforms = closedPlatformsOf(stopObj);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const status = liveStopStatus(openIds);
+    const live = liveDepartures(openIds, opts.limit || 8);
+    const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms);
     const useLive = !!(live && live.length);
     const rawList = useLive ? live.map((d) => asTimetabled(d, sched || [])) : sched;
     if (!rawList) return "";
@@ -4968,13 +4993,14 @@
     const stopIds = stopIdsOf(st);
     const now = pacificNow();
     const nowSecs = now.secs;
-    const stState = stopIds.some((id) => stopState(id) === "closed") ? "closed"
-      : stopIds.some((id) => stopState(id) === "moved") ? "moved" : "";
-    const feedStatus = liveStopStatus(stopIds);
+    const stState = stopState(st);
+    const closedPlatforms = closedPlatformsOf(st);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const feedStatus = liveStopStatus(openIds);
     const daySummary = depTimeSummary(r, now);
 
     // 1. Live departures from OneBusAway (if cached & not expired past LIVE_REVERT_MS)
-    const live = liveDepartures(stopIds, 25);
+    const live = liveDepartures(openIds, 25);
     const liveMatches = [];
     if (live && live.length) {
       for (const d of live) {
@@ -5010,6 +5036,7 @@
         for (const [pi, i] of DEP.get(k) || []) {
           const p = SCHED.patterns[pi];
           if (!p || !p.f || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue;
+          if (closedPlatforms.has(p.s[i])) continue;
           const rObj = ROUTES[p.r];
           if (!rObj || rObj.id !== r.id) continue;
           if (!patternGoesTheWay(p, i, pat, stopIds)) continue;
@@ -7716,11 +7743,13 @@
     const isMulti = s.kind !== "stop" || (s.stops && s.stops.length > 1) || (s.routes && s.routes.length > 1);
     if (!isMulti) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
     const now = pacificNow();
-    const stopClosed = stopIds.some((id) => stopState(id) === "closed");
+    const stopClosed = stopIsSuspended(s);
     if (stopClosed) return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
-    const status = liveStopStatus(stopIds);
-    const live = liveDepartures(stopIds, 36) || [];
-    const sched = nextDepartures(keys, 45, 7200, now) || [];
+    const closedPlatforms = closedPlatformsOf(s);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const status = liveStopStatus(openIds);
+    const live = liveDepartures(openIds, 36) || [];
+    const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms) || [];
     if (!live.length && !sched.length) {
       if (!SCHED && !live.length) return "";
       const over = stopTimetableOver(stopIds);
@@ -7867,7 +7896,7 @@
     bindStopsAndRoutes();
     const sReq = ++stopDepReqSeq, sId = s.id;
     ensureDepartures(stopIds, () => {
-      if (sReq !== stopDepReqSeq || !selected || selected.type !== "stop" || selected.id !== sId) return;
+      if (sReq !== stopDepReqSeq || (selected?.type !== "stop" && selected?.type !== "station") || selected.id !== sId) return;
       const box = $("#stopPanelDeps");
       if (box) {
         box.innerHTML = stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`;
@@ -9625,6 +9654,47 @@
     return T;
   }
 
+  // Filter whole runs before searching, so the same cancellation applies from every stop and
+  // to stay-on-board connections. Keep the cached timetable independent of the current notices.
+  function withoutCancelledRuns(T, net, planningTime) {
+    if (!planningTime.ymd || !alerts.byRoute.size) return T;
+    const today = pacificNow().ymd;
+    const ymd = planningTime.ymd;
+    const midnight = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6));
+    let filtered = T;
+    for (const [pi, tt] of T) {
+      const pat = net.pats[pi];
+      const matches = [];
+      for (const a of routeAlerts(pat.route.id)) {
+        if (!tripCancellation(a)) continue;
+        for (const x of a.scope.trips || []) {
+          // With no named stop, only match a departure at the start of the run.
+          SCHED.patterns[pi].s.forEach((sid, pos) => {
+            const name = stopIndex[sid]?.name;
+            if (x.from ? name && cancellationStopMatches(x.from, name) : pos === 0) {
+              matches.push({ a, time: x.t, fraction: pat.f[pos] });
+            }
+          });
+        }
+      }
+      if (!matches.length) continue;
+      const kept = tt.s0.map((_, i) => i).filter((i) => !matches.some(({ a, time, fraction }) => {
+        const sec = tt.s0[i] + fraction * tt.du[i];
+        if (!cancellationTimeMatches(time, sec)) return false;
+        const wall = new Date(midnight + sec * 1000).toISOString();
+        if (!a.start && !a.end) return wall.slice(0, 10).replaceAll("-", "") === today;
+        return alertActive(a, wallToInstant(wall).getTime() / 1000 + (sec % 60 + 60) % 60);
+      }));
+      if (kept.length === tt.s0.length) continue;
+      if (filtered === T) filtered = new Map(T);
+      filtered.set(pi, {
+        s0: kept.map((i) => tt.s0[i]), du: kept.map((i) => tt.du[i]),
+        raw: kept.map((i) => tt.raw[i]), rawIx: null,
+      });
+    }
+    return filtered;
+  }
+
   // The trip of pattern pi that the vehicle of trip ft (pattern fpi) goes on as, per the agency's
   // vehicle blocks (-1 if it doesn't): the rider stays aboard, no walk, no wait at a curb.
   function throughTrip(T, fpi, ft, pi) {
@@ -9656,21 +9726,23 @@
     return sec;
   }
 
-  // earliest trip leaving position pos at or after t (trips of one pattern keep their order)
-  function raptorEarliest(T, f, t) {
-    const s0 = T.s0, du = T.du, n = s0.length;
-    let lo = 0, hi = n;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
-    // Trips are sorted by their first departure, and a few overtake the one before them (by one
-    // place: 4 weekday patterns in Dec 2026), so the search lands near the answer, not always on
-    // it: look a few trips either way. Looking only ahead missed a slower trip that left first,
-    // and when no trip came after it the planner said nothing ran.
-    let best = -1;
-    for (let j = Math.max(0, lo - 3); j < Math.min(n, lo + 4); j++) {
-      const at = s0[j] + f * du[j];
-      if (at >= t && (best < 0 || at < s0[best] + f * du[best])) best = j;
+  // RAPTOR scans one trip at a time within a range. Split wherever the next trip
+  // overtakes the previous one. Stop times interpolate between the trip's start and
+  // end, so trips ordered at both endpoints keep that order at every stop.
+  function raptorRangeEnds(tt, lastFraction) {
+    const ends = [];
+    for (let i = 1; i < tt.s0.length; i++) {
+      if (tt.s0[i] + lastFraction * tt.du[i] < tt.s0[i - 1] + lastFraction * tt.du[i - 1]) ends.push(i);
     }
-    return best;
+    ends.push(tt.s0.length);
+    return ends;
+  }
+
+  // Earliest trip leaving this stop at or after t, in one non-overtaking range.
+  function raptorEarliest({ s0, du }, f, t, first, end) {
+    let lo = first, hi = end;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
+    return lo < end ? lo : -1;
   }
 
   // One RAPTOR search. access: [[stop, walkSec, metres]], egress: Map(stop -> [walkSec, metres]).
@@ -9707,42 +9779,47 @@
         const pat = net.pats[pi], tt = T.get(pi);
         if (!pat || !tt || (banned && banned.has(pat.route.id))) continue;
         const st = pat.stops, f = pat.f, len = st.length, nbArr = pat.nb, naArr = pat.na;
-        let trip = -1, boardPos = -1;
-        for (let pos = start; pos < len; pos++) {
-          const s = st[pos];
-          if (s < 0) continue;
-          if (trip >= 0 && !(naArr && naArr[pos])) {
-            // in when the vehicle arrives, not when it leaves (it may wait at the stop)
-            const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
-            if (a < best[s] && a < target) {
-              cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
-              pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
-              if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
+        const ends = tt.rangeEnds ||= raptorRangeEnds(tt, f[len - 1]);
+        for (let range = 0; range < ends.length; range++) {
+          const first = range === 0 ? 0 : ends[range - 1], end = ends[range];
+          let trip = -1, boardPos = -1;
+          for (let pos = start; pos < len; pos++) {
+            const s = st[pos];
+            if (s < 0) continue;
+            if (trip >= 0 && !(naArr && naArr[pos])) {
+              // in when the vehicle arrives, not when it leaves (it may wait at the stop)
+              const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
+              if (a < best[s] && a < target) {
+                cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
+                pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
+                if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
+              }
             }
-          }
-          const pa = prevArr[s];
-          if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
-          // the way we got here decides the buffer: none from the street, none to stay on the same
-          // vehicle as it goes on as another route (the agency's block says it does), two minutes
-          // (or the agency's own longer minimum) for any other change
-          let buffer = 0, stay = -1, stayArr = pa;
-          const how = prevKind[s];
-          if (how === 1 || how === 2) {
-            buffer = MIN_TRANSFER_SEC;
-            const r0 = prevSet[s];
-            const viaStop = how === 1 ? s : pFrom[r0]?.[s];
-            const fpi = viaStop >= 0 ? pPat[r0][viaStop] : -1, fromPat = fpi >= 0 ? net.pats[fpi] : null;
-            if (fromPat) {
-              buffer = minTransferSec(net, fromPat, pat, s);
-              if (pos === 0 && pAlight[r0][viaStop] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][viaStop], pi);
-              if (stay >= 0 && how === 2) stayArr = arr[r0][viaStop];
+            const pa = prevArr[s];
+            if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
+            // the way we got here decides the buffer: none from the street, none to stay on the same
+            // vehicle as it goes on as another route (the agency's block says it does), two minutes
+            // (or the agency's own longer minimum) for any other change
+            let buffer = 0, stay = -1, stayArr = pa;
+            const how = prevKind[s];
+            if (how === 1 || how === 2) {
+              buffer = MIN_TRANSFER_SEC;
+              const r0 = prevSet[s];
+              const viaStop = how === 1 ? s : pFrom[r0]?.[s];
+              const fpi = viaStop >= 0 ? pPat[r0][viaStop] : -1, fromPat = fpi >= 0 ? net.pats[fpi] : null;
+              if (fromPat) {
+                buffer = minTransferSec(net, fromPat, pat, s);
+                if (pos === 0 && pAlight[r0][viaStop] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][viaStop], pi);
+                if (stay < first || stay >= end) stay = -1;
+                if (stay >= 0 && how === 2) stayArr = arr[r0][viaStop];
+              }
             }
+            const need = pa + buffer;
+            if (trip >= 0 && need > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
+            let t2 = raptorEarliest(tt, f[pos], need, first, end);
+            if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
+            if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
           }
-          const need = pa + buffer;
-          if (trip >= 0 && need > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
-          let t2 = raptorEarliest(tt, f[pos], need);
-          if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
-          if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
         }
       }
       // walking transfers from every stop a vehicle just reached (from the ride arrivals as
@@ -9916,7 +9993,7 @@
     const net = raptorNetwork();
     if (!net) return { direct: [], transfer: [], multi: [], directWalk, options: [], pending: true };
     const { day, prev } = planningTime;
-    const T = raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600);
+    const T = withoutCancelledRuns(raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600), net, planningTime);
     const t0 = nowSecs;
 
     const seen = new Map();
@@ -10098,7 +10175,7 @@
   }
 
   const soonestClock = (s) => (s.clock ? s.clock + (s.late ? `, ${s.late} min late` : "") : "");
-  const stepSoonestHTML = (s) => `${poiIconSVG(s.isLive ? "live" : "clock", 12)} ${s.isLive ? "Live departure:" : "Departs:"} <b>${esc(s.text)}</b>${s.clock ? ` (${esc(soonestClock(s))})` : ""}`;
+  const stepSoonestHTML = (s) => `${poiIconSVG(s.isLive ? "live" : "clock", 12)} ${s.isLive ? "Live departure:" : s.type === "cancelled" ? "Departure:" : "Departs:"} <b>${esc(s.text)}</b>${s.clock ? ` (${esc(soonestClock(s))})` : ""}`;
   function getSoonestBus(it) {
     if (it && it.type === "walk" && it.arriveBy && it.planningTime && it.planningTime.date instanceof Date) {
       const leave = CLOCK.format(new Date(it.planningTime.date.getTime() + (it.departSec - it.planningTime.secs) * 1000));
@@ -10167,7 +10244,13 @@
       const sameTrip = (d) => plannedDep == null ? true
         : d.s != null ? Math.abs(planningTime.secs + sinceNow + d.s - plannedDep) <= 90
         : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
-      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d) && sameTrip(d));
+      const matchesRun = (d) => d.r && (d.r.id === route.id || d.r === route) && sameDest(d) && sameTrip(d);
+      const cancelled = plannedDep != null && live.find((d) => d.cancelled && matchesRun(d));
+      if (cancelled) {
+        return { type: "cancelled", vehWord, isLive: false, text: "Cancelled", clock: plannedTrip.clock,
+          routeLabel: route.short || route.label, desc: `The ${vehWord} was cancelled` };
+      }
+      const match = live.find((d) => !d.cancelled && d.t >= walk1Min * 60 - 60 && matchesRun(d));
       if (match) {
         const waitMin = minsUntil(match.t);
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
@@ -10674,7 +10757,7 @@
       const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
+        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} ${soonest?.type === "cancelled" ? "departure" : "leaves"}:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
         : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonestClock(soonest))})` : ""}` : "");
@@ -11003,6 +11086,8 @@
             const footVal = card.querySelector(".soonest-foot-val");
             if (footVal) {
               footVal.innerHTML = `<b>${esc(updated.text)}</b>${updated.clock ? ` (${esc(soonestClock(updated))})` : ""}`;
+              const label = card.querySelector(".soonest-foot-label");
+              if (label) label.textContent = label.textContent.replace(/ (departure|leaves):$/, updated.type === "cancelled" ? " departure:" : " leaves:");
             }
             // the steps below are the chosen card's: its first departure says the same
             const step = it === (selectedItinerary || currentItineraries[0]) && body().querySelector(".step-soonest");
@@ -13598,7 +13683,9 @@
       const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
       const keys = [s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))];
       const sIds = stopIdsOf(s);
-      const live = liveDepartures(sIds, 3), sched = nextDepartures(keys, 3);
+      const closedPlatforms = closedPlatformsOf(s);
+      const live = liveDepartures(sIds.filter((id) => !closedPlatforms.has(id)), 3);
+      const sched = nextDepartures(keys, 3, undefined, undefined, closedPlatforms);
       const list = (live && live.length) ? live : (sched && sched.length) ? sched : [];
 
       const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
@@ -13607,8 +13694,8 @@
 
       let depsHTML = "";
       // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
-      // (a station of several platforms stays listed: a notice for one platform leaves the others open)
-      if (!(s.stops?.length > 1) && stopState(s) === "closed") {
+      // (a station counts as closed only when every platform is; one closed platform drops out above)
+      if (stopState(s) === "closed") {
         depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
       } else if (list.length) {
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
