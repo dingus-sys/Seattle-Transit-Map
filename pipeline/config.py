@@ -5,6 +5,7 @@ Everything downstream (routes, stops, the bundled network, the bundled base map)
 is derived from it.
 """
 import os
+import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
@@ -100,7 +101,16 @@ CLOSED = {
 }
 # Days it runs shorter hours than its feed says, {feed key: {date: (first, last departure)}}, from the same
 # Monorail list: 12/24 "7:30AM - 6:00PM", 1/1 "10:00AM - 11:00PM". A later closing can't be made from the feed.
-SHORT_DAYS = {"mono": {"20261224": ("7:30", "18:00"), "20270101": ("10:00", "23:00")}}
+# A third part gives some routes an earlier last departure, by the feed's route id.
+#   kt       kitsaptransit.com/service/holiday-schedule: on Christmas Eve buses "complete trips that start before
+#            5:00 PM"; last fast ferries Kingston 3:25 PM, Southworth 3:55 PM, Bremerton 4:25 PM
+SHORT_DAYS = {"mono": {"20261224": ("7:30", "18:00"), "20270101": ("10:00", "23:00")},
+              "kt": {"20261224": ("0:00", "16:59", {"400": "16:25", "403": "16:25", "401": "15:25", "404": "15:25",
+                                                     "402": "15:55", "405": "15:55"})}}
+# Single routes that don't run on a day their feed says they do, {feed key: {date: [the feed's route ids]}}
+#   kcm      Metro's post of Dec 22, 2026: on Christmas Day "No service: ... the South Lake Union Streetcar"
+#            (100340; the feed gives it a full weekday)
+ROUTES_OFF = {"kcm": {"20261225": ["100340"]}}
 # These run every day of the year, by the timetable in their feeds
 EVERY_DAY = {"wsf", "amtrak"}
 
@@ -143,6 +153,13 @@ WSF_API = "https://www.wsdot.wa.gov/ferries/api"
 # The live-data proxy (worker/live-proxy.js on Cloudflare). Empty: the page uses keys built in
 # with --with-key, as before. The LIVE_PROXY environment variable overrides it.
 LIVE_PROXY = "https://transit-proxy.kaparulin95.workers.dev"
+# The website's address, for its links and share picture. A new domain is this one line, plus
+# ALLOWED_ORIGINS on the live proxy (worker/README.md): without that, live data stops.
+SITE_URL = "https://dingus-sys.github.io/Seattle-Transit-Map/"
+# Visitor counts by Cloudflare Web Analytics (no cookies): the site token from its dashboard. It is
+# public, every visitor's page carries it. Empty: nothing is counted and nothing is loaded. The
+# WEB_ANALYTICS_TOKEN environment variable (a repository variable) overrides it.
+WEB_ANALYTICS_TOKEN = ""
 WSDOT_ALERTS = "https://www.wsdot.wa.gov/traffic/api/HighwayAlerts/HighwayAlertsREST.svc/GetAlertsAsJson"
 
 TILEJSON_URL = "https://tiles.openfreemap.org/planet"
@@ -180,6 +197,13 @@ def live_proxy():
     """Base URL of the Cloudflare Worker in worker/live-proxy.js. When set, the page carries no
     keys at all: it asks the Worker, which holds them as secrets. Not a secret itself."""
     return access_code("LIVE_PROXY") or LIVE_PROXY
+
+
+def analytics_token():
+    token = os.environ.get("WEB_ANALYTICS_TOKEN", "").strip() or WEB_ANALYTICS_TOKEN
+    if token and not re.fullmatch(r"[0-9a-f]{32}", token):
+        raise SystemExit("WEB_ANALYTICS_TOKEN is not a Cloudflare Web Analytics token (32 characters, 0-9 and a-f)")
+    return token
 
 
 def oba_key():

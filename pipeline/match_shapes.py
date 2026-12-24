@@ -9,7 +9,14 @@ close each is to the shape (emission) and by whether getting from one to the nex
 streets takes about as far as the shape itself goes (transition). The best sequence (Viterbi)
 is a path along real streets, turning at real intersections.
 
-Output: CACHE/route_shapes_matched.json, same layout as route_shapes.json. Trains and boats keep
+Some agencies publish no path at all: Everett Transit's "shapes" are its stops joined by straight
+lines, which cut across the blocks wherever the bus turns. Such a straight piece (one that leaves
+every street, see `guesses`) says nothing about the way between its two ends, so only the ends
+are matched and the bus takes the best way along the streets between them, on main streets rather
+than side streets and driveways.
+
+Output: CACHE/route_shapes_matched.json, same layout as route_shapes.json, plus how many straight
+guesses each line had ("guessed"). Trains and boats keep
 their own shapes. A matched path that disagrees with the shape (much longer, or far from it) is
 not used; that route keeps its shape.
 """
@@ -43,6 +50,15 @@ SIGMA = 8.0          # how far shapes typically sit off the street centerline
 BETA = 10.0          # tolerance for path length vs. shape length between samples
 CONTRAFLOW = 3.0     # cost factor for going against a one-way (bus lanes exist, but rarely)
 NEAR_ROUTES = 80.0   # only streets within 80 m of some route are kept
+GUESS_MIN = 60.0     # a straight piece of a shape at least this long can be a guess ...
+GUESS_OFF = 40.0     # ... when more than this much of it follows no street
+GUESS_SHARE = 0.1    # ... in a shape made of them: one long piece in a drawn path is a ramp or bridge
+GUESS_SIDE = 20.0    # following: a street within this, and within GUESS_ANGLE of the same way
+GUESS_ANGLE = 30.0
+GUESS_NEAR = 400.0   # streets kept around a guess, where the real way may run a few blocks over
+GUESS_BETA = 40.0    # tolerance for how much longer the way along the streets is than the guess
+GUESS_SPUR = 40.0    # a there-and-back shorter than this at a stop is the stop's spot, not a trip
+CLASS_COST = {"minor": 1.25, "service": 2.5}  # buses keep to main streets where nothing says otherwise
 
 
 # ---------------------------------------------------------------- street graph from tiles
@@ -76,16 +92,18 @@ def download_tiles():
         list(ex.map(lambda t: bm.fetch(tmpl.format(z=Z, x=t[0], y=t[1]), os.path.join(CACHE, "tiles_raw", version, f"{Z}/{t[0]}/{t[1]}.pbf")), tiles))
 
 
-def load_roads(near):
+def load_roads(near, around=None):
     """Road pieces (meters) from the z14 tiles, clipped to their tile, with class, one-way and
-    level. `near` is an STRtree of route geometry: roads farther than NEAR_ROUTES are skipped."""
+    level. `near` is an STRtree of route geometry: roads farther than NEAR_ROUTES are skipped.
+    With `around`, an STRtree of areas, only the tiles they touch are read, and every road in
+    those areas is kept too."""
     import mapbox_vector_tile
     base = tile_dir()
     n = 2 ** Z
     out = []
     for tx, ty in tile_range():
         f = os.path.join(base, str(tx), f"{ty}.pbf")
-        if not os.path.exists(f):
+        if not os.path.exists(f) or (around is not None and not len(around.query(tile_box(tx, ty)))):
             continue
         d = mapbox_vector_tile.decode(pathlib.Path(f).read_bytes(), default_options={"y_coord_down": True})
         tr = d.get("transportation")
@@ -116,8 +134,17 @@ def load_roads(near):
         geoms = [g for g, _ in tile_lines]
         keep = near.query(geoms, predicate="dwithin", distance=NEAR_ROUTES)
         keep_idx = set(keep[0].tolist())
+        if around is not None:
+            keep_idx |= set(around.query(geoms, predicate="intersects")[0].tolist())
         out.extend([tile_lines[i] + ((tx, ty),) for i in sorted(keep_idx)])
     return out
+
+
+def tile_box(tx, ty):
+    n = 2 ** Z
+    lat = [math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n)))) for y in (ty, ty + 1)]
+    xs, ys = fwd.transform([(tx + i) / n * 360 - 180 for i in (0, 1, 0, 1)], [lat[0], lat[0], lat[1], lat[1]])
+    return box(min(xs), min(ys), max(xs), max(ys))
 
 
 def level_of(p):
@@ -197,6 +224,7 @@ class Graph:
 
         self.eu, self.ev, self.elen, self.egeom, self.eway, self.ecls = [], [], [], [], [], []
         self.adj = defaultdict(list)  # node -> [(nbr, edge, cost, forward)]
+        self.main = defaultdict(list)  # the same, with the costs that keep to main streets
         for g, p in pieces:
             c = list(g.coords)
             u, v = node(c[0]), node(c[-1])
@@ -209,10 +237,15 @@ class Graph:
             self.eway.append(ow); self.ecls.append(p.get("class"))
             self.adj[u].append((v, e, L * (CONTRAFLOW if ow == -1 else 1.0), True))
             self.adj[v].append((u, e, L * (CONTRAFLOW if ow == 1 else 1.0), False))
+            f = CLASS_COST.get(p.get("class"), 1.0)
+            self.main[u].append((v, e, f * self.adj[u][-1][2], True))
+            self.main[v].append((u, e, f * self.adj[v][-1][2], False))
+        self.geoms = np.asarray(self.egeom, object)
         self.tree = shapely.STRtree(self.egeom)
         print(f"street graph: {len(self.xy)} junctions, {len(self.eu)} street pieces", flush=True)
 
-    def dist_from(self, src, cutoff):
+    def dist_from(self, src, cutoff, adj=None):
+        adj = self.adj if adj is None else adj
         dist = {src: 0.0}
         prev = {}
         pq = [(0.0, src)]
@@ -220,7 +253,7 @@ class Graph:
             d, n = heapq.heappop(pq)
             if d > dist.get(n, 1e18) or d > cutoff:
                 continue
-            for m, e, c, f in self.adj[n]:
+            for m, e, c, f in adj[n]:
                 nd = d + c
                 if nd < dist.get(m, 1e18):
                     dist[m] = nd
@@ -240,12 +273,76 @@ def heading(a, b):
     return math.atan2(b[1] - a[1], b[0] - a[0])
 
 
-def match(G, ls):
+def guesses(tree, geoms, coords, known):
+    """Which straight pieces of a shape are guesses: long, and off every street for more than
+    GUESS_OFF meters. A straight piece along a straight street is fine however long it is, and
+    nothing can be said of one that leaves the area whose streets are `known`. None are when
+    they add up to less than GUESS_SHARE of the shape: the agency did draw that one."""
+    c = np.asarray(coords, float)[:, :2]
+    out = np.zeros(len(c) - 1, bool)
+    for k, (a, b) in enumerate(zip(c, c[1:])):
+        L = math.dist(a, b)
+        if L < GUESS_MIN or not (known.covers(Point(a)) and known.covers(Point(b))):
+            continue
+        n = max(2, int(L // 10))
+        at = shapely.points(a + (b - a) * ((np.arange(n) + 0.5) / n)[:, None])
+        i, j = tree.query(at, predicate="dwithin", distance=GUESS_SIDE)
+        g = geoms[j]
+        off = shapely.line_locate_point(g, at[i])
+        t = (shapely.get_coordinates(shapely.line_interpolate_point(g, np.minimum(off + 3, shapely.length(g))))
+             - shapely.get_coordinates(shapely.line_interpolate_point(g, np.maximum(off - 3, 0))))
+        along = np.abs(t @ ((b - a) / L)) >= math.cos(math.radians(GUESS_ANGLE)) * np.hypot(*t.T)
+        out[k] = (1 - len(np.unique(i[along])) / n) * L > GUESS_OFF
+    size = np.hypot(*np.diff(c, axis=0).T)
+    return out if size[out].sum() > GUESS_SHARE * size.sum() else np.zeros(len(out), bool)
+
+
+def observe(ls, guess):
+    """The points of a shape to match, and which of them are reached by a guess: every STEP
+    meters along what the agency drew, only the two ends of a piece that is a guess."""
+    c = list(ls.coords)
+    P, jump, k = [], [], 0
+    while k < len(guess):
+        j = k
+        while j < len(guess) and guess[j] == guess[k]:
+            j += 1
+        if guess[k]:
+            new = c[k:j + 1]
+        else:
+            new = [(p.x, p.y) for p in resample(LineString(c[k:j + 1]), STEP)[0]] if LineString(c[k:j + 1]).length else c[k:j + 1]
+        new = new[1:] if P else new
+        jump += [bool(guess[k]) and (len(P) > 0 or i > 0) for i in range(len(new))]
+        P += new
+        k = j
+    return np.array([q[:2] for q in P], float), jump
+
+
+def drop_spurs(path, most=GUESS_SPUR):
+    """Take out short there-and-backs: a stop beside a corner can sit nearer the cross street,
+    and the way to it then steps into that street and back out."""
+    out = []
+    for p in path:
+        out.append(p)
+        while len(out) >= 3 and math.dist(out[-1], out[-3]) < 0.1 and math.dist(out[-1], out[-2]) < most:
+            del out[-2:]
+    return out
+
+
+def match(G, ls, guess=None):
     """Viterbi over street positions for one shape (meters). Returns the matched polyline
-    (list of xy) or None."""
-    pts, step = resample(ls, STEP)
-    P = np.array([[p.x, p.y] for p in pts])
-    hd = [heading(P[max(0, i - 1)], P[min(len(P) - 1, i + 1)]) for i in range(len(P))]
+    (list of xy) or None. `guess` marks the shape's straight pieces that say nothing about the
+    way between their ends (see `guesses`)."""
+    guessed = guess is not None and any(guess)
+    if guessed:
+        P, jump = observe(ls, guess)
+    else:
+        pts, step = resample(ls, STEP)
+        P = np.array([[p.x, p.y] for p in pts])
+        jump = [False] * len(P)
+    # a guess has no heading to offer either: use the side the agency drew, if any
+    lo = [i - 1 if i and not jump[i] else i for i in range(len(P))]
+    hi = [i + 1 if i + 1 < len(P) and not jump[i + 1] else i for i in range(len(P))]
+    hd = [heading(P[a], P[b]) if a != b else None for a, b in zip(lo, hi)]
     near = G.tree.query([Point(x) for x in P], predicate="dwithin", distance=RADIUS)
     cand = defaultdict(list)
     for pi, ei in zip(near[0].tolist(), near[1].tolist()):
@@ -266,7 +363,7 @@ def match(G, ls):
             # is a poor match for a shape going straight through
             a = g.interpolate(max(0, off - 3)); b = g.interpolate(min(g.length, off + 3))
             de = heading((a.x, a.y), (b.x, b.y))
-            ang = abs((hd[i] - de + math.pi) % (2 * math.pi) - math.pi)
+            ang = abs(((de if hd[i] is None else hd[i]) - de + math.pi) % (2 * math.pi) - math.pi)
             ang = min(ang, math.pi - ang)
             cost = 0.5 * (d / SIGMA) ** 2 + (3.0 if ang > math.radians(55) else 0.0)
             opts.append((e, off, cost))
@@ -275,13 +372,13 @@ def match(G, ls):
 
     cache = {}
 
-    def sp(src, cutoff):
-        if src not in cache or cache[src][2] < cutoff:
-            d, pr = G.dist_from(src, cutoff)
-            cache[src] = (d, pr, cutoff)
-        return cache[src]
+    def sp(src, cutoff, main):
+        if (src, main) not in cache or cache[src, main][2] < cutoff:
+            d, pr = G.dist_from(src, cutoff, G.main if main else G.adj)
+            cache[src, main] = (d, pr, cutoff)
+        return cache[src, main]
 
-    def trans(a, b, gc):
+    def trans(a, b, gc, main=False):
         """Street distance from state a to state b (and how: None = along the same piece)."""
         ea, oa, _ = a
         eb, ob, _ = b
@@ -302,7 +399,7 @@ def match(G, ls):
         for xn, xc in exits:
             if xc > cutoff:
                 continue
-            dist, _, _ = sp(xn, cutoff)
+            dist, _, _ = sp(xn, cutoff, main)
             for yn, yc in entries:
                 if yn in dist:
                     t = xc + dist[yn] + yc
@@ -323,10 +420,10 @@ def match(G, ls):
             for k, a in enumerate(states[i - 1]):
                 if prev_c[k] >= INF:
                     continue
-                d, _ = trans(a, b, gc)
+                d, _ = trans(a, b, gc, jump[i])
                 if d >= INF:
                     continue
-                c = prev_c[k] + abs(d - gc) / BETA + b[2]
+                c = prev_c[k] + abs(d - gc) / (GUESS_BETA if jump[i] else BETA) + b[2]
                 if c < bestc:
                     bestc, bestk = c, k
             nc.append(bestc)
@@ -370,8 +467,8 @@ def match(G, ls):
         c = list(sub.coords)
         return c if o2 >= o1 else c[::-1]
 
-    def node_path(xn, yn, cutoff):
-        _, prev, _ = sp(xn, cutoff)
+    def node_path(xn, yn, cutoff, main):
+        _, prev, _ = sp(xn, cutoff, main)
         seq, n = [], yn
         while n != xn:
             m, e, f = prev[n]
@@ -396,21 +493,27 @@ def match(G, ls):
             continue
         a = states[i - 1][chosen[i - 1]]
         gc = float(np.hypot(*(P[i] - P[i - 1])))
-        d, how = trans(a, (e, o, 0), gc)
+        d, how = trans(a, (e, o, 0), gc, jump[i])
         if how is None:
             push(along(e, a[1], o))
         else:
             xn, yn = how
             ea, oa, _ = a
             push(along(ea, oa, G.elen[ea] if xn == G.ev[ea] else 0.0))
-            push(node_path(xn, yn, 3 * gc + 120))
+            push(node_path(xn, yn, 3 * gc + 120, jump[i]))
             push(along(e, 0.0 if yn == G.eu[e] else G.elen[e], o))
+    if guessed:
+        out = drop_spurs(out)
     return (out, used) if len(out) > 1 else None
 
 
-def accept(raw, m):
-    """A matched path is used only if it really is the same trip: about as long, and never far."""
+def accept(raw, m, guess=None):
+    """A matched path is used only if it really is the same trip: about as long, and never far.
+    Of a shape with guesses in it only its own points say where the bus goes."""
     ml = LineString(m)
+    if guess is not None and any(guess):
+        far = shapely.distance(shapely.points(observe(raw, guess)[0]), ml).max()
+        return 0.85 * raw.length < ml.length < 1.6 * raw.length + 150 and far < 70
     if not (0.85 * raw.length < ml.length < 1.25 * raw.length + 150):
         return False
     probe = [ml.interpolate(t, normalized=True) for t in np.linspace(0, 1, 60)]
@@ -421,16 +524,16 @@ G = None
 
 
 def work(item):
-    slug, idx, coords = item
+    slug, idx, coords, guess = item
     xs, ys = fwd.transform(*zip(*coords))
     raw = LineString(list(zip(xs, ys)))
     if raw.length < 30:
         return slug, idx, None, "short", []
     try:
-        r = match(G, raw)
+        r = match(G, raw, guess)
     except Exception as e:  # noqa: BLE001
         return slug, idx, None, f"error {e}", []
-    if not r or not accept(raw, r[0]):
+    if not r or not accept(raw, r[0], guess):
         return slug, idx, None, "rejected", []
     m, used = r
     lon, lat = inv.transform(*zip(*m))
@@ -470,6 +573,20 @@ def main():
     roads = load_roads(near)
     print(f"{len(roads)} road pieces near routes ({time.time() - t0:.0f}s)", flush=True)
     G = Graph(node_pieces(roads))
+    # Where a shape is only a ruler line between two stops, the real way can run a few blocks to
+    # the side: read those places again with every street within reach (half the line's length,
+    # which covers going around either corner).
+    known = shapely.union_all([tile_box(x, y) for x, y in tile_range()])
+    shapely.prepare(known)
+    guess = [guesses(G.tree, G.geoms, g.coords, known) for g in geo]
+    straight = {(slug, i): int(q.sum()) for (slug, i, _), q in zip(items, guess)}
+    areas = [LineString(g.coords[k:k + 2]).buffer(min(GUESS_NEAR, math.dist(*g.coords[k:k + 2]) / 2))
+             for g, q in zip(geo, guess) for k in np.flatnonzero(q)]
+    items = [(*item, q) for item, q in zip(items, guess)]
+    if areas:
+        more = load_roads(near, shapely.STRtree(areas))
+        again = {t for *_, t in more}
+        G = Graph(node_pieces([r for r in roads if r[2] not in again] + more))
     print(f"graph built ({time.time() - t0:.0f}s); matching {len(items)} shapes", flush=True)
     import multiprocessing
     res = {}
@@ -503,6 +620,8 @@ def main():
     for slug, s in shapes.items():
         lines = [res.get((slug, i), line) for i, line in enumerate(s["lines"])]
         out[slug] = {**s, "lines": lines, "matched": [int((slug, i) in res) for i in range(len(s["lines"]))]}
+        if any(straight.get((slug, i)) for i in range(len(s["lines"]))):
+            out[slug]["guessed"] = [straight.get((slug, i), 0) for i in range(len(s["lines"]))]
     path = os.path.join(CACHE, "route_shapes_matched.json")
     json.dump(out, open(path, "w"))
     # Junctions of the streets the routes use: where three or more used street pieces meet.
@@ -515,6 +634,11 @@ def main():
     lon, lat = inv.transform([G.xy[n][0] for n in jn], [G.xy[n][1] for n in jn])
     json.dump([[round(x, 6), round(y, 6)] for x, y in zip(lon, lat)], open(os.path.join(CACHE, "street_junctions.json"), "w"))
     print(f"{len(jn)} street junctions on route paths")
+    drawn = defaultdict(int)
+    for (slug, _), n in straight.items():
+        drawn[slug] += n
+    print(f"straight lines between stops, routed along the streets: {sum(drawn.values())} pieces, "
+          f"{', '.join(s for s, n in drawn.items() if n) or 'none'}")
     print(f"matched {len(res)}/{len(items)} shapes to streets {dict(stats)} in {time.time() - t0:.0f}s -> {path}")
 
 

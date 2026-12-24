@@ -37,8 +37,8 @@ jobs:
           python3 pipeline/build_site.py
           git fetch -q origin main && git worktree add -q /tmp/main origin/main
           (cd /tmp/main && python3 pipeline/build_site.py)
-          nohup python3 -m http.server -d site 8765 > /tmp/http-branch.log 2>&1 &
-          nohup python3 -m http.server -d /tmp/main/site 8767 > /tmp/http-main.log 2>&1 &
+          nohup python3 tools/serve.py site 8765 > /tmp/http-branch.log 2>&1 &
+          nohup python3 tools/serve.py /tmp/main/site 8767 > /tmp/http-main.log 2>&1 &
           sleep 2
           SITE=http://127.0.0.1:8765 OUT=live-check/after node tools/preview_shots.js "$(cat live-check/views.json)"
           SITE=http://127.0.0.1:8767 OUT=live-check/before node tools/preview_shots.js "$(cat live-check/views.json)"

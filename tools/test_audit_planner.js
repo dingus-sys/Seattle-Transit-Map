@@ -103,12 +103,56 @@ test('without a rule a 121 s change still works and 119 s does not', () => {
   assert.ok((planOne(mk(121)) || []).some((x) => x.type === 'transfer'));
   assert.ok(!(planOne(mk(119)) || []).some((x) => x.type === 'transfer'));
 });
+test('a change of exactly two minutes survives stop times that are hundredths of a second off', () => {
+  // as schedule.json holds them: the share of the trip times its length, 8:20:00.026 here (Dec 24: a rider was sent 15 min later)
+  const mk = (gap) => base({ days: { weekday: [[0, 8 * H, 1200.026], [1, 8 * H + 1200 + gap, 600]], prev: [] } });
+  assert.ok((planOne(mk(120)) || []).some((x) => x.type === 'transfer'));
+  assert.ok(!(planOne(mk(119)) || []).some((x) => x.type === 'transfer'));
+});
 test('stay aboard only when the vehicle block goes on: linked trips share a vehicle with no buffer', () => {
   const mk = (linked) => base({ days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600]], prev: [] }, through: linked ? [[0, 8 * H, 1, 8 * H + 1200]] : [] });
   const yes = planOne(mk(true)), no = planOne(mk(false));
   const t = (yes || []).find((x) => x.type === 'transfer');
   assert.ok(t && t.stayOn === true, 'linked trips: a stay-aboard transfer with no wait');
   assert.ok(!(no || []).some((x) => x.type === 'transfer'), 'unlinked routes meeting with 0 s are not a connection');
+});
+test('staying aboard is not lost when another line reaches the stop a few seconds earlier', () => {
+  // C leaves s0 with A and gets to s1 three seconds before it; A goes on as B at once, C does not
+  const w = (linked) => base({
+    routes: [{ id: 'a', cat: 'local' }, { id: 'b', cat: 'local' }, { id: 'c', cat: 'local' }],
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 2, s: ['s0', 's1'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [1, 8 * H + 2400, 600], [2, 8 * H, 1197]], prev: [] },
+    through: linked ? [[0, 8 * H, 1, 8 * H + 1200]] : [],
+  });
+  const first = (o) => (o || []).filter((x) => x.type === 'transfer').sort((x, y) => x.arrivalSec - y.arrivalSec)[0];
+  const t = first(planOne(w(true)));
+  assert.ok(t && t.stayOn === true && t.sig.startsWith('a@s0>s1|b@s1>s2'), 'A then B on one vehicle: ' + (t && t.sig));
+  assert.ok(t.arrivalSec < 8 * H + 1900, 'the 8:20 continuation, not the 8:40 one');
+  assert.ok(first(planOne(w(false))).arrivalSec > 8 * H + 2900, 'unlinked, the 8:20 is not a connection');
+});
+test('one vehicle can go on twice: A as B as D, each stretch a leg of its own', () => {
+  const o = planOne(base({
+    routes: [{ id: 'a', cat: 'local' }, { id: 'b', cat: 'local' }, { id: 'd', cat: 'local' }],
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 2, s: ['s2', 's3'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [2, 8 * H + 1800, 600]], prev: [] },
+    through: [[0, 8 * H, 1, 8 * H + 1200], [1, 8 * H + 1200, 2, 8 * H + 1800]],
+  }), 3);
+  assert.ok((o || []).some((x) => x.sig.startsWith('a@s0>s1|b@s1>s2|d@s2>s3')), JSON.stringify((o || []).map((x) => x.sig)));
+});
+test('a bus that may go on as either of two routes is no promise to stay aboard', () => {
+  const o = planOne(base({
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }, { r: 1, s: ['s1', 's3'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600], [2, 8 * H + 1200, 600]], prev: [] },
+    through: [[0, 8 * H, 1, 8 * H + 1200], [0, 8 * H, 2, 8 * H + 1200]],
+  }));
+  assert.ok(!(o || []).some((x) => x.stayOn), 'nobody knows which way it goes');
+});
+test('staying aboard past an end where nobody may get off', () => {
+  const o = planOne(base({
+    patterns: [{ r: 0, s: ['s0', 's1'], f: [0, 1], na: [1] }, { r: 1, s: ['s1', 's2'], f: [0, 1] }],
+    days: { weekday: [[0, 8 * H, 1200], [1, 8 * H + 1200, 600]], prev: [] }, through: [[0, 8 * H, 1, 8 * H + 1200]],
+  }));
+  assert.ok((o || []).some((x) => x.stayOn), 'the rider stays in their seat');
 });
 test('the headsign is the trip\'s own sign, not the route pattern that overlaps most', () => {
   const w = base({
@@ -175,6 +219,16 @@ test('raptorSearch keeps direct ride egress when same-round footpath improves ar
     `expected round-1 direct ride to s2 even when s1->s2 footpath beat b at s2; got ${JSON.stringify(raw)}`);
 });
 
+test('two buses of one line two minutes apart are both listed; one bus passing twice is not', () => {
+  const rows = (world) => planner(world, 8 * H).nextDepartures(['s0'], 9).map((d) => d.t);
+  assert.deepEqual(rows(base({ days: { weekday: [[0, 8 * H + 600, 1200], [0, 8 * H + 720, 1200], [0, 8 * H + 730, 1200]], prev: [] } })), [600, 720]);
+  // a loop: s0 again 100 s into the same trip
+  const loop = base({ patterns: [{ r: 0, s: ['s0', 's2', 's0', 's1'], f: [0, 0.05, 0.1, 1] }], days: { weekday: [[0, 8 * H + 600, 1000]], prev: [] } });
+  assert.deepEqual(rows(loop), [600]);
+  // two of those buses a minute apart: two rows, not a third for the first one coming round
+  loop.days.weekday.push([0, 8 * H + 660, 1000]);
+  assert.deepEqual(rows(loop), [600, 660]);
+});
 test('nextDepartures finds post-midnight next-day departures at 23:30 PM', () => {
   const fridayNight = new Date('2026-12-19T07:30:00Z'); // 23:30 PST Friday
   const world = {

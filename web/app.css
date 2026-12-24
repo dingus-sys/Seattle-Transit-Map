@@ -927,6 +927,9 @@ table.sched td { font-size: var(--fs-footnote); font-weight: 500; vertical-align
   table.sched th, table.sched td { padding: 6px 4px; font-size: var(--fs-caption); }
   table.sched th[scope="row"] { font-size: var(--fs-footnote); }
 }
+table.sched td.sched-windows { white-space: normal; }
+table.sched td.sched-windows span { display: block; }
+table.sched td.sched-windows span + span { margin-top: 5px; }
 table.sched td.none { color: var(--muted); font-weight: 400; }
 table.sched td.good { color: var(--good); font-weight: 650; }
 
@@ -2586,9 +2589,10 @@ td.sched-cell-now {
 }
 .rd-route-hero {
   display: flex;
+  flex-wrap: wrap; /* a long message ("No departures right now") goes under the destination, not over it */
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding-bottom: 9px;
   border-bottom: .5px solid var(--hairline);
   margin-bottom: 8px;
@@ -2597,6 +2601,7 @@ td.sched-cell-now {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 160px;
   min-width: 0;
 }
 .rd-route-badge .badge {
@@ -2615,6 +2620,7 @@ td.sched-cell-now {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  max-width: 100%;
   font: 750 var(--fs-body)/1 var(--font-display);
   color: var(--ink);
   font-variant-numeric: tabular-nums;

@@ -45,3 +45,18 @@ Bake-off results and the chosen model: `BAKEOFF.md`.
 Use `hyak wait 'words-app-*' 27` to wait for a batch. It checks the shared connection before every
 poll and stops when it is gone. Never poll with a loop of plain `ssh klone ...`: when the connection
 drops, each call is a failed login, and enough of them get logins refused for a while.
+
+## The loop: the model checks itself before a person reads anything
+
+A review pass gives hundreds of findings and most are wrong. `loop.py` narrows them down:
+
+```bash
+python3 tools/hyak/loop.py disprove tools/hyak/tasks/r10.jsonl     # drop invented quotes; a second pass tries to disprove the rest
+python3 tools/hyak/loop.py prove tools/hyak/tasks/r10-no.jsonl     # what survived: one small test each
+python3 tools/hyak/loop.py run tools/hyak/tasks/r10-yes.jsonl      # run the tests; results/r10-report.md has at most 10 findings
+```
+
+Queue the new spec with `hyak queue` and fetch its answers between the steps. A finding counts only when its
+test exits 1 with a last line `BUG: ...`. The tests are written by a model, so they run in a throwaway clone inside
+the macOS sandbox: no network, no home folder, nothing written outside the clone (`tools/test_hyak_loop.py`).
+The report says how many findings each step dropped.

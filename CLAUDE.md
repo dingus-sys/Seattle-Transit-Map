@@ -36,11 +36,11 @@ service is a corridor, lines follow the real streets, and the look is Apple "liq
      in place of each key. `node tools/test_live_proxy.mjs` checks the Worker.
    - Before every commit: `git grep --cached -F "<the key>"` finds nothing. Don't paste keys into
      chat or print them.
-2. **Don't hand-edit `site/data/*.json`.** The weekly workflow (`refresh-data.yml`, Mondays) rebuilds
+2. **Don't hand-edit `site/data/*.json`.** The refresh workflow (`refresh-data.yml`, checked daily) rebuilds
    them from scratch and overwrites the repo. Fix problems in `pipeline/` or `web/`.
 3. **Don't use official agency logos** (RapidRide, Link, DART and the rest are trademarks, and it
    would make the map look like an official agency product). Original symbols for service types are fine.
-4. **Other sessions and the weekly data bot push to `main` too.** Before pushing run `git fetch origin`
+4. **Other sessions and the data bot (any day a feed changes) push to `main` too.** Before pushing run `git fetch origin`
    and rebase on `origin/main` (`git rebase origin/main`); never force-push. Look at
    `git log --oneline origin/main` first: someone may have just changed the same area. Read their
    commit messages, which explain the why.
@@ -70,6 +70,8 @@ Run them from the repo root with the site served on :8765:
 ```bash
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
+python3 tools/run_checks.py                   # every check in checks.yml here, three at a time, speed tests last and
+                                              #   alone (they fail falsely while anything else uses the processor)
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
 node tools/test_hover_cards.js                # 29 checks: +N tag & stop safe bridge micro-traversals, a card live
                                               #   departures made taller stays on screen, a card grows in without
@@ -111,11 +113,20 @@ node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway an
 node tools/test_heading_cone.js               # 14 checks: faked compass readings: the location dot's cone is drawn at
                                               #   heading less map bearing (follow, compass, turned map), turns the short
                                               #   way across north, and ignores relative (non-compass) readings
+node tools/test_compass_follow.js             # 13 checks: with compass readings every 33 ms the map still follows the
+                                              #   position, pinches, drags, zooms and flies, keeps hover cards, and
+                                              #   holds the heading while a route is fitted
 node tools/test_headways.js                   # 4 checks: the page's own headway sum (holiday dates) gives the published ones
 node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
 node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock change; saved trips (late location, same
                                               #   trip from elsewhere); the timetable's 3-6 AM banner
 node tools/test_run_days.js                   # 17 checks: day labels fit the timetable; a ferry notice's "Friday" isn't Friday Harbor
+node tools/test_dates_and_search.js           # ferry bulletin days, midnight cancellations, two detours at a stop, typed searches
+node tools/test_boats.js                      # ferry popup goes by WSF's fresh crossing; a terminus countdown names the way back
+node tools/test_stop_links.js                 # stop links carry the place (?at=stop-x@lat,lon#stop-x), old links still work
+node tools/test_planner_inputs.js             # editing From or To drops the old trip; toolbar pages clear the address
+node tools/test_service_words.js              # "24 hours", "rush hour only", "all day", Today and NOW only where the timetable says so
+node tools/test_saved_stops.js                # saved stops keep name and place (`at`), so a renumbered id isn't another stop
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
 node tools/test_live_direction.js             # 4 checks: standing Link trains and a bus point their way from the first
@@ -174,7 +185,9 @@ secrets or the Pages API (the proxy blocks them); check the live page with `curl
 
 **Pipeline** (`pipeline/`, run in this order by `build_all.py`): `build_basemap` (tiles and fonts)
 then `process_gtfs` (routes, stops, schedules) then `build_areas` (DART, Access, Flex) then
-`match_shapes` (snaps every bus and streetcar shape onto the real street network with an HMM)
+`match_shapes` (snaps every bus and streetcar shape onto the real street network with an HMM; Everett
+Transit's shapes are only its stops joined by straight lines, `guesses`, and are routed along the streets)
+then `street_paths` (gives such a route's timetable trips the matched path, so its live buses stay on the street)
 then `build_graph` (the shared-corridor network, `site/data/network.json`) then `tidy_junctions`,
 `repair_network` (remaining source-path omissions and 2 m simplification; an out-and-back restored
 as a flat loop, e.g. Island Transit 4 out to Troxell Rd, becomes a dead-end stub: `open_skinny_loops`;
@@ -184,7 +197,9 @@ closed bubble on a freeway within 40 m, a short edge that copies a two-edge path
 (`fold_triangles`: WTA 10/3/232 beside 15/331 in Bellingham), and twin junctions under 25 m apart
 that share their streets made one (`join_twins`: 4th Ave S and S Jackson St, where southbound buses
 jogged onto Jackson and back); then `prune_route_stubs` drops the dead-end route stubs the repairs
-leave (24/28/33/5/545 at Pioneer Square); `tools/check_parallel_copies.py` gates what is left against
+leave (24/28/33/5/545 at Pioneer Square); `fold_bays` draws a bus bay or a small turning circle that comes back along its own road as one line, and
+`straighten_freeway`, last, puts a freeway's junctions on one line through an interchange, undone where it would
+land on a ramp (Dec 24: that failed the gate in Bellevue and downtown); `tools/check_parallel_copies.py` gates what is left against
 `tools/parallel_known.json`. `tidy_junctions` also draws a shallow crossing of two rail lines as one
 point (Link and the BNSF tunnel at King Street shared 57 m)),
 then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site`.
@@ -362,7 +377,11 @@ max(30 min, half the trip) of the fastest, one card per route sequence, tagged F
 transfers / Least walking ("Best" when one wins all three). Later departures of the same ride (same
 routes and stops) are one card with "Leave in 29 min · 9:23 PM" buttons (`groupTripRuns`; `runOf`
 is the run a card shows); a card's departure and live time are its own trip's, matched by the
-agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Arrive-by (`planArriveBy`) binary-searches
+agency's timetable time (Dec 11: three identical 255 cards each said "in 4 min · 8:58 PM"). Staying aboard (`stays` in `raptorSearch`) is kept apart from each stop's best arrival, so another line
+getting there seconds earlier doesn't put the rider off the vehicle (Dec 24: the 24 goes on as the 124).
+Stations carry each platform's own place (`at` in stops.json) for walks; changes allow half a second of
+rounding. `tools/planner_vs_gtfs.py` checks 142 trips against its own search of the raw GTFS files.
+Arrive-by (`planArriveBy`) binary-searches
 the departure (earliest arrival only grows with it) for the latest one that still arrives in time,
 then plans from there and a little earlier so each way of going shows at its latest departure.
 No estimated times: a trip the timetable doesn't run is never offered. 5-70 ms per plan, so it
@@ -469,12 +488,24 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   `xfer` = agency minimum transfer times (transfers.txt). The page indexes both in `buildDepIndex`.
 - A route is on the map if any trip runs on any date within 120 days, not just the three sample days.
 - `data/water.json` (`build_water.py`, from the z11 base-map tiles) is a ~100 m picture of the water; the page
-  refuses walks (direct, to/from stops, between stops) whose line runs over water for more than 450 m.
+  refuses walks (direct, to/from stops, between stops) whose line runs over water for more than 140 m (`WATER_WALK_MAX_M`).
 - Arrive-by never returns a departure before now (`tooSoon`), and searches the evening before midnight
   (`raptorTrips(..., from)` keeps the previous day's trips back to the search start).
 - Stops are kept only inside REGION (no pad): the network is clipped there, so a stop beyond it sat hundreds of
   metres past its line's end.
 - Pages workflow: the artifact name carries `github.run_attempt` (a re-run left two "github-pages" artifacts).
+
+## Daily timetable update
+
+- `refresh-data.yml` runs at 11:17, 15:17 and 19:17 UTC. The first run asks `tools/feeds_changed.py` whether any
+  agency's tables differ from `pipeline/feeds_built.json` (what the last build used); no change and data under 7 days
+  old means no build. The later two only retry a failure. Decisions live in `tools/refresh_gate.py`, not in the YAML.
+- A feed is checked as it is read (`choose_feed`): a bad one gives way to its mirror, then to the last good copy
+  (artifact `feeds-last-good`), while that copy's calendar lasts. Under half the usual trips counts as bad until the
+  mirror shows it too or it has been offered for 3 days. A required agency with nothing usable stops the build.
+- Trouble is reported in one issue titled "Timetable update failed", which the workflow closes itself after a good run.
+- Days a feed gets wrong are in `config.py`: `CLOSED` (whole agency), `ROUTES_OFF` (single routes), `SHORT_DAYS` (hours,
+  with an earlier last departure per route). Take a date only from the agency's own words, and quote them there.
 
 ## Gotchas
 
@@ -519,6 +550,12 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - MapLibre places markers and popups with `transform` on their own element. Never give that element a
   `transform`, or a transition that covers it: the pin trailed the map 200 px after a 200 px pan and its
   hover lift never showed (Dec 23). Animate a child (`.place-pin-marker > svg`).
+- Every public MapLibre camera call (`setBearing`, `jumpTo`, `easeTo`...) begins with `map.stop()`, which
+  ends any running ease and resets gesture handlers: never call one from a sensor stream. Compass mode
+  writes `map.transform.bearing` (`turnMap`; Dec 23: `setBearing` per reading left the map unable to
+  follow, pinch or drag), and a `move` listener puts the heading back when `fitBounds` turns north-up.
+- In a test, don't move the position with Playwright's `setGeolocation`: the page gets a "position
+  unavailable" error first and stops tracking. Fake `watchPosition` (see `test_compass_follow.js`).
 - The `route`/`line` filters, tags and layers read feature properties set in `geom.js`
   (`r, cat, e, zu, wm, cm, hm, sh, ws, n, g, c, s, d, h, ar`); change both sides together.
 - After a pipeline run, check the `match_shapes` line: it should match about 667 of 680 shapes.

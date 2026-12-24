@@ -1,0 +1,35 @@
+name: Site and browser
+description: Python and Node, the keyless site built and served on :8765 (and at the Pages prefix on :8766), and Chromium.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: Install pipeline dependencies and build the keyless website
+      shell: bash
+      run: |
+        pip install -r requirements.txt
+        python3 pipeline/build_site.py
+    - name: Install the browser
+      shell: bash
+      run: |
+        npm install --no-save "playwright@$PLAYWRIGHT_VERSION"
+        npx playwright install --with-deps chromium
+    - name: Serve the site, at the root and at the Pages prefix
+      shell: bash
+      run: |
+        mkdir -p /tmp/pages && ln -sfn "$PWD/site" /tmp/pages/Seattle-Transit-Map
+        nohup python3 tools/serve.py site 8765 > /tmp/http-root.log 2>&1 &
+        nohup python3 tools/serve.py /tmp/pages 8766 > /tmp/http-prefix.log 2>&1 &
+        # wait until both answer with the page, rather than a fixed sleep
+        for i in $(seq 1 60); do
+          curl -sf -o /dev/null http://127.0.0.1:8765/index.html \
+            && curl -sf -o /dev/null http://127.0.0.1:8766/Seattle-Transit-Map/index.html && exit 0
+          sleep 0.5
+        done
+        echo "::error::the local site did not start"; cat /tmp/http-*.log; exit 1

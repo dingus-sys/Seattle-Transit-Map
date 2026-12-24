@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -26,7 +27,8 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
+from feed_hash import content_hash  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, ROUTES_OFF, SHORT_DAYS, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -164,7 +166,7 @@ def download(url, today=None):
             zipfile.ZipFile(io.BytesIO(fresh))
             return fresh
         except Exception as e:
-            print(f"  ! {url}: kept a copy {int(age) // 86400} days old ({e})")
+            print(f"  ! {url}: kept a copy {int(age) // 86400} days old ({type(e).__name__})")
     return data
 
 
@@ -287,7 +289,8 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
     if f.get("only"):
         routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
     for col in ["route_long_name", "route_desc"]:
-        routes[col] = routes[col].map(tidy_name)
+        routes[col] = routes[col].map(tidy_route_name)
+    routes["route_short_name"] = routes.route_short_name.map(tidy_route_name)
     ag = rd("agency.txt")
     feed_tz = MAP_TZ
     # the agency most of these routes belong to: Amtrak's feed lists a charter operator first, and the
@@ -362,7 +365,10 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         if id_tag is None:
             print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
     st = repair_time_jumps(st)
+    for ymd, off in ROUTES_OFF.get(key, {}).items():
+        trips, cal, cal_dates = cancel_routes(trips, cal, cal_dates, ymd, {pr(r) for r in off})
     for ymd, hours in SHORT_DAYS.get(key, {}).items():
+        hours = (*hours[:2], *({pr(r): x for r, x in own.items()} for own in hours[2:]))
         trips, st, cal_dates = shorten_day(trips, st, cal, cal_dates, ymd, hours)
     transfers = None
     tx = rd("transfers.txt")
@@ -491,17 +497,179 @@ def ended_agencies(routes):
     return {agency: max(last) for agency, last in by_agency.items() if all(last)}
 
 
-# Slips in the agencies' own names: doubled and trailing spaces, "Sr 520", "Se 4th Ave", and two
-# misspelled places in Metro's route descriptions
+# Slips in the agencies' own names: doubled and trailing spaces, "Sr 520", "Se 4th Ave", and misspelled
+# places in Metro's route descriptions
 NAME_SLIPS = [(re.compile(r"\bSr(?= \d)"), "SR"), (re.compile(r"\b(Ne|Nw|Se|Sw)\b"), lambda m: m[0].upper()),
-              (re.compile(r"\bNorthgte\b"), "Northgate"), (re.compile(r"\bKirkand\b"), "Kirkland")]
+              (re.compile(r"\bNorthgte\b"), "Northgate"), (re.compile(r"\bKirkand\b"), "Kirkland"),
+              (re.compile(r"\bVillge\b"), "Village")]
+# Routes only (a notice that cancels a trip names its stop the agency's way, and is matched by that name):
+# run-together names, and separators with a space missing ("Fairhaven&Downtown", "Stanwood/ Camano
+# Island", "Fremont -Seattle Center"). "P&R" and "Airport/Cordata" are right as they are.
+ROUTE_SLIPS = [(re.compile(r"\bKingMountain\b"), "King Mountain"), (re.compile(r"\bLummiNation\b"), "Lummi Nation"),
+               (re.compile(r"\bNaswi\b( Am\b| Pm\b)?"), lambda m: m[0].upper()),  # Naval Air Station Whidbey Island
+               (re.compile(r"(?<=\w\w)&(?=[A-Z]\w)"), " & "), (re.compile(r"(?<=\w\w)/ (?=[A-Z])"), " / "),
+               (re.compile(r"(?<=\w) -(?=[A-Z]\w)"), " - ")]
+# hyphens that belong to a name, not between two places of a route
+HYPHENATED = re.compile(r"\b(Tri-Area|Sedro-Woolley|Sea-Tac|Lacey-Olympia)\b")
 
 
-def tidy_name(name):
+def tidy_name(name, slips=NAME_SLIPS):
     name = re.sub(r"\s+", " ", name).strip()
-    for wrong, right in NAME_SLIPS:
+    for wrong, right in slips:
         name = wrong.sub(right, name)
     return name
+
+
+def tidy_route_name(name):
+    """A route's name: also puts spaces around the hyphens of a list of three or more places
+    ("Univ Dist-Montlake-Capitol Hill"), as nearly every other route has them. A single hyphen stays:
+    it can be part of a name."""
+    name = tidy_name(name, NAME_SLIPS + ROUTE_SLIPS)
+    joint = re.compile(r"(?<=[\w.)])-(?=[A-Z])")
+    kept = HYPHENATED.sub(lambda m: m[0].replace("-", "\0"), name)
+    if " - " not in name and len(joint.findall(kept)) >= 2:
+        kept = joint.sub(" - ", kept)
+    return kept.replace("\0", "-")
+
+
+# A new feed with less than this share of the trips of the last good copy (busiest day of each) is taken
+# for a broken export, not a service cut; the copy is kept only while its own calendar still has trips.
+FEW_TRIPS = 0.5
+
+
+# a much smaller feed is believed once the agency has offered the very same one for this many days, or
+# the mirror shows the same cut (two peaks within SAME_CUT of each other)
+CUT_DAYS = 3
+SAME_CUT = 0.1
+
+
+def _last_day(tbl):
+    """The last date a feed's calendar names, or None."""
+    cal, cd = tbl["cal"], tbl["cal_dates"]
+    ends = list(cal.end_date) if cal is not None and len(cal) else []
+    if cd is not None and len(cd):
+        ends += list(cd[cd.exception_type == "1"].date)
+    return dt.datetime.strptime(max(ends), "%Y%m%d").date() if ends else None
+
+
+def _busiest_day(tbl, today, until=None):
+    """The most trips with stop times on any date of the next 60; past those, of the first date in the
+    next year with any. 0: nothing runs from today on. until: look no further than this date."""
+    trips = tbl["trips"]
+    per_service = trips[trips.trip_id.isin(set(tbl["st"].trip_id))].service_id.value_counts().to_dict()
+    best = 0
+    for off in range(367):
+        if (off >= 60 and best) or (until and today + dt.timedelta(days=off) > until):
+            break
+        on = active_services(tbl["cal"], tbl["cal_dates"], (today + dt.timedelta(days=off)).strftime("%Y%m%d"))
+        best = max(best, sum(per_service.get(s, 0) for s in on))
+    return best
+
+
+def check_feed(path, f, today, kept=None):
+    """Read one feed zip and say what is wrong with it: {"tbl", "problem", "peak"}. tbl is None when the
+    file can't be used at all; with a tbl, a problem (no service left, far fewer trips than the `kept`
+    copy has on the dates this one covers: "cut") means another copy is preferred."""
+    bad = lambda why: {"tbl": None, "problem": why, "peak": 0, "cut": False}  # noqa: E731
+    try:
+        with zipfile.ZipFile(path) as z:
+            missing = {"routes.txt", "trips.txt", "stops.txt", "stop_times.txt"} - set(z.namelist())
+            if missing:
+                return bad(f"has no {', '.join(sorted(missing))}")
+            tbl = _read_feed_zip(z, f)
+        if tbl is None or not len(tbl["routes"]):
+            return bad("has no routes")
+        for name, key in (("trips.txt", "trips"), ("stops.txt", "stops"), ("stop_times.txt", "st")):
+            if not len(tbl[key]):
+                return bad(f"has nothing usable in {name}")
+        if all(tbl[k] is None or not len(tbl[k]) for k in ("cal", "cal_dates")):
+            return bad("has no calendar")
+        unknown = 1 - tbl["st"].stop_id.isin(set(tbl["stops"].stop_id)).mean()
+        if unknown > 0.01:
+            return bad(f"has stop times at stops missing from stops.txt ({unknown:.0%})")
+        peak = _busiest_day(tbl, today)
+        # a calendar that merely ends sooner is no cut: compare the two only up to where this one ends
+        floor = FEW_TRIPS * _busiest_day(kept, today, _last_day(tbl)) if kept else 0
+    except Exception as e:
+        return bad(f"can't be read ({type(e).__name__})")
+    problem, cut = None, False
+    if not peak:
+        problem = "has no service from today on"
+    elif peak < floor:
+        cut = True
+        problem = f"has far fewer trips than the last good copy ({peak} on its busiest day)"
+    return {"tbl": tbl, "problem": problem, "peak": peak, "cut": cut}
+
+
+def last_good_path(key):
+    """Where this feed's last good copy is kept between builds: $TRANSIT_LAST_GOOD/<key>.zip, or None."""
+    folder = os.environ.get("TRANSIT_LAST_GOOD")
+    return os.path.join(folder, f"{key}.zip") if folder else None
+
+
+def choose_feed(f, path, today, fresh, seen=None):
+    """The copy of a feed to build from, put at `path` (where the release checks read it): the agency's
+    own download, else its mirror, the last good copy, or the previous download. The first with nothing
+    wrong wins; failing that, the first that can be read (an ended timetable: see ended_feeds).
+    Returns (check_feed's answer plus "source"), or None when no copy can be read. seen: what the last
+    build noted about this feed; an own copy refused as a cut comes back under "refused" to be noted."""
+    key, good = f["key"], last_good_path(f["key"])
+    kept = check_feed(good, f, today) if good and os.path.exists(good) else None
+    kept = kept and kept["tbl"]
+
+    def download_to(url, dest, whose):
+        try:
+            fetch(url, dest)
+            return dest
+        except Exception as e:
+            print(f"  ! {key}: the {whose} download failed ({type(e).__name__})")
+
+    def copies():
+        got = None
+        if fresh or not os.path.exists(path):
+            got = download_to(f["url"], path + ".own", "own")
+        yield "own", got or (path if os.path.exists(path) else None)
+        if f.get("fallback"):
+            yield "mirror", download_to(f["fallback"], path + ".mirror", "mirror")
+        yield "last-good", good
+        yield "prev", path + ".prev"
+
+    best = refused = None
+    for source, src in copies():
+        if not src or not os.path.exists(src):
+            continue
+        got = dict(check_feed(src, f, today, kept), source=source, path=src)
+        if source == "own" and got["cut"]:
+            digest, old = content_hash(src), (seen or {}).get("cut") or {}
+            since = old["since"] if old.get("hash") == digest else today.isoformat()
+            if (today - dt.date.fromisoformat(since)).days >= CUT_DAYS:
+                print(f"::notice title=Service cut::{key}: the same smaller feed since {since}; taking it")
+                got["problem"] = None
+            else:
+                refused = (got, {"hash": digest, "since": since})
+        elif source == "mirror" and refused and got["cut"] and abs(got["peak"] - refused[0]["peak"]) <= SAME_CUT * refused[0]["peak"]:
+            print(f"::notice title=Service cut::{key}: the mirror shows the same cut; taking the agency's feed")
+            best = dict(refused[0], problem=None)
+            break
+        if got["problem"]:
+            print(f"::warning title=Bad feed::{key}: the {source} copy {got['problem']}")
+        if got["tbl"] is not None and (best is None or not got["problem"]):
+            best = got
+            if not got["problem"]:
+                break
+    if best and best["path"] != path:
+        if best["source"] == "last-good":
+            shutil.copyfile(best["path"], path)
+        else:
+            os.replace(best["path"], path)
+    for extra in (path + ".own", path + ".mirror"):
+        if os.path.exists(extra):
+            os.remove(extra)
+    if best and best["source"] in ("last-good", "prev"):
+        print(f"::warning title=Stale feed::{key}: built from the {best['source']} timetable, not a new download")
+    if best and refused and best["source"] != "own":
+        best["refused"] = refused[1]
+    return best
 
 
 def load_feeds(feeds=None, today=None):
@@ -512,36 +680,37 @@ def load_feeds(feeds=None, today=None):
     today = today or service_today()
     today_ymd = today.strftime("%Y%m%d")
     fresh = bool(os.environ.get("FRESH_FEEDS"))
+    # what this build took, for the daily check (tools/feeds_changed.py) and the refresh's report. Only the pass
+    # that downloads writes it and the stored copies: a later read of the cache can't tell whose file is there
+    record_path, noted = os.environ.get("TRANSIT_FEEDS_RECORD"), {}
+    try:
+        with open(record_path or "") as fh:
+            before = json.load(fh)
+    except (OSError, ValueError):
+        before = {}
     for f in (FEEDS if feeds is None else feeds):
         key = f["key"]
         path = os.path.join(FEED_DIR, f"{key}.zip")
         prev_path = path + ".prev"
-        used_fallback = stale = False
-        if not os.path.exists(path) or fresh:
-            if fresh and os.path.exists(path) and not os.path.exists(prev_path):
-                os.replace(path, prev_path)
-            for idx, url in enumerate([f["url"], f.get("fallback")]):
-                if not url:
-                    continue
-                try:
-                    fetch(url, path)
-                    used_fallback = (idx > 0)
-                    break
-                except Exception as e:
-                    print(f"  ! {key}: {url} failed ({e})")
-        if not os.path.exists(path):
-            if os.path.exists(prev_path):
-                os.replace(prev_path, path)
-                stale = True
-            else:
-                if key in REQUIRED_FEEDS:
-                    raise RuntimeError(f"Required agency feed '{key}' failed to download: aborting to protect dataset integrity.")
-                print(f"  ! skipping optional {key}: no feed")
-                continue
-        z = zipfile.ZipFile(path)
-        tbl = _read_feed_zip(z, f)
-        if tbl is None:
+        if fresh and os.path.exists(path) and not os.path.exists(prev_path):
+            os.replace(path, prev_path)
+        got = choose_feed(f, path, today, fresh, before.get(key))
+        # an outage must not pass for an ended timetable: a required agency's stored copy that has run out
+        if got and key in REQUIRED_FEEDS and got["source"] in ("last-good", "prev") and not got["peak"]:
+            raise RuntimeError(f"Required agency feed '{key}': only a stored copy that has run out: aborting.")
+        if got is None:
+            if key in REQUIRED_FEEDS:
+                raise RuntimeError(f"Required agency feed '{key}' has no usable copy: aborting to protect dataset integrity.")
+            print(f"::warning title=Agency missing::{key}: no usable feed and no good copy; it is left off this build")
+            noted[key] = {"stand_in": "missing"}
             continue
+        tbl, source = got["tbl"], got["source"]
+        noted[key] = {"own": content_hash(path)} if source == "own" else {}
+        if source in ("last-good", "prev"):
+            noted[key]["stand_in"] = source
+        if "refused" in got:
+            noted[key]["cut"] = got["refused"]
+        used_fallback, stale = source == "mirror", source == "prev"
         tbl["routes"]["mirror"] = used_fallback or stale  # a stand-in for the agency's own feed: see ended_feeds
         cal_min, first_active = _feed_window(tbl, today)
         # If a newly published feed starts in the future (pick change), bridge pre-pick active
@@ -557,9 +726,12 @@ def load_feeds(feeds=None, today=None):
                     fetch(f["fallback"], bpath)
                     candidates.append(("fallback", bpath))
                 except Exception as e:
-                    print(f"  ! {key}: bridge fallback failed ({e})")
+                    print(f"  ! {key}: bridge fallback failed ({type(e).__name__})")
             if os.path.exists(prev_path):
                 candidates.append(("prev-cache", prev_path))
+            good = last_good_path(key)
+            if source != "last-good" and good and os.path.exists(good):
+                candidates.append(("last-good", good))
             for label, bpath in candidates:
                 try:
                     zb = zipfile.ZipFile(bpath)
@@ -568,7 +740,7 @@ def load_feeds(feeds=None, today=None):
                         bridge_src = label
                         break
                 except Exception as e:
-                    print(f"  ! {key}: bridge {label} failed ({e})")
+                    print(f"  ! {key}: bridge {label} failed ({type(e).__name__})")
             if bridge is not None:
                 tbl["routes"] = pd.concat([tbl["routes"], bridge["routes"]], ignore_index=True).drop_duplicates("route_id", keep="first")
                 tbl["stops"] = pd.concat([tbl["stops"], bridge["stops"]], ignore_index=True).drop_duplicates("stop_id", keep="first")
@@ -578,11 +750,20 @@ def load_feeds(feeds=None, today=None):
                 print(f"  {key}: bridged pre-pick active service ({today_ymd}..{cutoff}) from {bridge_src}")
         if os.path.exists(prev_path):
             os.remove(prev_path)
+        # a timetable that starts later leaves the stored copy alone: it may be what bridges the days before
+        good = last_good_path(key)
+        if fresh and good and source == "own" and not got["problem"] and cutoff is None:
+            os.makedirs(os.path.dirname(good), exist_ok=True)
+            shutil.copyfile(path, good + ".new")
+            os.replace(good + ".new", good)
         for k in ("routes", "trips", "cal", "cal_dates", "stops", "st", "transfers", "shapes"):
             if tbl[k] is not None and len(tbl[k]):
                 parts[k].append(tbl[k])
         versions[tbl["agency_name"]] = tbl["version"]
         print(f"  {key}: {len(tbl['routes'])} routes, {len(tbl['trips'])} trips")
+    if fresh and record_path:
+        with open(record_path, "w") as fh:
+            json.dump(noted, fh, sort_keys=True, separators=(",", ":"))
     out = {k: pd.concat(v, ignore_index=True) for k, v in parts.items()}
     return out, versions
 
@@ -664,7 +845,7 @@ def live_ids(feeds=None):
                 both.append(tables)
             r, s = renamed_ids(*both)
         except Exception as e:
-            print(f"::warning title=Live ids::{f['key']}: could not compare its ids with OneBusAway's ({e})")
+            print(f"::warning title=Live ids::{f['key']}: could not compare its ids with OneBusAway's ({type(e).__name__})")
             continue
         agency = dict(zip(both[0][0].route_id, both[0][0].get("agency_id", pd.Series("", both[0][0].index))))
         for i in agency:
@@ -681,6 +862,18 @@ def live_ids(feeds=None):
     return routes, stops
 
 
+JUMP_M = 2500       # a straight piece of a bus shape at least this long is a jump, not a street ...
+JUMP_SHARE = 0.4    # ... and a shape made of them to this share is no path at all
+
+
+def is_path(coords):
+    """Whether a bus shape says where the bus drives. Kitsap's TA "task" trips are two stops joined by a
+    ruler, or a single point. A jump or two in a drawn path (Everett 18, 2.7 of 17 km; Island 412) is
+    fine: match_shapes finds the streets there. Dropping those left both routes off the map."""
+    seg = [math.hypot((b[0] - a[0]) * 75000, (b[1] - a[1]) * 111000) for a, b in zip(coords, coords[1:])]
+    return sum(seg) > 50 and sum(x for x in seg if x >= JUMP_M) < JUMP_SHARE * sum(seg)
+
+
 def cancel_closed_days(cal, cal_dates, dates):
     """calendar_dates.txt with every service taken off the days the agency says it is closed (config.CLOSED)."""
     rows = [{"service_id": sid, "date": ymd, "exception_type": "2"}
@@ -690,13 +883,42 @@ def cancel_closed_days(cal, cal_dates, dates):
     return pd.concat([x for x in (cal_dates, pd.DataFrame(rows)) if x is not None and len(x)], ignore_index=True)
 
 
+def cancel_routes(trips, cal, cal_dates, ymd, routes):
+    """Those routes taken off that date (config.ROUTES_OFF). Their trips move to services of their own, which
+    run on the same dates as before except that one, so whatever shares a service with them is untouched."""
+    lost = set(routes) - set(trips.route_id)
+    if lost:
+        print(f"::warning title=Route off::{ymd}: no route {', '.join(sorted(lost))} in the feed any more (config.ROUTES_OFF)")
+    theirs = trips.route_id.isin(routes) & trips.service_id.isin(active_services(cal, cal_dates, ymd))
+    if not theirs.any():
+        return trips, cal, cal_dates
+    tag, sids = f"~off{ymd}", set(trips.service_id[theirs])
+    trips = trips.assign(service_id=trips.service_id.where(~theirs, trips.service_id + tag))
+    def with_own(table):
+        if table is None or not len(table):
+            return table
+        rows = table[table.service_id.isin(sids)]
+        return pd.concat([table, rows.assign(service_id=rows.service_id + tag)], ignore_index=True)
+    cal, cal_dates = with_own(cal), with_own(cal_dates)
+    if cal_dates is not None and len(cal_dates):
+        cal_dates = cal_dates[~(cal_dates.service_id.isin({s + tag for s in sids}) & (cal_dates.date == ymd))]
+    stop = pd.DataFrame([{"service_id": s + tag, "date": ymd, "exception_type": "2"} for s in sorted(sids)])
+    return trips, cal, pd.concat([x for x in (cal_dates, stop) if x is not None and len(x)], ignore_index=True)
+
+
 def shorten_day(trips, st, cal, cal_dates, ymd, hours):
     """The day's service cut to the hours the agency gives (config.SHORT_DAYS): the trips that leave
-    inside them run that date as a service of its own, and the ordinary services don't."""
+    inside them run that date as a service of its own, and the ordinary services don't. hours: (first,
+    last) or (first, last, {route id: its own last})."""
     running = active_services(cal, cal_dates, ymd)
-    first, last = (int(h) * 3600 + int(m) * 60 for h, m in (x.split(":") for x in hours))
-    leaves = st.sort_values("stop_sequence").groupby("trip_id").dep.first()
-    keep = trips[trips.service_id.isin(running) & trips.trip_id.map(leaves).between(first, last)]
+    secs = lambda x: int(x.split(":")[0]) * 3600 + int(x.split(":")[1]) * 60
+    own = {r: secs(x) for r, x in (hours[2] if len(hours) > 2 else {}).items()}
+    lost = set(own) - set(trips.route_id)
+    if lost:
+        print(f"::warning title=Short day::{ymd}: no route {', '.join(sorted(lost))} in the feed any more (config.SHORT_DAYS)")
+    leaves = trips.trip_id.map(st.sort_values("stop_sequence").groupby("trip_id").dep.first())
+    last = trips.route_id.map(own).fillna(secs(hours[1]))
+    keep = trips[trips.service_id.isin(running) & (leaves >= secs(hours[0])) & (leaves <= last)]
     if not len(keep):
         return trips, st, cal_dates
     tag = f"~{ymd}"
@@ -818,11 +1040,7 @@ def main():
                 chosen.append((sid, n))
         geoms = [shapes[s] for s, _ in chosen if len(shapes[s]) > 1]
         if r.route_type == "3":
-            # a bus "shape" with a straight jump of kilometers isn't a path, just two stops joined
-            # by a ruler (Kitsap's TA "task" trips); such a route can't be drawn on the streets
-            seg = lambda a, b: math.hypot((b[0] - a[0]) * 75000, (b[1] - a[1]) * 111000)  # noqa: E731
-            geoms = [g for g in geoms if all(seg(a, b) < 2500 for a, b in zip(g, g[1:]))
-                     and sum(seg(a, b) for a, b in zip(g, g[1:])) > 50]  # and not a single point
+            geoms = [g for g in geoms if is_path(g)]
         if not geoms or not any(LineString(g).intersects(region) for g in geoms):
             continue
 
@@ -1056,9 +1274,10 @@ def main():
             if kind == "rail" and cats & {"link"}:
                 name = re.sub(r"\s+Station$", "", name)
             stn = stations.setdefault(key, {"id": slugify(f"{name}-{key}"), "name": name, "lon": plon, "lat": plat,
-                                            "kind": kind, "routes": set(), "stops": []})
+                                            "kind": kind, "routes": set(), "stops": [], "at": []})
             stn["routes"] |= {x for x in rl if cat_of[x] in rail_cats | {"ferry", "watertaxi"}}
             stn["stops"].append(sid)
+            stn["at"].append([round(lon, 6), round(lat, 6)])  # where that platform is, for walks to and from it
             bus = [x for x in rl if cat_of[x] not in rail_cats | {"ferry", "watertaxi"}]
             if not bus:
                 continue
@@ -1096,6 +1315,7 @@ def main():
         if k in merged:
             merged[k]["routes"] |= st_["routes"]
             merged[k]["stops"] += st_["stops"]
+            merged[k]["at"] += st_["at"]
         else:
             merged[k] = st_
     out_stations = []
@@ -1306,6 +1526,31 @@ def transfer_rules(tx, gtfs_to_slug, slug_index):
     return [list(x) for x in sorted(out)]
 
 
+def stops_along(pts, stops):
+    """How far along a path (points in meters) each of these stops is, in order, and how far off it."""
+    pts = np.asarray(pts, float)
+    a, b = pts[:-1], pts[1:]
+    ab = b - a
+    L = np.hypot(ab[:, 0], ab[:, 1])
+    cum = np.concatenate([[0], np.cumsum(L)])
+    d, off, last = [], [], 0.0
+    for p in stops:
+        t = np.clip(((np.asarray(p) - a) * ab).sum(1) / np.maximum(L ** 2, 1e-9), 0, 1)
+        dist = np.hypot(*(a + ab * t[:, None] - p).T)
+        along = cum[:-1] + t * L
+        okm = along >= last - 1
+        if not okm.any():
+            d.append(last)
+            off.append(float(math.dist(pts[-1], p)))
+            continue
+        best = dist[okm].min()
+        i = np.where(okm & (dist <= best + 20))[0][0]  # earliest good match, so loops don't skip ahead
+        last = max(last, float(along[i]))
+        d.append(last)
+        off.append(float(best))
+    return d, off
+
+
 def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, slug_index, path, horizon=(), transfers=None, known_stops=None, exact_tp_slugs=None, ends=None, off=None, idle=frozenset()):
     """Timetable for estimated vehicle positions.
 
@@ -1414,26 +1659,7 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
                 pat_index[key] = None
                 geo_base[gkey] = None
                 continue
-            a, b = pts[:-1], pts[1:]
-            ab = b - a
-            L = np.hypot(ab[:, 0], ab[:, 1])
-            cum = np.concatenate([[0], np.cumsum(L)])
-            d, last = [], 0.0
-            for sid in stops_t:
-                p = np.array(coord[sid])
-                t = np.clip(((p - a) * ab).sum(1) / np.maximum(L ** 2, 1e-9), 0, 1)
-                proj = a + ab * t[:, None]
-                dist = np.hypot(*(proj - p).T)
-                along = cum[:-1] + t * L
-                okm = along >= last - 1
-                if not okm.any():
-                    d.append(last)
-                    continue
-                best = dist[okm].min()
-                cand = np.where(okm & (dist <= best + 20))[0]  # earliest good match, so loops don't skip ahead
-                i = cand[0]
-                last = max(last, float(along[i]))
-                d.append(last)
+            d, _ = stops_along(pts, [coord[sid] for sid in stops_t])
             lonlat = [[round(x / KX + LON0, 5), round(y / KY + LAT0, 5)] for x, y in pts]
             pat_index[key] = len(pat_out)
             geo_base[gkey] = len(pat_out)

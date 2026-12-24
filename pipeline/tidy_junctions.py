@@ -16,8 +16,10 @@ Two leftovers of tracing routes onto streets make intersections look broken on t
 
 3. A knotted interchange. A freeway station or interchange where buses ramp on and off, loop
    through a park & ride and turn back is traced as a knot of short links that draws as blobs
-   and loops. A small knot of short links on a freeway, which loops back on itself or which a
-   route winds through, becomes one junction.
+   and loops. A small knot of short links on a freeway, which loops back on itself, is untied:
+   its busiest junction and those within a jog of it become one, and each junction farther out
+   keeps only its shortest way there along the knot's own links. (All of it used to be drawn as one
+   point in the middle, which pulled whole bundles up to 140 m off their streets.)
 
 4. A corridor bent into a junction. Where a busy straight line (often a freeway) passes a
    junction that was placed on a street beside it, the whole bundle dips to the junction and
@@ -296,17 +298,52 @@ def main():
             continue
         if min(to_freeway(q) for q in pts) > 45:
             continue  # not at a freeway: a city block, leave it be
-        uses = defaultdict(int)
-        for k in inner:
-            for r in edges[k]["l"]:
-                uses[r] += 1
-        if not (len(inner) >= len(comp) or max(uses.values(), default=0) >= 3):
-            continue  # a plain chain of junctions, not a knot
-        M = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
-        centers.add(("s", round(M[0], 1), round(M[1], 1)))
-        for k in inner:
-            edges[k] = None
+        if len(inner) < len(comp):
+            continue  # junctions in a chain or a star, no loop: not a knot
+        # who comes in where, along the edges that lead out of the knot
+        calls = {n: {r for j, _ in at[n] if j not in inner and edges[j] is not None for r in edges[j]["l"]} for n in comp}
+
+        def ways(root):
+            dist, back, todo = {root: 0.0}, {}, set(comp)
+            while todo & dist.keys():
+                n = min(todo & dist.keys(), key=lambda x: (dist[x], x))
+                todo.discard(n)
+                for m, k in adj[n]:
+                    d = dist[n] + length(edges[k]["p"])
+                    if d < dist.get(m, 1e18):
+                        dist[m], back[m] = d, (n, k)
+            return dist, back
+
+        root = min(sorted(comp), key=lambda n: sum(d * len(calls[m]) for m, d in ways(n)[0].items()))
+        _, back = ways(root)
+        M = node_pt(root)
+        core = {n for n in comp if math.dist(node_pt(n), M) <= JOG_MAX}
+        # a route stays on a link of the tree when it comes in on both sides of it
+        behind = {n: set() for n in comp}
         for n in comp:
+            m = n
+            behind[m].add(n)
+            while m != root:
+                m = back[m][0]
+                behind[m].add(n)
+        keep = {}
+        for n in comp - {root}:
+            up, k = back[n]
+            if n in core and up in core:
+                continue
+            inside = set().union(*(calls[m] for m in behind[n]))
+            outside = set().union(set(), *(calls[m] for m in comp - behind[n]))
+            keep[k] = inside & outside
+        for k in inner:
+            e = edges[k]
+            if not keep.get(k):
+                edges[k] = None
+                continue
+            was = dict(zip(e["l"], e["d"]))
+            e["l"] = [r for r in e["l"] if r in keep[k]] + sorted(keep[k] - set(e["l"]))
+            e["d"] = [was.get(r, 0) for r in e["l"]]
+        centers.add(root)
+        for n in core - {root}:
             for j, end in at[n]:
                 if edges[j] is not None:
                     move_end(j, end, M)
@@ -487,7 +524,7 @@ def main():
     with open(path, "w") as fp:
         json.dump(net, fp, separators=(",", ":"))
     print(f"tidy junctions: {triangles} small triangles made one junction, {rail_x} shallow rail crossings drawn as one point")
-    print(f"tidy junctions: {folded} split crossings folded, {knots} knotted interchanges made one junction "
+    print(f"tidy junctions: {folded} split crossings folded, {knots} knotted interchanges untied "
           f"({merged} side-by-side links merged), {bent} corridors straightened through a junction, "
           f"{removed} route stubs removed, {len(out)} edges")
     return folded + rail_x + knots + triangles + merged + bent + removed

@@ -329,11 +329,12 @@
   // the whole route is out: a notice about the route as a whole that takes all of it away, in force now,
   // and no bus of it reporting a position (a cancelled trip, a moved stop or a detour never strikes it out)
   const liveOnRoute = (r) => { try { return live.current ? live.current.filter((v) => v.r && v.r.id === r.id && !v.est).length : 0; } catch (e) { return 0; } };
+  const takesRouteOut = (a, r) => (a.scope ? a.scope.kind === "route" : a.level === 2) && (!a.wholeRoutes || a.wholeRoutes.has(r.id));
   const isRouteSuspended = (r, running) => {
     if (!r || !alerts || !alerts.byRoute) return false;
     const list = routeAlerts(r.id);
     if (!list.length) return false;
-    const out = list.some((a) => alertActive(a) && (a.scope ? a.scope.kind === "route" : a.level === 2) && (!a.wholeRoutes || a.wholeRoutes.has(r.id)));
+    const out = list.some((a) => alertActive(a) && takesRouteOut(a, r));
     return out && (running == null ? liveOnRoute(r) : running) === 0;
   };
   const stopIdsOf = (s) => (s ? [s.id, s.key, ...(s.stops || [])].filter(Boolean) : []);
@@ -342,12 +343,11 @@
   // from it, its elevator or its car park leave it as it is (Dec 23: an elevator out of service at SR 520
   // & Evergreen Point hid every departure of six routes behind "Stop temporarily closed").
   // A detour, or "Route 62 will no longer serve stop #1530", takes away only the routes it names, so the
-  // stop is closed only when those are all it has.
-  const stopState = (stopId) => {
-    if (!stopId || !alerts || !alerts.byStop) return "";
-    const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
-    const ids = s ? stopIdsOf(s) : [stopId];
+  // stop is closed only when those are all it has, in one notice or in several together.
+  const stopNoticeState = (ids, routes) => {
+    if (!alerts || !alerts.byStop) return "";
     let state = "";
+    const gone = new Set();
     for (const id of ids) {
       for (const a of alerts.byStop.get(id) || []) {
         if (!alertActive(a)) continue;
@@ -356,14 +356,27 @@
         if (k !== "stops" && k !== "detour") continue;
         const title = a.title || "";
         const itself = k === "stops" && !/\bRoutes?\s+\d/i.test(title.split(/\bstops?\b/i)[0]);
-        const here = s && s.routes && s.routes.length ? s.routes : null;
-        if (itself || (a.routes && a.routes.size && here && here.every((x) => a.routes.has(x)))) return "closed";
+        if (itself) return "closed";
+        for (const x of a.pairs?.get(id) || a.routes || []) gone.add(x);
+        if (routes?.length && routes.every((x) => gone.has(x))) return "closed";
       }
     }
     return state;
   };
+  const stopState = (stopId) => {
+    if (!stopId) return "";
+    const s = typeof stopId === "object" ? stopId : (typeof stopIndex !== "undefined" ? stopIndex[stopId] : null);
+    const own = stopNoticeState(s ? [s.id, s.key].filter(Boolean) : [stopId], s?.routes);
+    if (own === "closed" || !s?.stops?.length) return own;
+    // A platform ID can resolve to its station record. Check only that platform in this case.
+    if (s.stops.includes(stopId)) return stopNoticeState([stopId], s.routes) || own;
+    const states = s.stops.map((id) => stopNoticeState([id], s.routes));
+    if (states.every((state) => state === "closed")) return "closed";
+    return own || (states.includes("moved") ? "moved" : "");
+  };
   const stopIsSuspended = (stopId) => stopState(stopId) === "closed";
   const stopIsMoved = (stopId) => stopState(stopId) === "moved";
+  const closedPlatformsOf = (s) => new Set((s?.stops || []).filter((id) => stopNoticeState([id], s.routes) === "closed"));
   const keyColor = (key, th = theme) => LINE[th][key] || LINE[th].local;
   const tagColor = (r, th = theme) => {
     if (!r) return LINE[th].local;
@@ -443,16 +456,16 @@
     // (Dec 17: one service change made every route's pills read "Special schedule" on a Thursday)
     const ri = LINEIDX[r.id];
     const V = at.special ? SCHED?.variants?.[Number(String(at.day).slice(1))] : null;
-    const realKey = (() => { const w = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase); return w === "Sat" ? "saturday" : w === "Sun" ? "sunday" : "weekday"; })();
+    const realKey = !at.special ? baseKey : (() => { const w = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short" }).format(dtBase); return w === "Sat" ? "saturday" : w === "Sun" ? "sunday" : "weekday"; })();
     const routeSpecial = !!at.special && (!V || V.base !== realKey || (ri != null && (V.drop.includes(ri) || V.add.some(([pi]) => SCHED.patterns[pi]?.r === ri))));
     const dayName = routeSpecial ? "Special schedule" : baseKey === "saturday" ? "Saturday" : baseKey === "sunday" ? "Sunday" : "Weekday";
     const ended = timetableOver(r, at.ymd);
-    if (ended) return { active: false, ended, dayKey: baseKey, dayName, trips: 0, mid_n: 0, exact: true };
+    if (ended) return { active: false, ended, dayKey: realKey, dayName, trips: 0, mid_n: 0, exact: true };
     if (SCHED?.byPat && SCHED.days?.[at.day]) {
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
-      if (!trips.length) return { active: false, dayKey: baseKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
+      if (!trips.length) return { active: false, dayKey: realKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
       const baseSched = !routeSpecial && r.sched?.[baseKey];
-      if (baseSched) return { ...baseSched, active: true, dayKey: baseKey, dayName, exact: true };
+      if (baseSched) return { ...baseSched, active: true, dayKey: realKey, dayName, exact: true };
       const sorted = trips.slice().sort((a, b) => a[1] - b[1]);
       const starts = sorted.map((t) => t[1]);
       const winHeadway = (h0, h1) => {
@@ -465,7 +478,7 @@
       const [eve, eve_n] = winHeadway(18, 22);
       const firstS = starts[0], lastS = starts[starts.length - 1];
       return {
-        active: true, dayKey: baseKey, dayName, trips: starts.length,
+        active: true, dayKey: realKey, dayName, trips: starts.length,
         am, am_n, mid, mid_n, pm, pm_n, eve, eve_n,
         first: CLOCK.format(new Date(dtBase.getTime() + (firstS - at.secs) * 1000)),
         last: CLOCK.format(new Date(dtBase.getTime() + (lastS - at.secs) * 1000)),
@@ -473,8 +486,8 @@
       };
     }
     const s = r.sched?.[baseKey];
-    if (!s) return { active: false, dayKey: baseKey, dayName, trips: 0, exact: false };
-    return { ...s, active: true, dayKey: baseKey, dayName, exact: !routeSpecial };
+    if (!s) return { active: false, dayKey: realKey, dayName, trips: 0, exact: false };
+    return { ...s, active: true, dayKey: realKey, dayName, exact: !routeSpecial };
   };
   // The last date of a route's published timetable, once `ymd` (today unless said) is past it: there
   // is nothing to show until the agency publishes the next one. routes.json "ends" marks a route
@@ -601,15 +614,13 @@
     // offline: the saved base map at once (not after a 3.5 s wait for OpenFreeMap; and a TileJSON a
     // cache or proxy still answers must not pick live tiles that cannot load)
     if (navigator.onLine === false) return null;
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3500); // the whole answer, not just its start
     try {
-      const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 3500);
       const r = await fetch("https://tiles.openfreemap.org/planet", { signal: ctl.signal });
-      clearTimeout(t);
       if (!r.ok) return null;
       const tj = await r.json();
       return tj.tiles && tj.tiles.length ? tj : null;
-    } catch { return null; }
+    } catch { return null; } finally { clearTimeout(t); }
   }
 
   // ---------------------------------------------------------------- base style
@@ -2333,6 +2344,7 @@
     });
   }
   const wsfDate = (x) => { const m = /Date\((\d+)/.exec(String(x || "")); return m ? +m[1] : 0; };
+  const wsfRouteId = (w) => `95_${w.DepartingTerminalID}${w.ArrivingTerminalID}`;
   const wsf = { vessels: new Map(), got: 0, attempt: 0, terminals: null, terminalGot: 0, terminalAttempt: 0, terminalLoading: null };
   const wsfState = () => wsf; // for the test scripts
   async function pollWsf() {
@@ -2349,7 +2361,7 @@
     if (Date.now() - wsf.got > 90000) return 0;
     let count = 0;
     for (const w of wsf.vessels.values()) {
-      const r = RTMAP.get(`95_${w.DepartingTerminalID}${w.ArrivingTerminalID}`);
+      const r = RTMAP.get(wsfRouteId(w));
       const ts = wsfDate(w.TimeStamp) / 1000;
       if (!r || w.InService === false || !Number.isFinite(w.Latitude) || !Number.isFinite(w.Longitude) || !ts || Date.now() / 1000 - ts > 300) continue;
       const id = `95_${w.VesselID}`, to = [w.Longitude, w.Latitude], prev = live.vehicles.get(id);
@@ -2369,10 +2381,15 @@
     if (count) { live.fresh = live.fresh || {}; live.fresh["95"] = wsf.got; }
     return count;
   }
+  function freshWsfVessel(v) {
+    const w = v && v.agency === "95" ? wsf.vessels.get(String(v.vid)) : null;
+    const ts = wsfDate(w?.TimeStamp), now = Date.now();
+    return ts && w.InService !== false && now - wsf.got <= 90000 && now - ts <= 300000 ? w : null;
+  }
   // "Left Kingston 2:05 PM · arrives Edmonds about 2:35 PM", "At the dock in Bainbridge Island · leaves 3:10 PM"
   function ferryLine(v) {
-    const w = v && v.agency === "95" ? wsf.vessels.get(String(v.vid)) : null;
-    if (!w || Date.now() - wsf.got > 90000 || Date.now() - wsfDate(w.TimeStamp) > 300000) return v && v.head ? esc(v.head) : "";
+    const w = freshWsfVessel(v);
+    if (!w) return v && v.head ? esc(v.head) : "";
     const t = (x) => (wsfDate(x) ? CLOCK.format(new Date(wsfDate(x))) : "");
     if (w.AtDock) return esc(`At the dock in ${w.DepartingTerminalName}${t(w.ScheduledDeparture) ? ` · leaves ${t(w.ScheduledDeparture)}` : ""}`);
     return esc(`${w.DepartingTerminalName ? `Left ${w.DepartingTerminalName}${t(w.LeftDock) ? " " + t(w.LeftDock) : ""}` : ""}${w.ArrivingTerminalName ? ` · arrives ${w.ArrivingTerminalName}${t(w.Eta) ? " about " + t(w.Eta) : ""}` : ""}`);
@@ -2512,7 +2529,14 @@
             sub((g, w) => {
               if (g === 1 && w === 2) { e.agency = str(); return true; }
               if (g === 2 && w === 2) { e.route = str(); return true; }
-              if (g === 4 && w === 2) { e.trip = true; return sub((h, x) => { if (h === 1 && x === 2) { e.tripId = str(); return true; } if (h === 5 && x === 2) { e.route = e.route || str(); return true; } return false; }); }
+              if (g === 4 && w === 2) {
+                e.trip = true;
+                return sub((h, x) => {
+                  if (h === 1 && x === 2) { e.tripId = str(); return true; }
+                  if (h === 5 && x === 2) { const route = str(); e.route ||= route; return true; }
+                  return false;
+                });
+              }
               if (g === 5 && w === 2) { e.stop = str(); return true; }
               if (g === 6 && w === 0) { e.dir = vi() + 1; return true; } // one direction only
               return false;
@@ -2647,20 +2671,27 @@
     if (effect === EFFECT.DELAYS || DELAY.test(text)) return none("delay", "Delays");
     return none(null, "");
   }
+  // the same notice sent twice: the stops each route skips are those of both
+  const joinPairs = (to, from) => { if (to.pairs) from.pairs?.forEach((rs, id) => to.pairs.set(id, new Set([...(to.pairs.get(id) || []), ...rs]))); };
   // Agency feed alerts -> { id, agency, title, desc, url, level, scope, start, end, routes, stops }
   function readAlerts(feedAgency, raw, now) {
     const out = [];
     for (const a of raw) {
       const live = !a.periods.length || a.periods.some((q) => (!q.s || q.s <= now + 3600) && (!q.e || q.e >= now));
       if (!live) continue;
-      const routes = new Set(), stops = new Set(), wholeRoutes = new Set();
+      const routes = new Set(), stops = new Set(), wholeRoutes = new Set(), pairs = new Map(); // pairs: stop → the routes named with it
       let agencyWide = !a.ents.length;
       for (const e of a.ents) {
         const ag = e.agency && e.agency !== "0" ? e.agency : feedAgency;
         if (e.agency && !e.route && !e.stop && !e.trip) agencyWide = true;
         // a notice naming a route AND a stop, a trip or a direction is about that part of it, not the whole route
         if (e.route) { const r = RTMAP.get(`${ag}_${e.route}`); if (r) { routes.add(r.id); if (!e.trip && !e.stop && !e.dir) wholeRoutes.add(r.id); } }
-        if (e.stop) stops.add(LIVESTOP.own.get(`${ag}_${e.stop}`) || `${STOP_PREFIX[ag] || ag}-${e.stop}`);
+        if (e.stop) {
+          const id = LIVESTOP.own.get(`${ag}_${e.stop}`) || `${STOP_PREFIX[ag] || ag}-${e.stop}`;
+          const r = e.route && RTMAP.get(`${ag}_${e.route}`);
+          stops.add(id);
+          if (r) pairs.set(id, (pairs.get(id) || new Set()).add(r.id));
+        }
       }
       // some feeds put the whole notice in the title: its first line is the title
       let title = (a.header || "").trim(), desc = (a.desc || "").trim();
@@ -2670,7 +2701,7 @@
       const start = Math.min(...a.periods.map((q) => q.s || Infinity), Infinity), end = Math.max(...a.periods.map((q) => q.e || 0), 0);
       const scope = alertScope(a.ents, a.effect, title, desc);
       out.push({ id: `${feedAgency}:${a.id || title}`, agency: feedAgency, title, desc, url: /^https?:/i.test(a.url) ? a.url : "",
-        level: alertLevel(title + " " + desc, a.effect, scope), scope, start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes,
+        level: alertLevel(title + " " + desc, a.effect, scope), scope, start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes, pairs,
         periods: a.periods.map((q) => [q.s || 0, q.e || 0]), agencyWide: agencyWide && !routes.size && !stops.size });
     }
     return out;
@@ -2702,6 +2733,29 @@
     const doc = new DOMParser().parseFromString(String(h || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n"), "text/html");
     return (doc.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
   };
+  // WSF gives a bulletin only its publishing time. When it says "No service on Dec. 24", that day is when it holds
+  // ([start, end] in seconds), so the route isn't struck out two days early.
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function bulletinDays(title, published) {
+    const re = /\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b(?:\s*(?:-|–|to|through|and|&)\s*(\d{1,2})\b(?!:|\s*[ap]\.?m))?/gi;
+    const days = [...title.matchAll(re)].flatMap((m) => [m[2], m[3]].filter(Boolean).map((d) => [MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), +d]));
+    if (!days.length) return null;
+    const from = pacificAt(new Date(published)).ymd, y = +from.slice(0, 4), m0 = +from.slice(4, 6) - 1;
+    const at = ([m, d], more) => {
+      const day = new Date(Date.UTC(y + (m < m0 - 6 ? 1 : m > m0 + 6 ? -1 : 0), m, d + more)).toISOString().slice(0, 10);
+      return wallToInstant(`${day}T00:00`).getTime() / 1000;
+    };
+    const start = at(days[0], 0), end = at(days[days.length - 1], 1) - 1;
+    // "until Friday, Dec. 25": it is over when that day begins; "through Dec. 25" takes that day too
+    const till = /\b(until|through|thru)\s+(?:\w+day,?\s+)?[a-z]+\.?\s+\d/i.exec(title);
+    if (till && days.length === 1) {
+      const t = /^\d*,?\s+(?:at\s+)?(\d{1,2})(?::(\d\d))?\s*([ap])\.?m/i.exec(title.slice(till.index + till[0].length)); // "... at 5:00 PM"
+      const secs = t ? ((+t[1] % 12) + (/p/i.test(t[3]) ? 12 : 0)) * 3600 + (+t[2] || 0) * 60 : /until/i.test(till[1]) ? 0 : 86400;
+      return [published / 1000, start + secs - 1];
+    }
+    if (/\b(starting|beginning|effective|from|since|as of)\b/i.test(title) && days.length === 1) return [start, 0];
+    return end >= start ? [start, end] : null;
+  }
   function wsfAlerts(list, now) {
     const out = [];
     for (const b of list || []) {
@@ -2718,8 +2772,9 @@
       // a bulletin that names no route this map has is still the ferry system's news: keep it with the agency
       const desc = stripHTML(b.BulletinText || b.HomepageAlertText || "");
       const scope = alertScope([{ route: "wsf" }], 0, title, desc);
+      const days = scope.kind === "route" ? bulletinDays(title, wsfDate(b.PublishDate)) : null;
       out.push({ id: `95:${b.BulletinID}`, agency: "95", title, desc, url: "https://wsdot.wa.gov/travel/washington-state-ferries",
-        level: alertLevel(title + " " + desc, 0, scope), scope, start: Math.round(wsfDate(b.PublishDate) / 1000), end: 0, routes: new Set(ids), stops: new Set(),
+        level: alertLevel(title + " " + desc, 0, scope), scope, start: days ? days[0] : Math.round(wsfDate(b.PublishDate) / 1000), end: days ? days[1] : 0, routes: new Set(ids), stops: new Set(),
         agencyWide: !ids.length });
     }
     return out;
@@ -2821,7 +2876,7 @@
       // time window or agency stays its own notice
       const k = [a.title, a.desc, a.start, a.end].join("\u0001").toLowerCase().replace(/\s+/g, " ");
       const prev = byText.get(k);
-      if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
+      if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } joinPairs(prev, a); a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
       else byText.set(k, a);
     }
     // one agency saying the same thing twice of the same routes (Community Transit sends "Route 901: Snow
@@ -2834,6 +2889,7 @@
       if (a.desc && !first.desc.includes(a.desc)) first.desc = [first.desc, a.desc].filter(Boolean).join("\n\n");
       a.stops.forEach((x) => first.stops.add(x));
       a.wholeRoutes?.forEach((x) => first.wholeRoutes?.add(x));
+      joinPairs(first, a);
       first.level = Math.max(first.level, a.level);
       first.start = first.start && a.start ? Math.min(first.start, a.start) : 0;
       // no periods means always in force
@@ -2874,7 +2930,7 @@
     if (!snowOn()) snow.hidden = false;
     if (snowOn() && !was && !snow.told) {
       snow.told = true;
-      showToast(snow.esn ? "Metro's Emergency Snow Network is in effect" : "Snow routes are running", 4200);
+      showToast(snow.esn ? "Metro's Emergency Snow Network is in effect" : snowTold(), 4200);
     }
     // the emergency network: show it, once, unless the rider is busy elsewhere (the home card has a
     // button for it); they can turn that view off again
@@ -2884,6 +2940,12 @@
     }
     syncSnow();
     refreshSnowPanel();
+  }
+  // names the routes while they are few: two buses in Lynnwood on snow routes are no news to most riders
+  function snowTold() {
+    const rs = snow.all ? [] : [...snow.routes].map((id) => RBY[id]).filter(Boolean).sort(tagOrder).map((r) => r.short || r.label || r.name);
+    if (!rs.length || rs.length > 4) return "Snow routes are running";
+    return `On snow routes: ${rs.length > 1 ? `${rs.slice(0, -1).join(", ")} and ${rs[rs.length - 1]}` : rs[0]}`;
   }
   function refreshSnowPanel() {
     const box = $("#routeSnow");
@@ -3001,14 +3063,22 @@
   // the notice that cancels route r's trip leaving at clock time sec (seconds after midnight, Seattle)
   // from a stop named stopName: the time must match, and the stop too when the notice names one
   const normStop = (n) => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/\b(ave|av|avenue)\b/g, "av").replace(/\b(st|street)\b/g, "st").replace(/[^a-z0-9&]+/g, " ").trim();
+  const tripCancellation = (a) => a.scope?.kind === "trip" && /cancel/i.test(a.scope.label);
+  const cancellationTimeMatches = (t, sec) => Math.abs(((t - sec) % 86400 + 86400 + 43200) % 86400 - 43200) <= 59;
+  function cancellationStopMatches(from, stopName) {
+    if (!from || !stopName) return true;
+    const f = normStop(from), n = normStop(stopName);
+    return n.startsWith(f) || f.startsWith(n);
+  }
   function cancelledAt(r, stopName, sec) {
     if (!r || sec == null || !alerts.byRoute) return null;
+    // the notice has to hold when the bus leaves, not when the card is opened: at 11:55 PM, last night's
+    // cancelled 12:00 AM trip isn't the one leaving in five minutes
+    const leaves = Date.now() / 1000 + ((sec - pacificNow().secs + 600) % 86400 + 86400) % 86400 - 600;
     for (const a of routeAlerts(r.id)) {
-      if (!a.scope || a.scope.kind !== "trip" || !alertActive(a) || !/cancel/i.test(a.scope.label)) continue;
+      if (!tripCancellation(a) || !alertActive(a, leaves)) continue;
       for (const x of a.scope.trips || []) {
-        if (Math.abs(((x.t - sec) % 86400 + 86400 + 43200) % 86400 - 43200) > 59) continue;
-        if (x.from && stopName) { const f = normStop(x.from), n = normStop(stopName); if (!n.startsWith(f) && !f.startsWith(n)) continue; }
-        return a;
+        if (cancellationTimeMatches(x.t, sec) && cancellationStopMatches(x.from, stopName)) return a;
       }
     }
     return null;
@@ -3060,6 +3130,7 @@
     if (map && map.getSource("stations")) refreshStations();
     if (panelView === "alerts") showAlerts(true);
     else if (!selected && panelView === "home") showHome(true);
+    else if (panelView === "nearby" && lastNearbyStops) renderNearbyDepartures(lastNearbyStops, true);
     else if (selected?.type === "route" && RBY[selected.id]) fillRouteAlerts(RBY[selected.id]);
     else if (selected && stopIndex[selected.id]) fillStopAlerts(stopIndex[selected.id]);
     updatePanelToolState(panelView);
@@ -3135,8 +3206,11 @@
   const lerpAngle = (a, b, t) => (a < 0 ? b : b < 0 ? a : ((a + angleDiff(a, b) * t) + 360) % 360);
   // A vehicle's card: its route, trip (next stops), on-time status and how full it is
   function openVehiclePopup(v, r, coords) {
-    openPopup(coords, `<div class="pop"><h3>${esc(routeTitle(r))}</h3><p>${esc(r.name)}</p>${vesselLine(v.id, "p")}<div class="vtrip-slot" data-vid="${esc(String(v.id))}">${vehicleTripHTML(null, v.head)}</div><p class="vs-row">${vehicleLines(v.id, false)}</p>${v.label && !v.name ? `<p>Vehicle ${esc(v.label)}</p>` : ""}${routeRows([r])}</div>`, "280px");
-    fillVehicleTrip(v.id, v.head);
+    const w = freshWsfVessel(v);
+    const crossing = w?.DepartingTerminalID && w.ArrivingTerminalID && w.ArrivingTerminalName ? w : null;
+    const head = crossing?.ArrivingTerminalName || v.head;
+    openPopup(coords, `<div class="pop"><h3>${esc(routeTitle(r))}</h3><p>${esc(r.name)}</p>${vesselLine(v.id, "p")}<div class="vtrip-slot" data-vid="${esc(String(v.id))}">${vehicleTripHTML(null, head)}</div><p class="vs-row">${vehicleLines(v.id, false)}</p>${v.label && !v.name ? `<p>Vehicle ${esc(v.label)}</p>` : ""}${routeRows([r])}</div>`, "280px");
+    fillVehicleTrip(v.id, head, crossing);
   }
   // From a departure row: fly to the bus that will make that departure and open its card
   function showDepartureBus(routeId, vid, t) {
@@ -3663,7 +3737,7 @@
       updateLiveUI();
       if (selected && selected.type === "route" && activeRouteObj && RBY[selected.id] === activeRouteObj && typeof refreshRouteAfterSched === "function") {
         refreshRouteAfterSched();
-      } else if (selected && selected.type === "stop" && stopIndex[selected.id] && typeof refreshStopAfterSched === "function") {
+      } else if ((selected?.type === "stop" || selected?.type === "station") && stopIndex[selected.id] && typeof refreshStopAfterSched === "function") {
         refreshStopAfterSched();
       }
     } catch (e) { schedFailedAt = Date.now(); console.warn("timetable estimates unavailable", e); }
@@ -3907,7 +3981,7 @@
       if (!e) return null;
       const trip = (ref.trips || []).find((t) => t.id === e.tripId), st = e.status || {};
       const stop = (ref.stops || []).find((x) => x.id === st.nextStop);
-      const v = { head: tidyHeadsign(trip && trip.tripHeadsign), next: stop ? stop.name : "", eta: st.nextStopTimeOffset };
+      const v = { routeId: trip?.routeId, head: tidyHeadsign(trip && trip.tripHeadsign), nextId: st.nextStop, next: stop ? stop.name : "", eta: st.nextStopTimeOffset };
       tripCache.set(id, { at: Date.now(), v });
       return v;
     } catch (e) { return null; }
@@ -3917,11 +3991,14 @@
     const eta = v && v.eta > 0 && next === undefined ? ` · ${Math.max(1, Math.round(v.eta / 60))} min` : "";
     return `${h ? `<p class="vtrip"><b>To ${esc(tidyHeadsign(h))}</b></p>` : ""}${n ? `<p class="vtrip">Next stop: ${esc(n)}${eta}</p>` : eta ? `<p class="vtrip">Next stop in ${eta.slice(3)}</p>` : ""}`;
   }
-  function fillVehicleTrip(vid, fallbackHead) {
+  function fillVehicleTrip(vid, fallbackHead, crossing) {
+    const opened = popup;
     vehicleTrip(vid).then((t) => {
-      const el = popup && popup.getElement() && popup.getElement().querySelector(".vtrip-slot");
-      // only the popup that asked: a slow answer for bus A must not land in bus B's popup
-      if (el && el.dataset.vid === String(vid)) el.innerHTML = vehicleTripHTML(t, (t && t.head) || fallbackHead);
+      const el = popup === opened && opened?.getElement()?.querySelector(".vtrip-slot");
+      // OneBusAway can still be reporting the previous crossing.
+      if (crossing && (t?.routeId !== wsfRouteId(crossing)
+        || (t.nextId && t.nextId !== `95_${crossing.ArrivingTerminalID}`))) t = null;
+      if (el && el.dataset.vid === String(vid)) el.innerHTML = vehicleTripHTML(t, crossing ? fallbackHead : t?.head || fallbackHead);
     });
   }
   function vehicleLines(id, est) {
@@ -4521,11 +4598,15 @@
       SCHED.xferMap.get(k).push([ra, rb, sec]);
     }
     SCHED.byPat = {};
+    const withTrips = SCHED.withTrips = new Set();
     for (const [day, trips] of Object.entries(SCHED.days)) {
       const m = new Map();
       for (const [pi, s0, du] of trips) { if (!m.has(pi)) m.set(pi, []); m.get(pi).push([s0, du]); }
       SCHED.byPat[day] = m;
+      for (const pi of m.keys()) withTrips.add(pi);
     }
+    // Some patterns only carry geometry for ended timetables. Include dates with extra trips too.
+    for (const v of SCHED.variants || []) for (const [pi] of v.add || []) withTrips.add(pi);
   }
   const isPatTimepoint = (p, i) => {
     if (!p) return false;
@@ -4561,13 +4642,15 @@
     if (maxSec < 0) return null;
     return CLOCK.format(schedInstant(at, maxSec));
   }
-  function nextDepartures(keys, limit = 4, windowS = 5400, at = pacificNow()) {
+  function nextDepartures(keys, limit = 4, windowS = 5400, at = pacificNow(), closedPlatforms) {
     if (!SCHED || !DEP) return null;
     const now = at, out = [];
     for (const k of keys) {
       for (const [pi, i] of DEP.get(k) || []) {
         const p = SCHED.patterns[pi];
         if (!p || !p.f || !p.s || !p.s.length || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue; // the end of the line, or no pickup here
+        // A station shares one lookup key across platforms. The pattern has the actual platform ID.
+        if (closedPlatforms?.has(p.s[i])) continue;
         const isTp = isPatTimepoint(p, i);
         const days = [[now.day, 0], [now.prev, 86400]];
         if (now.secs + windowS > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
@@ -4580,17 +4663,22 @@
             if (!r) continue;
             const to = p.s[p.s.length - 1], toName = patternDest(p);
             const dt = schedInstant(now, absSec);
-            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName });
+            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName, at: p.s[i], trip: pi + "|" + (s0 - off) });
           }
         }
       }
     }
-    // the same bus listed twice (overlapping service calendars, twin patterns): keep one
+    // the same bus listed twice (overlapping service calendars, twin patterns, a loop that passes the
+    // stop again, the two platforms of a G Line stop): keep one. Another bus of the line at the same
+    // platform a minute or more later is a departure of its own (two 4s at Boston St, 10:10 and 10:12)
     out.sort((a, b) => a.t - b.t);
-    const last = new Map(), res = [];
+    const last = new Map(), passed = new Map(), res = [];
     for (const d of out) {
-      if (last.has(d.key) && d.t - last.get(d.key) < 150) continue;
-      last.set(d.key, d.t);
+      const was = last.get(d.key), before = passed.get(d.trip);
+      passed.set(d.trip, d.t);
+      if (before != null && d.t - before < 150) continue;
+      if (was && d.t - was.t < 150 && !(d.t - was.t >= 59 && d.at === was.at && d.trip !== was.trip)) continue;
+      last.set(d.key, d);
       res.push(d);
       if (res.length >= limit) break;
     }
@@ -4775,6 +4863,8 @@
       }
     }
     if (!told) return null;
+    // left more than half a minute ago: not a departure, and its timetable time isn't one either
+    const gone = all.filter((d) => d.at - now <= -30000 && d.sch > 0).map((d) => ({ r: d.r, schMs: d.sch, toName: d.toName }));
     all = all.filter((d) => d.at - now > -30000).sort((a, b) => a.at - b.at);
     // one bus listed at two platforms of the same station: keep one. Two trips of a route running
     // close together (a late bus with the next one behind it) are two buses: their timetable times differ
@@ -4803,6 +4893,7 @@
       });
       if (res.length >= limit) break;
     }
+    res.gone = gone;
     return res;
   }
   // minutes until a departure t seconds from now, counted as the clocks beside it read: a bus at
@@ -4860,10 +4951,12 @@
     const now = pacificNow();
     const stopObj = opts.stopObj || (stopIds[0] ? stopIndex[stopIds[0]] : null);
     const stopNameStr = stopObj?.name || STOPNAMES[stopIds[0]] || "";
-    const stopClosed = stopIds.some((id) => stopState(id) === "closed");
-    const status = liveStopStatus(stopIds);
-    const live = liveDepartures(stopIds, opts.limit || 8);
-    const sched = nextDepartures(keys, 45, 7200, now);
+    const stopClosed = stopObj?.stops?.length ? stopIsSuspended(stopObj) : stopIds.some(stopIsSuspended);
+    const closedPlatforms = closedPlatformsOf(stopObj);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const status = liveStopStatus(openIds);
+    const live = liveDepartures(openIds, opts.limit || 8);
+    const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms);
     const useLive = !!(live && live.length);
     const rawList = useLive ? live.map((d) => asTimetabled(d, sched || [])) : sched;
     if (!rawList) return "";
@@ -4876,7 +4969,10 @@
       const foot = liveStatusLineHTML(status, "Published timetable");
       return `<div class="sc-foot" role="status" aria-live="polite" aria-atomic="true">No departures in the next 2 hours · ${esc(foot)}</div>`;
     }
-    const rows = rawList.slice(0, opts.limit || 6).map((d) => {
+    return departureListHTML(rawList, now, stopNameStr, status, opts.limit || 6);
+  }
+  function departureListHTML(list, now, stopNameStr, status, limit) {
+    const rows = list.slice(0, limit).map((d) => {
       const to = d.toName || placeName(d.to);
       const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
       const clock = d.clock || CLOCK.format(dt);
@@ -4894,7 +4990,7 @@
       const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
       const bus = busNumber(d.vid);
       const aria = `${routeTitle(d.r)} to ${to || "destination"}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${bus ? `, vehicle ${bus}` : ""}`;
-      const occ = useLive && !isCancelled && d.occ != null
+      const occ = !isCancelled && d.occ != null
         ? `<span class="sc-occ vo-${OCC_CLS[d.occ]}" role="img" aria-label="${esc(OCC_TEXT[d.occ])}" title="${esc(OCC_TEXT[d.occ])}">${occMeter(d.occ)}</span>` : "<span></span>";
       return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${bus ? ` · #${esc(bus)}` : ""}</span></span>${occ}<span class="sc-t${isLive && !d.stale ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${isLive && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}${esc(etaText)}</span></div>`;
     }).join("");
@@ -4967,13 +5063,14 @@
     const stopIds = stopIdsOf(st);
     const now = pacificNow();
     const nowSecs = now.secs;
-    const stState = stopIds.some((id) => stopState(id) === "closed") ? "closed"
-      : stopIds.some((id) => stopState(id) === "moved") ? "moved" : "";
-    const feedStatus = liveStopStatus(stopIds);
+    const stState = stopState(st);
+    const closedPlatforms = closedPlatformsOf(st);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const feedStatus = liveStopStatus(openIds);
     const daySummary = depTimeSummary(r, now);
 
     // 1. Live departures from OneBusAway (if cached & not expired past LIVE_REVERT_MS)
-    const live = liveDepartures(stopIds, 25);
+    const live = liveDepartures(openIds, 25);
     const liveMatches = [];
     if (live && live.length) {
       for (const d of live) {
@@ -5009,6 +5106,7 @@
         for (const [pi, i] of DEP.get(k) || []) {
           const p = SCHED.patterns[pi];
           if (!p || !p.f || i >= p.f.length - 1 || (p.nb && p.nb.includes(i))) continue;
+          if (closedPlatforms.has(p.s[i])) continue;
           const rObj = ROUTES[p.r];
           if (!rObj || rObj.id !== r.id) continue;
           if (!patternGoesTheWay(p, i, pat, stopIds)) continue;
@@ -5047,7 +5145,8 @@
     // Merge live agency rows and scheduled timetable rows cleanly so an earlier or un-predicted
     // scheduled trip (or cancelled timetable trip) is never dropped when a later bus has GPS.
     const sameScheduledTrip = (lm, sd) => {
-      if (lm.schMs && sd.atMs && Math.abs(lm.schMs - sd.atMs) <= 120000) return true;
+      // a late bus is the trip it was planned as, not also the next one it now runs beside
+      if (lm.schMs && sd.atMs) return Math.abs(lm.schMs - sd.atMs) <= 120000;
       return Math.abs((lm.atMs || 0) - (sd.atMs || 0)) <= 120000 && (!lm.toName || !sd.toName || lm.toName === sd.toName);
     };
     for (const lm of liveMatches) {
@@ -5056,6 +5155,7 @@
     }
     const combined = [...liveMatches];
     for (const sd of schedMatches) {
+      if (live?.gone?.some((g) => g.r?.id === r.id && liveHeadsignFits(r, pat, g.toName) && Math.abs(g.schMs - sd.atMs) <= 60000)) continue;
       if (!liveMatches.some((lm) => sameScheduledTrip(lm, sd))) combined.push(sd);
     }
     combined.sort((a, b) => a.t - b.t || Number(b.isLive) - Number(a.isLive));
@@ -5101,6 +5201,7 @@
         isLive: !!first.isLive && !first.stale,
         stale: !!first.stale,
         text: first.t < 60 ? "Due now" : `in ${first.waitMin} min`,
+        toName: first.toName,
         clock: first.clock,
         isTp: first.isTp,
         skippedCancelled: skippedCount,
@@ -5151,6 +5252,10 @@
     const list = depData?.list || [];
     const hasLive = depData?.hasLive || false;
     const heroEta = depData?.heroEta;
+    const stopIds = stopIdsOf(stop), here = pat?.stops?.findIndex((id) => stopIds.includes(id)) ?? -1;
+    // At the terminus the countdown can be for a trip back the other way.
+    const heroHeadsign = here > 0 && here === pat.stops.length - 1 && heroEta?.toName
+      ? heroEta.toName.replace(/^to\s+/i, "") : headsignText;
     const stopClosed = depData?.stopState === "closed";
     const stopMoved = depData?.stopState === "moved";
     const ds = depData?.daySummary || depTimeSummary(r);
@@ -5287,7 +5392,7 @@
           <div class="rd-route-hero">
             <div class="rd-route-meta">
               <span class="rd-route-badge">${badgeHTML(r, "sm")}</span>
-              <span class="rd-route-headsign">${esc(headsignText)}</span>
+              <span class="rd-route-headsign">${esc(heroHeadsign)}</span>
             </div>
             <div class="rd-hero-eta${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled || heroEta?.suspended ? " is-alert" : ""}">
               ${heroIsLive ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 14)}</span>` : ""}
@@ -5365,12 +5470,15 @@
     refreshRouteDeparturesCard();
     const badges = body().querySelector(".freq-badge-row");
     if (badges) badges.outerHTML = routeBadgesHTML(r);
+    const details = body().querySelector(".route-schedule-details");
+    if (details) details.innerHTML = routeScheduleHTML(r);
   }
   function refreshStopAfterSched() {
-    if (!selected || selected.type !== "stop") return;
+    if (selected?.type !== "stop" && selected?.type !== "station") return;
     const s = stopIndex[selected.id];
     const box = $("#stopPanelDeps");
     if (!s || !box) return;
+    if (selected.type === "station") return showStop(s);
     const keys = [...new Set([s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))])];
     box.innerHTML = depRowsHTML(keys, stopIdsOf(s), { mode: "panel", limit: 8, stopObj: s }) || '<p class="hint" role="status" aria-live="polite">No upcoming departures listed right now.</p>';
   }
@@ -5615,8 +5723,18 @@
   // the tab and the history entry name the page they show ("Route 44 · To Ballard ... · Puget Sound
   // Transit Map"), so Back's long-press list and bookmarks aren't all the same title
   const BASE_TITLE = document.title;
-  function setHash(h, push = false, name = "") {
-    const url = h ? "#" + h : location.pathname + location.search;
+  function stopLink(h, s, search = "") {
+    // Older pages look up the whole hash, so keep the place in the query.
+    return `${search ? search + "&" : "?"}at=${h}@${s.lat.toFixed(4)},${s.lon.toFixed(4)}#${h}`;
+  }
+  function setHash(h, push = false, name = "", stop = null) {
+    let search = location.search;
+    const params = new URLSearchParams(search);
+    if (params.has("at")) {
+      params.delete("at");
+      search = params.size ? "?" + params : "";
+    }
+    const url = location.pathname + (stop ? stopLink(h, stop, search) : search + (h ? "#" + h : ""));
     document.title = name ? `${name} · ${BASE_TITLE}` : BASE_TITLE;
     try {
       if (push) { history.pushState({ hash: h }, "", url); appPushes++; }
@@ -5650,7 +5768,7 @@
         if (pendingFit !== go) return;
         pendingFit = null; clearTimeout(pendingFitTimer);
         if (!selected || selected.id !== id) return;
-        map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: fitPadding(), maxZoom: 15, duration: 800 });
+        map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: padLeft(fitPadding()), maxZoom: 15, duration: 800 });
       };
       pendingFit = go; pendingFitIdx = LINEIDX[id];
       clearTimeout(pendingFitTimer);
@@ -5665,7 +5783,7 @@
     if (!SCHED) loadSchedule();
     if (trailHlCat != null) setTrailSelection(null);
     selected = { type: s.kind === "stop" ? "stop" : "station", id };
-    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push, s.name);
+    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push, s.name, s);
     rebuild();
     applySelectionStyle();
     showRouteStops(null);
@@ -5699,6 +5817,14 @@
     }
     const usedBottom = rect && rect.height > 0 ? Math.round(window.innerHeight - rect.top) : Math.round(window.innerHeight * 0.54);
     return { top: 64, bottom: Math.min(Math.round(window.innerHeight * 0.62), Math.max(150, usedBottom + 16)), left: 24, right: 56 };
+  }
+
+  // flyTo keeps its padding on the map afterwards (so + and - zoom about the stop, clear of the panel), and
+  // fitBounds adds its own to that: a route opened from a stop on a phone had the panel's height twice, more than
+  // the screen, and the map ended up zoomed out somewhere else (Dec 24). This is what is still to add.
+  function padLeft(want) {
+    const has = map.getPadding();
+    return Object.fromEntries(Object.entries(want).map(([side, px]) => [side, px - (has[side] || 0)]));
   }
 
   let onTaskBack = null;
@@ -5789,42 +5915,99 @@
 
   // ---------------------------------------------------------------- toast, favorites & sharing
   const FAVS_KEY = "stm_favs_v2";
-  function getFavs() {
+  function readFavs() {
     try {
       const raw = localStorage.getItem(FAVS_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
       return {
         routes: Array.isArray(parsed.routes) ? parsed.routes : [],
         stops: Array.isArray(parsed.stops) ? parsed.stops : [],
-        trips: Array.isArray(parsed.trips) ? parsed.trips : [],
+        at: Object.assign(Object.create(null), parsed.at),
+        // a damaged record must not stop the page from starting
+        trips: Array.isArray(parsed.trips) ? parsed.trips.filter((t) => [t?.orig, t?.dest].every((e) => e && (e.isLocation || (Number.isFinite(e.lat) && Number.isFinite(e.lon))))) : [],
       };
     } catch {
-      return { routes: [], stops: [], trips: [] };
+      return { routes: [], stops: [], at: Object.create(null), trips: [] };
     }
   }
+  const CANT_SAVE = "This browser doesn't let the map save anything"; // private windows, blocked site data
   function saveFavs(f) {
-    try { localStorage.setItem(FAVS_KEY, JSON.stringify(f)); } catch {}
+    try { localStorage.setItem(FAVS_KEY, JSON.stringify(f)); return true; } catch { return false; }
   }
+  const favStopPlace = (s) => [s.name, s.lat, s.lon];
+  const favStopName = (name) => name.toLowerCase().replace(/\s/g, "");
+  function findFavStop([name, lat, lon], except = null) {
+    const key = name == null ? null : favStopName(name);
+    let best = null, meters = 60;
+    for (const s of [...STOPS.stops, ...STOPS.stations]) {
+      if (s.id === except || (key !== null && favStopName(s.name) !== key)) continue;
+      const d = distMeters(lat, lon, s.lat, s.lon);
+      if (d <= meters) { best = s; meters = d; }
+    }
+    return best;
+  }
+  function resolveFavStops(f) {
+    const shown = new Map(f.stops.map((id) => [id, id]));
+    if (!STOPS) return shown;
+    const moved = new Map();
+    let changed = false;
+    for (const id of shown.keys()) {
+      const s = Object.hasOwn(stopIndex, id) ? stopIndex[id] : null;
+      const at = f.at[id];
+      if (!Array.isArray(at) || typeof at[0] !== "string" || !Number.isFinite(at[1]) || !Number.isFinite(at[2])) {
+        if (s) { f.at[id] = favStopPlace(s); changed = true; }
+      } else if (!s || distMeters(at[1], at[2], s.lat, s.lon) > 250) {
+        const next = findFavStop(at);
+        if (next) { shown.set(id, next.id); moved.set(id, next); }
+        else shown.delete(id); // keep the old place so a later feed can recover it
+      }
+    }
+    // A recovered stop can use an id still needed by an unresolved favorite.
+    const held = new Set(f.stops.filter((id) => !shown.has(id)));
+    for (const id of held) {
+      for (const [old, next] of moved) if (next.id === id) held.add(old);
+    }
+    const remapped = [...moved].filter(([id]) => !held.has(id));
+    if (remapped.length) {
+      const savedId = (id) => held.has(id) ? id : moved.get(id)?.id ?? id;
+      for (const [id] of remapped) delete f.at[id];
+      for (const [, next] of remapped) f.at[next.id] = favStopPlace(next);
+      f.stops = [...new Set(f.stops.map(savedId))];
+      saveFavs(f);
+      return new Map([...shown].map(([id, current]) => [savedId(id), current]));
+    }
+    if (changed) saveFavs(f);
+    return shown;
+  }
+  function getFavs() {
+    const f = readFavs();
+    return { ...f, stops: [...new Set(resolveFavStops(f).values())] };
+  }
+  // a stop two agencies share has two ids (kcm-64650 is kcm-64980): saved under either, it is one stop
+  const sameFavStop = (a, b) => a === b || (stopIndex[a] && stopIndex[a] === stopIndex[b]);
   function isFav(type, id) {
-    const f = getFavs();
-    return (f[type === "route" ? "routes" : "stops"] || []).includes(id);
+    return type === "route" ? readFavs().routes.includes(id) : getFavs().stops.some((x) => sameFavStop(x, id));
   }
   function toggleFav(type, id) {
-    const f = getFavs();
+    const f = readFavs();
     const key = type === "route" ? "routes" : "stops";
-    const list = f[key] || [];
-    const idx = list.indexOf(id);
-    let added = false;
-    if (idx >= 0) {
-      list.splice(idx, 1);
+    const remove = new Set();
+    if (type === "route") {
+      if (f.routes.includes(id)) remove.add(id);
+    } else {
+      for (const [saved, shown] of resolveFavStops(f)) if (sameFavStop(shown, id)) remove.add(saved);
+    }
+    const added = !remove.size;
+    if (!added) {
+      f[key] = f[key].filter((x) => !remove.has(x));
+      if (key === "stops") for (const saved of remove) delete f.at[saved];
       showToast("Removed from favorites");
     } else {
-      list.push(id);
-      added = true;
+      if (!f[key].includes(id)) f[key].push(id);
+      if (key === "stops" && stopIndex[id]) f.at[id] = favStopPlace(stopIndex[id]);
       showToast("Saved to favorites");
     }
-    f[key] = list;
-    saveFavs(f);
+    if (!saveFavs(f)) { showToast(CANT_SAVE); return !added; }
     if (specialFilter === "favs") {
       refreshStations();
       rebuild();
@@ -5839,7 +6022,7 @@
     return Boolean(orig && dest) && favTripIndex(getFavs().trips || [], orig, dest) >= 0;
   }
   function toggleFavTrip(orig, dest, it) {
-    const f = getFavs();
+    const f = readFavs();
     const trips = f.trips || [];
     const idx = favTripIndex(trips, orig, dest);
     let added = false;
@@ -5863,11 +6046,11 @@
       showToast("Trip saved to favorites");
     }
     f.trips = trips;
-    saveFavs(f);
+    if (!saveFavs(f)) { showToast(CANT_SAVE); return !added; }
     return added;
   }
   function removeFavTrip(id) {
-    const f = getFavs();
+    const f = readFavs();
     f.trips = (f.trips || []).filter((t) => t.id !== id);
     saveFavs(f);
     showToast("Saved trip removed");
@@ -5960,9 +6143,100 @@
     </div>`;
   }
 
-  function isLateNightSpan(w) {
+  const serviceDays = new WeakMap(), serviceStops = new WeakMap();
+  const SERVICE_GAP = 2.5 * 3600;
+  // "24 hours" is for routes that never leave a rider waiting two hours: the all-night ones run at least every 90
+  // minutes, while the 65, 67, 124, 160 and the weekday H Line stop for over two hours before morning.
+  const ALL_NIGHT_GAP = 2 * 3600;
+  function routeDayTrips(r, day) {
+    const list = SCHED?.days[day];
+    if (!list) return [];
+    if (!serviceDays.has(list)) {
+      const byRoute = new Map();
+      for (const t of list) {
+        const ri = SCHED.patterns[t[0]].r;
+        if (!byRoute.has(ri)) byRoute.set(ri, []);
+        byRoute.get(ri).push(t);
+      }
+      serviceDays.set(list, byRoute);
+    }
+    return serviceDays.get(list).get(LINEIDX[r.id]) || [];
+  }
+
+  // Follow one direction at a stop so trips the other way can't fill a gap.
+  function serviceDepartures(trips) {
+    if (serviceStops.has(trips)) return serviceStops.get(trips);
+    const hops = new Map();
+    for (const [pi, s0, du] of trips) {
+      const p = SCHED.patterns[pi];
+      for (let i = 0; i < p.s.length - 1; i++) {
+        if (p.nb?.includes(i)) continue;
+        const hop = `${p.s[i]}>${p.s[i + 1]}`;
+        if (!hops.has(hop)) hops.set(hop, []);
+        hops.get(hop).push(exactSchedSec(p, i, s0, du));
+      }
+    }
+    const departures = [...hops.values()].map((times) => times.sort((a, b) => a - b));
+    serviceStops.set(trips, departures);
+    return departures;
+  }
+
+  const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  function hoursText(w) { return capFirst(w.length > 2 ? `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}` : w.join(" and ")); }
+
+  function serviceHours(trips) {
+    const allNight = serviceDepartures(trips).some((times) => {
+      if (times.length * ALL_NIGHT_GAP <= 86400) return false;
+      const clock = times.map((t) => t % 86400).sort((a, b) => a - b);
+      return clock[0] + 86400 - clock[clock.length - 1] < ALL_NIGHT_GAP
+        && clock.every((t, i) => !i || t - clock[i - 1] < ALL_NIGHT_GAP);
+    });
+    if (allNight) return { allNight, windows: [] };
+    const windows = [];
+    for (const [, start] of trips) {
+      const last = windows[windows.length - 1];
+      if (!last || start - last[1] >= SERVICE_GAP) windows.push([start, start]);
+      else last[1] = start;
+    }
+    // Trips past midnight belong to the evening before: joined to the early ones, a night route has one stretch.
+    const early = windows[0], late = windows[windows.length - 1];
+    const overnight = windows.length > 1 && early[0] + 86400 - late[1] < SERVICE_GAP;
+    if (overnight) { windows.pop(); windows[0] = [late[0], Math.max(late[1], early[1] + 86400)]; }
+    // Keep the ordinary first/last wording when there is one service window.
+    const clock = (s) => {
+      const h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+      return h === 0 && m === 0 ? "midnight" : `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+    };
+    return { allNight, windows: windows.length < 2 && !overnight ? [] : windows.map(([a, b]) => a === b ? clock(a) : `${clock(a)} – ${clock(b)}`) };
+  }
+
+  function rushOnly(trips) {
+    return trips.length >= 2 && trips.every(([, t]) =>
+      (t >= 6 * 3600 && t < 9 * 3600) || (t >= 15 * 3600 && t < 18 * 3600));
+  }
+
+  // The published headway is a count in the busier direction. Check the waits too.
+  function regularHeadway(trips, min, h0, h1) {
+    const start = h0 * 3600, end = h1 * 3600, limit = (min + Math.max(1, min * 0.15)) * 60;
+    return serviceDepartures(trips).some((times) => {
+      const inPeriod = times.filter((t) => t >= start && t <= end);
+      return inPeriod.length >= 2 && end - inPeriod[inPeriod.length - 1] <= limit
+        && inPeriod.every((t, i) => t - (i ? inPeriod[i - 1] : start) <= limit);
+    });
+  }
+
+  function routeCardFrequency(w, trips, tile = false) {
+    if (!w?.active) return tile ? "No service" : `No ${w.dayName.toLowerCase()} service`;
+    if (w.trips === 1) return tile ? "1<small> trip a day</small>" : "1 trip a day";
+    const min = (w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve);
+    if (min) return `Every ${min}${tile ? "<small> min</small>" : " min"}`;
+    if (w.dayKey === "weekday" && rushOnly(trips)) return tile ? "Rush hour" : "Rush hour only";
+    return tile ? `${w.trips}<small> trips</small>` : `${nWord(w.trips, "trip")} (${w.dayName})`;
+  }
+
+  function isLateNightSpan(w, allNight) {
     if (!w) return false;
-    if (w.span_h >= 22) return true;
+    if (allNight) return true;
     if (!w.last) return false;
     const m = w.last.match(/(\d+):(\d+)\s*(AM|PM)/i);
     if (!m) return false;
@@ -5979,19 +6253,18 @@
     const w = depTimeSummary(r, at);
     if (!w) return "";
     if (w.ended) return `<div class="freq-badge-row"><span class="freq-pill headway">${poiIconSVG("calendar", 13)} ${esc(noTimetableText(w.ended))}</span></div>`;
-    const headwayText = !w.active ? `No ${w.dayName.toLowerCase()} service`
-      : (w.mid_n >= 3 && w.mid) ? `Every ${w.mid} min`
-      : (w.eve_n >= 3 && w.eve) ? `Every ${w.eve} min`
-      : (w.am_n || w.pm_n) ? "Rush hour only"
-      : `${nWord(w.trips, "trip")} (${w.dayName})`;
+    const trips = routeDayTrips(r, at.day);
+    const headwayText = routeCardFrequency(w, trips);
+    const { allNight, windows } = serviceHours(trips);
     const spanText = !w.active ? (runDays(r)?.full || "Runs other days")
-      : w.span_h >= 22 ? "24 hours · Night Owl"
+      : allNight ? "24 hours · Night Owl"
+      : windows.length ? hoursText(windows)
       : w.last ? `Last trip ${w.last.replace(" ", " ")}` : "";
     const peakText = (w.active && w.am_n && w.am && w.mid && w.am < w.mid) ? `Peak: every ${w.am} min` : "";
     const everyday = isEveryday(r);
     const days = runDays(r);
     const runsPill = days ? `<span class="freq-pill ${everyday ? "everyday" : "parttime"}" title="${esc(days.full)}">${poiIconSVG(everyday ? "calendar" : "clock", 13)} ${esc(days.pill)}</span>` : "";
-    const isNight = w.active && isLateNightSpan(w);
+    const isNight = w.active && isLateNightSpan(w, allNight);
     const spanIcon = isNight
       ? `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/></svg>`
       : `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a2 2 0 0 0-2 2v.29C4.24 4.55 3 6.38 3 8.5v3l-1.5 1.5v.5h13v-.5L13 11.5v-3c0-2.12-1.24-3.95-3-4.71V3.5a2 2 0 0 0-2-2zm-1.5 13a1.5 1.5 0 0 0 3 0h-3z"/></svg>`;
@@ -6247,7 +6520,7 @@
       </ul>
       <h3 class="section">Privacy &amp; licence</h3>
       <div class="home-empty-card">
-        <p>No accounts, cookies, or tracking. Favorites and display settings stay in your browser. Your GPS location is requested only when you tap Locate or Use my location. Map code is MIT-licensed; transit schedules belong to each agency. <a href="https://github.com/dingus-sys/Seattle-Transit-Map" target="_blank" rel="noopener">Source on GitHub</a></p>
+        <p>${window.ATLAS_COUNTED ? "No accounts or cookies. Cloudflare counts visits to this site without cookies; the stops, trips and places you look at are not sent to it." : "No accounts, cookies, or tracking."} Favorites and display settings stay in your browser. Your GPS location is requested only when you tap Locate or Use my location. Map code is MIT-licensed; transit schedules belong to each agency. <a href="https://github.com/dingus-sys/Seattle-Transit-Map" target="_blank" rel="noopener">Source on GitHub</a></p>
       </div>
     </div>`;
     setView(html);
@@ -6266,7 +6539,7 @@
     if (specialFilter === "favs") {
       const favs = getFavs();
       const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
-      const favStops = (favs.stops || []).map((id) => stopIndex[id]).filter(Boolean);
+      const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
       const favTrips = (favs.trips || []);
       const totalSaved = favRoutes.length + favStops.length + favTrips.length;
       const html = `<div class="home-view">
@@ -6346,7 +6619,7 @@
 
     const favs = getFavs();
     const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean);
-    const favStops = (favs.stops || []).map((id) => stopIndex[id]).filter(Boolean);
+    const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
     const favTrips = (favs.trips || []);
     const hasFavs = favRoutes.length > 0 || favStops.length > 0 || favTrips.length > 0;
     const favSectionHTML = hasFavs ? `
@@ -7063,11 +7336,10 @@
 
   // this route's trips on the service day it is now (from the timetable), and the trips from the day
   // before that are still running after midnight; null until the timetable has loaded
-  function routeTripsToday(r) {
+  function routeTripsToday(r, now = pacificNow()) {
     if (!SCHED || !r) return null;
     const ri = ROUTES.findIndex((x) => x.id === r.id);
     if (ri < 0) return null;
-    const now = pacificNow();
     const mine = ([pi]) => SCHED.patterns[pi] && SCHED.patterns[pi].r === ri;
     const v = SCHED.special && SCHED.special[now.ymd];
     const variant = v !== undefined && SCHED.variants ? SCHED.variants[v] : null;
@@ -7081,10 +7353,13 @@
     return {
       ri,
       ymd: now.ymd,
+      baseDow,
       special: routeSpecial,
       baseDiffers,
-      trips: (SCHED.days[now.day] || []).filter(mine),
+      trips: routeDayTrips(r, now.day),
+      // the evening before's trips still to end; a night bus among them may not have left yet
       running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - 86400 > now.secs),
+      onRoad: (SCHED.days[now.prev] || []).some((t) => mine(t) && t[1] - 86400 <= now.secs && t[1] + t[2] - 86400 > now.secs),
     };
   }
 
@@ -7112,6 +7387,14 @@
     }
     if (today.baseDiffers) return `Holiday schedule today · Next service: ${fmt}`;
     return `Next service: ${fmt}`;
+  }
+
+  function sameServiceTrips(a, b) {
+    if (a === b) return true;
+    if (a.length !== b.length) return false;
+    const keys = (trips) => trips.map((t) => t.join("/")).sort();
+    const other = keys(b);
+    return keys(a).every((t, i) => t === other[i]);
   }
 
   // 3 to 6 AM: whether the day's first trip has left, is close, or is hours away
@@ -7175,16 +7458,19 @@
 
     // The table above is the typical weekday, Saturday or Sunday. What runs today can differ (a holiday
     // timetable, a service change), and the timetable knows: say what today's trips are.
-    const today = routeTripsToday(r);
+    const at = pacificNow(), today = routeTripsToday(r, at);
+    const todayMatches = today && sameServiceTrips(today.trips, routeDayTrips(r, today.baseDow));
+    const markToday = todayMatches && (curSlot.decHour >= 3
+      || sameServiceTrips(routeDayTrips(r, at.prev), routeDayTrips(r, curSlot.dayKey)));
     if (today && !today.trips.length && !today.running.length) {
       isServiceActive = false;
       statusTitle = "No service today";
       statusDetail = nextServiceNotice(r, today);
-    } else if (today && today.special) {
+    } else if (today && today.special && !todayMatches) {
       const meta = curPeriodMeta;
       const n = meta ? today.trips.filter(([, s0]) => s0 >= meta[2] * 3600 && s0 < meta[3] * 3600).length : 0;
-      isServiceActive = n > 0 || today.running.length > 0;
-      statusTitle = n > 0 ? `${n} scheduled trip${n > 1 ? "s" : ""} in this period` : today.running.length ? "A trip is running now" : "No service right now";
+      isServiceActive = n > 0 || today.onRoad;
+      statusTitle = n > 0 ? `${n} scheduled trip${n > 1 ? "s" : ""} in this period` : today.onRoad ? "A trip is running now" : "No service right now";
       statusDetail = `${curPeriodLabel}${curPeriodHours ? ` (${curPeriodHours})` : ""} · Today runs a holiday or special timetable`;
     }
 
@@ -7198,7 +7484,7 @@
 
     const cell = (d, k) => {
       const s = r.sched[d];
-      const isNow = (d === curSlot.dayKey && k === curSlot.period);
+      const isNow = markToday && d === curSlot.dayKey && k === curSlot.period;
       if (!s) {
         if (isNow) {
           return `<td class="none sched-cell-now"><div class="sched-now-box"><span class="sched-now-tag"><span class="sched-now-pulse-dot"></span>NOW</span><span class="sched-now-val">—</span></div></td>`;
@@ -7235,12 +7521,15 @@
     const span = days.map(([d]) => {
       const s = r.sched[d];
       if (!s) return `<td class="none">No service</td>`;
-      if (s.span_h >= 22) return `<td>24 hours</td>`;
+      const { allNight, windows } = serviceHours(routeDayTrips(r, d));
+      if (allNight) return `<td>24 hours</td>`;
+      // (a line may break after the dash, never inside a time)
+      if (windows.length) return `<td class="sched-windows">${windows.map((t) => `<span>${esc(capFirst(t)).replace(/ (AM|PM|–)/g, "\u00a0$1")}</span>`).join("")}</td>`;
       return `<td>${s.first.replace(" ", " ")}<br>${s.last.replace(" ", " ")}</td>`;
     }).join("");
 
     const theadCols = days.map(([d, l]) => {
-      const isToday = (d === curSlot.dayKey);
+      const isToday = markToday && d === curSlot.dayKey;
       return `<th scope="col" class="${isToday ? "sched-col-today" : ""}">${l}${isToday ? ' <span class="sched-today-pill">Today</span>' : ""}</th>`;
     }).join("");
 
@@ -7279,7 +7568,7 @@
     { name: "Kingsgate Park & Ride", stalls: 502, bikes: "Bike lockers", agency: "King County Metro", lon: -122.1793, lat: 47.7121, transit: "Route 239, 252, 257, 930" }
   ];
 
-  function hubRoutesSummary(lon, lat, fallback) {
+  function hubRoutesSummary(lon, lat, fallback, keepNamedRail = false) {
     if (!STOPS || !RBY) return fallback;
     const nearby = [
       ...(STOPS.stations || []).filter((s) => !s.ext && distMeters(lat, lon, s.lat, s.lon) <= 500),
@@ -7296,6 +7585,13 @@
       }
     }
     if (!routes.length) return fallback;
+    // A garage can serve a station whose map point is beyond the search radius.
+    if (keepNamedRail) {
+      const named = fallback.split(/,| & /).map((s) => s.trim().replace(/ Light Rail$/, ""));
+      for (const r of ROUTES) {
+        if (!seen.has(r.id) && LINEIDX[r.id] != null && isRailRoute(r) && named.includes(routeTitle(r))) routes.push(r);
+      }
+    }
     routes.sort(tagOrder);
     const link = routes.filter((r) => r.cat === "link").map((r) => `${r.label} Line`);
     const rail = routes.filter((r) => r.cat === "sounder" || r.cat === "amtrak").map((r) => shortLabel(r));
@@ -7319,7 +7615,7 @@
 
   function refreshDynamicHubTransit() {
     for (const d of KEY_DESTINATIONS) d.transit = hubRoutesSummary(d.coords[0], d.coords[1], d.transit);
-    for (const pr of PARK_AND_RIDES) pr.transit = hubRoutesSummary(pr.lon, pr.lat, pr.transit);
+    for (const pr of PARK_AND_RIDES) pr.transit = hubRoutesSummary(pr.lon, pr.lat, pr.transit, true);
   }
 
   const STEEP_HILLS = [
@@ -7454,12 +7750,25 @@
     return !!(info && r1.id !== r2.id && info.partners.some((p) => p.id === r2.id && (p.agency || "") === (r2.agency || "")));
   }
 
-  function showRoute(r) {
-    const w = depTimeSummary(r);
-    const freq = !w || !w.active ? "No service" : (w.mid_n >= 3 && w.mid) ? `${w.mid}<small> min</small>` : (w.eve_n >= 3 && w.eve) ? `${w.eve}<small> min</small>` : (w.am_n || w.pm_n) ? "Rush hour" : `${w.trips}<small> ${w.trips === 1 ? "trip" : "trips"}</small>`;
-    const span = (!w || !w.active || !w.first) ? "—" : w.span_h >= 22 ? "24 hours" : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
+  function routeScheduleHTML(r) {
+    const at = pacificNow(), w = depTimeSummary(r, at);
+    const trips = routeDayTrips(r, at.day);
+    const freq = routeCardFrequency(w, trips, true);
+    const { allNight, windows } = serviceHours(trips);
+    const span = (!w?.active || !w.first) ? "—" : allNight ? "24 hours" : windows.length ? hoursText(windows)
+      : `${w.first.replace(" ", " ")} – ${w.last.replace(" ", " ")}`;
     const tileFreqLabel = w ? `${w.dayName} frequency` : "Frequency";
     const tileHoursLabel = w ? `${w.dayName} hours` : "Service hours";
+    return `<summary>Service pattern and timetable</summary>
+      ${w?.ended ? "" : `<div class="tiles">
+        <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${freq}</span></div>
+        <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
+      </div>`}
+      ${scheduleTable(r)}
+      ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}`;
+  }
+
+  function showRoute(r) {
     const pats = (r.patterns || []).filter((p) => p.stops && p.stops.length);
     const color = keyColor(dkey(r));
     const fav = isFav("route", r.id);
@@ -7509,15 +7818,7 @@
       <div id="routeAlerts"></div>
       <div id="routeDepsCardSlot"></div>
       ${r.id.startsWith("wsf-") ? showFerryInfo([...new Set(pats.flatMap((p) => p.stops).filter((id) => /^wsf-\d+$/.test(id)).map((id) => +id.slice(4)))]) : ""}
-      <details class="route-schedule-details">
-        <summary>Service pattern and timetable</summary>
-        ${w?.ended ? "" : `<div class="tiles">
-          <div class="tile"><span class="k">${esc(tileFreqLabel)}</span><span class="v">${w?.active && ((w.mid_n >= 3 && w.mid) || (w.eve_n >= 3 && w.eve)) ? "Every " : ""}${freq}</span></div>
-          <div class="tile"><span class="k">${esc(tileHoursLabel)}</span><span class="v sm">${esc(span)}</span></div>
-        </div>`}
-        ${scheduleTable(r)}
-        ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}
-      </details>
+      <details class="route-schedule-details">${routeScheduleHTML(r)}</details>
       ${hillNotice}`;
     if (pats.length) {
       html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist" aria-label="Direction">${pats.map((p, i) =>
@@ -7715,11 +8016,13 @@
     const isMulti = s.kind !== "stop" || (s.stops && s.stops.length > 1) || (s.routes && s.routes.length > 1);
     if (!isMulti) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
     const now = pacificNow();
-    const stopClosed = stopIds.some((id) => stopState(id) === "closed");
+    const stopClosed = stopIsSuspended(s);
     if (stopClosed) return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
-    const status = liveStopStatus(stopIds);
-    const live = liveDepartures(stopIds, 36) || [];
-    const sched = nextDepartures(keys, 45, 7200, now) || [];
+    const closedPlatforms = closedPlatformsOf(s);
+    const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
+    const status = liveStopStatus(openIds);
+    const live = liveDepartures(openIds, 36) || [];
+    const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms) || [];
     if (!live.length && !sched.length) {
       if (!SCHED && !live.length) return "";
       const over = stopTimetableOver(stopIds);
@@ -7736,7 +8039,8 @@
       if (arr.length < 3) arr.push(d);
     }
     const sortedGroups = [...groups.values()].sort((a, b) => tagOrder(a.r, b.r) || a.dest.localeCompare(b.dest));
-    if (sortedGroups.length <= 1) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
+    // One group uses the plain list, including the later timetable trips.
+    if (sortedGroups.length === 1) return departureListHTML(merged, now, s.name, status, 8);
     const groupsHTML = sortedGroups.map((g) => {
       const rows = g.items.map((d) => {
         const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
@@ -7756,8 +8060,21 @@
     }).join("");
     return `${groupsHTML}<div class="sc-foot">${esc(liveStatusLineHTML(status))}</div>`;
   }
+  function stopPanelRouteIds(s) {
+    const routes = new Set(s.routes || []);
+    // The departure key can cover several platforms. Check where each trip actually boards.
+    for (const sid of s.stops || []) {
+      for (const [pi, i] of DEP?.get(stopIndex[sid]?.key || sid) || []) {
+        const p = SCHED.patterns[pi], rid = ROUTES[p.r]?.id;
+        if (rid && !routes.has(rid) && SCHED.withTrips.has(pi) && p.s[i] === sid && i < p.f.length - 1 && !p.nb?.includes(i) &&
+            stopNoticeState([sid], [rid]) !== "closed") routes.add(rid);
+      }
+    }
+    return routes;
+  }
   function showStop(s) {
-    const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
+    const routeIds = stopPanelRouteIds(s);
+    const rs = [...routeIds].map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
     const isFerry = s.kind === "ferry" || s.id.includes("wsf") || s.id.includes("ferry") || /ferry|water taxi|colman dock|pier 50|pier 52/i.test(s.name);
     const isTc = /transit center|transfer center|transfer station/i.test(s.name);
     const isRail = s.kind === "station" || rs.some((r) => ["link", "sounder", "amtrak"].includes(r.cat));
@@ -7824,8 +8141,8 @@
       <h3 class="section">${rs.length} route${rs.length === 1 ? "" : "s"} stop here</h3>${routeRows(rs)}`;
     if (s.kind !== "stop") {
       const near = nearbyStops(s, 250);
-      const bus = [...new Set(near.flatMap((x) => x.routes))].filter((id) => !s.routes.includes(id)).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
-      if (bus.length) html += `<h3 class="section">Buses within a short walk</h3>${routeRows(bus)}`;
+      const transfers = [...new Set(near.flatMap((x) => x.routes))].filter((id) => !routeIds.has(id)).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
+      if (transfers.length) html += `<h3 class="section">Nearby transfers</h3>${routeRows(transfers)}`;
     }
     setView(html);
     const vo = viewOpts();
@@ -7842,7 +8159,7 @@
       shareTarget({
         title: `${s.name} · Transit stop`,
         text: `Puget Sound Transit Map: ${s.name}`,
-        url: `${location.origin}${location.pathname}#stop-${s.id}`
+        url: `${location.origin}${location.pathname}${stopLink("stop-" + s.id, s)}`
       });
     }, vo);
     const bindStopsAndRoutes = (root = body()) => {
@@ -7866,7 +8183,7 @@
     bindStopsAndRoutes();
     const sReq = ++stopDepReqSeq, sId = s.id;
     ensureDepartures(stopIds, () => {
-      if (sReq !== stopDepReqSeq || !selected || selected.type !== "stop" || selected.id !== sId) return;
+      if (sReq !== stopDepReqSeq || (selected?.type !== "stop" && selected?.type !== "station") || selected.id !== sId) return;
       const box = $("#stopPanelDeps");
       if (box) {
         box.innerHTML = stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`;
@@ -7879,7 +8196,12 @@
   }
   function nearbyStops(s, meters) {
     const dLat = meters / 111000, dLon = meters / (111000 * Math.cos(s.lat * Math.PI / 180));
-    return STOPS.stops.filter((x) => !x.ext && Math.abs(x.lat - s.lat) < dLat && Math.abs(x.lon - s.lon) < dLon);
+    const own = new Set(stopIdsOf(s).map((id) => stopIndex[id]?.key || id));
+    const sharesPlatform = (x) => stopIdsOf(x).some((id) => own.has(stopIndex[id]?.key || id));
+    return [
+      ...STOPS.stops.filter((x) => !x.ext && Math.abs(x.lat - s.lat) < dLat && Math.abs(x.lon - s.lon) < dLon && (!DEP || !sharesPlatform(x))),
+      ...STOPS.stations.filter((x) => !x.ext && distMeters(s.lat, s.lon, x.lat, x.lon) <= meters && !sharesPlatform(x)),
+    ];
   }
 
   // ---------------------------------------------------------------- search
@@ -7967,10 +8289,12 @@
   }
   // a station's name without the words for what it is: "Kent Station" means Kent Sounder Station, not Kent Des Moines
   function plainStation(n) { return n.toLowerCase().replace(/\b(sounder|amtrak|link|light rail|station)\b/g, " ").replace(/\s+/g, " ").trim(); }
+  // what was typed, the way names are written: "#7002" is stop 7002, "3rd Ave and Pike St" is "3rd Ave & Pike St"
+  function asNamed(q) { return q.toLowerCase().replace(/#\s*(?=\d)/g, "").replace(/\s+and\s+/g, " & ").replace(/\s+/g, " ").trim(); }
   function search(q) {
-    q = q.trim().toLowerCase();
+    q = asNamed(q);
     if (!q) { const empty = []; empty.related = []; return empty; }
-    const words = q.split(/\s+/), scored = [], relatedScored = [];
+    const words = q.split(" ").filter((w, i, all) => w !== "&" || all.length === 1), scored = [], relatedScored = [];
     const implied = (it, w) => (it.kind === "station" && (/^(station|stations|stn|sta)$/.test(w) || (it.s.kind === "ferry" && /^(ferry|terminal|dock)$/.test(w))))
       || (it.kind === "stop" && /^(stop|bus)$/.test(w));
     const namesKind = words.some((w) => /^(station|stn|sta|terminal)$/.test(w));
@@ -8182,7 +8506,7 @@
     if (!coords.length) return;
     const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
     const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-    map.fitBounds(bounds, { padding: isNarrow() ? { top: 60, bottom: 220, left: 30, right: 30 } : { top: 60, bottom: 60, left: 400, right: 60 }, maxZoom: 14.5 });
+    map.fitBounds(bounds, { padding: padLeft(isNarrow() ? { top: 60, bottom: 220, left: 30, right: 30 } : { top: 60, bottom: 60, left: 400, right: 60 }), maxZoom: 14.5 });
     const mid = coords[Math.floor(coords.length / 2)];
     openPopup({ lng: mid[0], lat: mid[1] }, bikeCard(b, null, mid), "300px");
   }
@@ -9046,17 +9370,20 @@
     if (target.dataset.qtime) {
       const q = target.dataset.qtime;
       let newH = curDate.getHours(), newM = curDate.getMinutes();
+      let onDate = curDate;
       if (q === "now") {
-        const now = wallNow();
-        newH = now.getHours();
-        newM = Math.ceil(now.getMinutes() / 5) * 5;
-        if (newM >= 60) { newH = (newH + 1) % 24; newM = 0; }
+        // "Now" is today's date too: just before midnight the default time is already tomorrow's.
+        // Minute 60 rolls over into the next hour, and the next day.
+        onDate = wallNow();
+        newH = onDate.getHours();
+        newM = Math.ceil(onDate.getMinutes() / 5) * 5;
       } else if (q === "8:00 AM") { newH = 8; newM = 0; }
       else if (q === "12:00 PM") { newH = 12; newM = 0; }
       else if (q === "5:30 PM") { newH = 17; newM = 30; }
       else if (q === "9:00 PM") { newH = 21; newM = 0; }
 
-      const newDate = new Date(curDate.getFullYear(), curDate.getMonth(), curDate.getDate(), newH, newM);
+      const newDate = new Date(onDate.getFullYear(), onDate.getMonth(), onDate.getDate(), newH, newM);
+      if (q === "now") { calViewYear = newDate.getFullYear(); calViewMonth = newDate.getMonth(); }
       dirTimeValue = localDateTimeValue(newDate);
       syncDirTimeControls();
       scheduleTripPlan(60);
@@ -9505,7 +9832,10 @@
       const st = stopIndex[sid];
       if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lon)) return -1;
       i = stopId.length;
-      stopIx.set(sid, i); stopId.push(sid); lat.push(st.lat); lon.push(st.lon);
+      // a platform is where it is, not at the middle of its station (boats keep the terminal's place,
+      // which the build moves to the dock the map draws)
+      const at = st.kind !== "ferry" && st.at ? st.at[st.stops.indexOf(sid)] : null;
+      stopIx.set(sid, i); stopId.push(sid); lat.push(at ? at[1] : st.lat); lon.push(at ? at[0] : st.lon);
       hub.push(st.kind === "ferry" || st.kind === "rail" || st.kind === "station" || !!st.isStation || !!(st.stops && st.stops.length > 1));
       group.push(st.key && st.key !== sid ? st.key : null);
       return i;
@@ -9621,52 +9951,112 @@
     return T;
   }
 
+  // Filter whole runs before searching, so the same cancellation applies from every stop and
+  // to stay-on-board connections. Keep the cached timetable independent of the current notices.
+  function withoutCancelledRuns(T, net, planningTime) {
+    if (!planningTime.ymd || !alerts.byRoute.size) return T;
+    const today = pacificNow().ymd;
+    const ymd = planningTime.ymd;
+    const midnight = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6));
+    let filtered = T;
+    const cut = new Map(); // route → suspended now, as its card says
+    const suspended = (r) => { if (!cut.has(r.id)) cut.set(r.id, isRouteSuspended(r)); return cut.get(r.id); };
+    for (const [pi, tt] of T) {
+      const pat = net.pats[pi];
+      const matches = [];
+      for (const a of routeAlerts(pat.route.id)) {
+        if (!tripCancellation(a)) continue;
+        for (const x of a.scope.trips || []) {
+          // With no named stop, only match a departure at the start of the run.
+          SCHED.patterns[pi].s.forEach((sid, pos) => {
+            const name = stopIndex[sid]?.name;
+            if (x.from ? name && cancellationStopMatches(x.from, name) : pos === 0) {
+              matches.push({ a, time: x.t, fraction: pat.f[pos] });
+            }
+          });
+        }
+      }
+      const out = ymd === today && suspended(pat.route) ? routeAlerts(pat.route.id).filter((a) => takesRouteOut(a, pat.route)) : [];
+      if (!matches.length && !out.length) continue;
+      const at = (sec) => wallToInstant(new Date(midnight + sec * 1000).toISOString()).getTime() / 1000 + (sec % 60 + 60) % 60;
+      const kept = tt.s0.map((_, i) => i).filter((i) => !out.some((a) => [0, 0.25, 0.5, 0.75, 1].some((f) => alertActive(a, at(tt.s0[i] + f * tt.du[i])))) && !matches.some(({ a, time, fraction }) => {
+        const sec = tt.s0[i] + fraction * tt.du[i];
+        if (!cancellationTimeMatches(time, sec)) return false;
+        const wall = new Date(midnight + sec * 1000).toISOString();
+        if (!a.start && !a.end) return wall.slice(0, 10).replaceAll("-", "") === today;
+        return alertActive(a, at(sec));
+      }));
+      if (kept.length === tt.s0.length) continue;
+      if (filtered === T) filtered = new Map(T);
+      filtered.set(pi, {
+        s0: kept.map((i) => tt.s0[i]), du: kept.map((i) => tt.du[i]),
+        raw: kept.map((i) => tt.raw[i]), rawIx: null,
+      });
+    }
+    return filtered;
+  }
+
   // The trip of pattern pi that the vehicle of trip ft (pattern fpi) goes on as, per the agency's
   // vehicle blocks (-1 if it doesn't): the rider stays aboard, no walk, no wait at a curb.
-  function throughTrip(T, fpi, ft, pi) {
-    const ftt = T.get(fpi), tt = T.get(pi);
-    if (!ftt || !tt || !SCHED.thr) return -1;
-    const list = SCHED.thr.get(fpi + "|" + ftt.raw[ft]);
-    if (!list) return -1;
-    for (const [bp, bs] of list) {
-      if (bp !== pi) continue;
+  // the trips the vehicle of trip `ft` goes on as, once it has ended: [[pattern, trip index]]
+  function throughTrips(T, fpi, ft) {
+    const ftt = T.get(fpi), list = ftt && SCHED.thr ? SCHED.thr.get(fpi + "|" + ftt.raw[ft]) : null;
+    const out = [];
+    for (const [bp, bs] of list || []) {
+      const tt = T.get(bp);
+      if (!tt) continue;
       // the same service day as the trip it follows (the lists hold yesterday's, today's and tomorrow's trips)
       const want = ftt.s0[ft] + (bs - ftt.raw[ft]);
       if (!tt.rawIx) { tt.rawIx = new Map(); for (let i = 0; i < tt.s0.length; i++) if (!tt.rawIx.has(tt.s0[i])) tt.rawIx.set(tt.s0[i], i); }
       const j = tt.rawIx.get(want);
-      if (j != null) return j;
+      if (j != null) out.push([bp, j]);
     }
-    return -1;
+    // two buses that start together at one stop and part afterwards (Kitsap 104: 105 and 108): nobody can say which one this is
+    return out.length > 1 ? [] : out;
   }
 
   // seconds a change at stop s from one pattern's route to another's takes: the planner's own two
   // minutes, or more where the agency's feed asks for more (transfers.txt)
+  // The rules are indexed once a stop: this is asked for every stop of every route a search looks at.
   function minTransferSec(net, fromPat, pat, s) {
     const rules = SCHED.xferMap;
     if (!rules || !rules.size) return MIN_TRANSFER_SEC;
-    const sid = net.stopId[s];
-    let sec = MIN_TRANSFER_SEC;
-    for (const k of [sid + "|" + sid, "|" + sid, sid + "|", "|"]) {
-      for (const [ra, rb, t] of rules.get(k) || []) if ((ra < 0 || ra === fromPat.ri) && (rb < 0 || rb === pat.ri) && t > sec) sec = t;
+    const ra = fromPat.ri, rb = pat.ri, key = (a, b) => (a + 1) * 65536 + b + 1; // -1: any route
+    if (net.xferRules !== rules) {
+      net.xferRules = rules; net.xferStop = []; net.xferRoute = new Map();
+      for (const [a, b, t] of rules.get("|") || []) {
+        const k = key(a < 0 ? -1 : a, b < 0 ? -1 : b);
+        if (t > (net.xferRoute.get(k) || MIN_TRANSFER_SEC)) net.xferRoute.set(k, t);
+      }
     }
+    const sid = net.stopId[s];
+    const here = net.xferStop[s] ||= [sid + "|" + sid, "|" + sid, sid + "|"].flatMap((k) => rules.get(k) || []).filter((x) => x[2] > MIN_TRANSFER_SEC);
+    if (!here.length && !net.xferRoute.size) return MIN_TRANSFER_SEC;
+    let sec = MIN_TRANSFER_SEC;
+    for (const [a, b, t] of here) if ((a < 0 || a === ra) && (b < 0 || b === rb) && t > sec) sec = t;
+    if (net.xferRoute.size) for (const k of [key(ra, rb), key(ra, -1), key(-1, rb), key(-1, -1)]) sec = Math.max(sec, net.xferRoute.get(k) || 0);
     return sec;
   }
 
-  // earliest trip leaving position pos at or after t (trips of one pattern keep their order)
-  function raptorEarliest(T, f, t) {
-    const s0 = T.s0, du = T.du, n = s0.length;
-    let lo = 0, hi = n;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
-    // Trips are sorted by their first departure, and a few overtake the one before them (by one
-    // place: 4 weekday patterns in Dec 2026), so the search lands near the answer, not always on
-    // it: look a few trips either way. Looking only ahead missed a slower trip that left first,
-    // and when no trip came after it the planner said nothing ran.
-    let best = -1;
-    for (let j = Math.max(0, lo - 3); j < Math.min(n, lo + 4); j++) {
-      const at = s0[j] + f * du[j];
-      if (at >= t && (best < 0 || at < s0[best] + f * du[best])) best = j;
+  // RAPTOR scans one trip at a time within a range. Split wherever the next trip
+  // overtakes the previous one. Stop times interpolate between the trip's start and
+  // end, so trips ordered at both endpoints keep that order at every stop.
+  function raptorRangeEnds(tt, lastFraction) {
+    const ends = [];
+    for (let i = 1; i < tt.s0.length; i++) {
+      if (tt.s0[i] + lastFraction * tt.du[i] < tt.s0[i - 1] + lastFraction * tt.du[i - 1]) ends.push(i);
     }
-    return best;
+    ends.push(tt.s0.length);
+    return ends;
+  }
+
+  // Earliest trip leaving this stop at or after t, in one non-overtaking range. Stop times are kept as
+  // shares of the trip, a few hundredths of a second off: a change of exactly two minutes still counts.
+  function raptorEarliest({ s0, du }, f, t, first, end) {
+    t -= 0.5;
+    let lo = first, hi = end;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
+    return lo < end ? lo : -1;
   }
 
   // One RAPTOR search. access: [[stop, walkSec, metres]], egress: Map(stop -> [walkSec, metres]).
@@ -9683,11 +10073,19 @@
     const results = [];
     let target = Infinity;
     const qpos = new Int32Array(net.pats.length).fill(-1);
-    for (let k = 1; k <= R && marked.length; k++) {
+    // vehicles a rider reached the end of the line on that go on as another route: pattern -> [{ trip, from }].
+    // Kept apart from the stop's best arrival: another line getting there seconds earlier doesn't
+    // put the rider off the vehicle (Dec 24: the 24 goes on as the 124, but the D Line was 3 s ahead)
+    let stays = new Map();
+    const pStay = [];
+    for (let k = 1; k <= R && (marked.length || stays.size); k++) {
+      const staying = stays;
+      stays = new Map();
       const prevArr = arr[k - 1], prevKind = kind[k - 1], prevSet = setIn[k - 1];
       const cur = arr[k] = prevArr.slice(), kd = kind[k] = prevKind.slice(), si = setIn[k] = prevSet.slice();
       pPat[k] = new Int32Array(n); pTrip[k] = new Int32Array(n); pBoard[k] = new Int16Array(n); pAlight[k] = new Int16Array(n);
       pFrom[k] = new Int32Array(n); pDist[k] = new Int32Array(n); pWalk[k] = new Int32Array(n);
+      pStay[k] = new Map();
       const qlist = [];
       for (const s of marked) {
         const sp = net.stopPats[s];
@@ -9696,6 +10094,7 @@
           if (qpos[pi] < 0) { qlist.push(pi); qpos[pi] = pos; } else if (pos < qpos[pi]) qpos[pi] = pos;
         }
       }
+      for (const pi of staying.keys()) { if (qpos[pi] < 0) qlist.push(pi); qpos[pi] = 0; }
       const rideMarked = [];
       const isMarked = new Uint8Array(n);
       for (const pi of qlist) {
@@ -9703,42 +10102,53 @@
         const pat = net.pats[pi], tt = T.get(pi);
         if (!pat || !tt || (banned && banned.has(pat.route.id))) continue;
         const st = pat.stops, f = pat.f, len = st.length, nbArr = pat.nb, naArr = pat.na;
-        let trip = -1, boardPos = -1;
-        for (let pos = start; pos < len; pos++) {
-          const s = st[pos];
-          if (s < 0) continue;
-          if (trip >= 0 && !(naArr && naArr[pos])) {
-            // in when the vehicle arrives, not when it leaves (it may wait at the stop)
-            const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
-            if (a < best[s] && a < target) {
-              cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
-              pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
-              if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
+        const ends = tt.rangeEnds ||= raptorRangeEnds(tt, f[len - 1]);
+        for (let range = 0; range < ends.length; range++) {
+          const first = range === 0 ? 0 : ends[range - 1], end = ends[range];
+          let trip = -1, boardPos = -1, aboard = null;
+          for (let pos = start; pos < len; pos++) {
+            const s = st[pos];
+            if (s < 0) continue;
+            if (trip >= 0) {
+              // in when the vehicle arrives, not when it leaves (it may wait at the stop)
+              const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
+              if (a < best[s] && a < target && !(naArr && naArr[pos])) {
+                cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
+                pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
+                if (aboard) pStay[k].set(s, aboard); else pStay[k].delete(s);
+                if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
+              }
+              if (pos === len - 1 && a < target) {
+                for (const [to, next] of throughTrips(T, pi, trip)) {
+                  if (!stays.has(to)) stays.set(to, []);
+                  stays.get(to).push({ trip: next, from: { pi, trip, b: boardPos, a: pos, aboard } });
+                }
+              }
             }
-          }
-          const pa = prevArr[s];
-          if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
-          // the way we got here decides the buffer: none from the street, none to stay on the same
-          // vehicle as it goes on as another route (the agency's block says it does), two minutes
-          // (or the agency's own longer minimum) for any other change
-          let buffer = 0, stay = -1, stayArr = pa;
-          const how = prevKind[s];
-          if (how === 1 || how === 2) {
-            buffer = MIN_TRANSFER_SEC;
-            const r0 = prevSet[s];
-            const viaStop = how === 1 ? s : pFrom[r0]?.[s];
-            const fpi = viaStop >= 0 ? pPat[r0][viaStop] : -1, fromPat = fpi >= 0 ? net.pats[fpi] : null;
-            if (fromPat) {
-              buffer = minTransferSec(net, fromPat, pat, s);
-              if (pos === 0 && pAlight[r0][viaStop] === fromPat.stops.length - 1) stay = throughTrip(T, fpi, pTrip[r0][viaStop], pi);
-              if (stay >= 0 && how === 2) stayArr = arr[r0][viaStop];
+            if (pos === 0) {
+              for (const o of staying.get(pi) || []) {
+                if (o.trip >= first && o.trip < end && (trip < 0 || tt.s0[o.trip] < tt.s0[trip])) { trip = o.trip; boardPos = 0; aboard = o.from; }
+              }
             }
+            const pa = prevArr[s];
+            if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
+            // the way we got here decides the buffer: none from the street, two minutes (or the
+            // agency's own longer minimum) for a change; a rider staying aboard was put on above
+            let buffer = 0;
+            const how = prevKind[s];
+            if (how === 1 || how === 2) {
+              buffer = MIN_TRANSFER_SEC;
+              if (trip >= 0 && pa + buffer - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue; // a longer change misses it too
+              const r0 = prevSet[s];
+              const viaStop = how === 1 ? s : pFrom[r0]?.[s];
+              const fromPat = viaStop >= 0 ? net.pats[pPat[r0][viaStop]] : null;
+              if (fromPat) buffer = minTransferSec(net, fromPat, pat, s);
+            }
+            const need = pa + buffer;
+            if (trip >= 0 && need - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue;
+            const t2 = raptorEarliest(tt, f[pos], need, first, end);
+            if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; aboard = null; }
           }
-          const need = pa + buffer;
-          if (trip >= 0 && need > tt.s0[trip] + f[pos] * tt.du[trip] && stay < 0) continue;
-          let t2 = raptorEarliest(tt, f[pos], need);
-          if (stay >= 0 && tt.s0[stay] + f[pos] * tt.du[stay] >= stayArr - 30 && (t2 < 0 || tt.s0[stay] + f[pos] * tt.du[stay] < tt.s0[t2] + f[pos] * tt.du[t2])) t2 = stay;
-          if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; }
         }
       }
       // walking transfers from every stop a vehicle just reached (from the ride arrivals as
@@ -9779,9 +10189,12 @@
           s = from;
         }
         const pi = pPat[r0][s], trip = pTrip[r0][s], b = pBoard[r0][s], a = pAlight[r0][s];
-        legs.unshift({ pi, trip, b, a });
-        s = net.pats[pi].stops[b];
+        let leg = { pi, trip, b, a };
+        legs.unshift(leg);
         r = r0 - 1;
+        // back through the vehicles this one was before, to the stop the rider got on at
+        for (let from = pStay[r0].get(s); from; from = from.aboard) { legs.unshift(leg = { pi: from.pi, trip: from.trip, b: from.b, a: from.a }); r--; }
+        s = net.pats[leg.pi].stops[leg.b];
       }
       return { k, arrival, accessStop, egressStop: stop, legs };
     });
@@ -9836,7 +10249,7 @@
       const depSec = tt.s0[L.trip] + pat.f[L.b] * tt.du[L.trip];
       const arrSec = tt.s0[L.trip] + pat.f[L.a] * tt.du[L.trip] - (pat.w ? pat.w[L.a] || 0 : 0);
       const stayOn = !!prevL && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
-        && throughTrip(T, prevL.pi, prevL.trip, L.pi) === L.trip;
+        && throughTrips(T, prevL.pi, prevL.trip).some(([pi, trip]) => pi === L.pi && trip === L.trip);
       if (stayOn) pendingWalk = null;
       prevL = L;
       const boardStop = stopIndex[sp.s[L.b]], alightStop = stopIndex[sp.s[L.a]];
@@ -9912,7 +10325,7 @@
     const net = raptorNetwork();
     if (!net) return { direct: [], transfer: [], multi: [], directWalk, options: [], pending: true };
     const { day, prev } = planningTime;
-    const T = raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600);
+    const T = withoutCancelledRuns(raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600), net, planningTime);
     const t0 = nowSecs;
 
     const seen = new Map();
@@ -10094,7 +10507,7 @@
   }
 
   const soonestClock = (s) => (s.clock ? s.clock + (s.late ? `, ${s.late} min late` : "") : "");
-  const stepSoonestHTML = (s) => `${poiIconSVG(s.isLive ? "live" : "clock", 12)} ${s.isLive ? "Live departure:" : "Departs:"} <b>${esc(s.text)}</b>${s.clock ? ` (${esc(soonestClock(s))})` : ""}`;
+  const stepSoonestHTML = (s) => `${poiIconSVG(s.isLive ? "live" : "clock", 12)} ${s.isLive ? "Live departure:" : s.type === "cancelled" ? "Departure:" : "Departs:"} <b>${esc(s.text)}</b>${s.clock ? ` (${esc(soonestClock(s))})` : ""}`;
   function getSoonestBus(it) {
     if (it && it.type === "walk" && it.arriveBy && it.planningTime && it.planningTime.date instanceof Date) {
       const leave = CLOCK.format(new Date(it.planningTime.date.getTime() + (it.departSec - it.planningTime.secs) * 1000));
@@ -10163,7 +10576,13 @@
       const sameTrip = (d) => plannedDep == null ? true
         : d.s != null ? Math.abs(planningTime.secs + sinceNow + d.s - plannedDep) <= 90
         : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
-      const match = live.find((d) => d.r && (d.r.id === route.id || d.r === route) && (d.t >= walk1Min * 60 - 60) && sameDest(d) && sameTrip(d));
+      const matchesRun = (d) => d.r && (d.r.id === route.id || d.r === route) && sameDest(d) && sameTrip(d);
+      const cancelled = plannedDep != null && live.find((d) => d.cancelled && matchesRun(d));
+      if (cancelled) {
+        return { type: "cancelled", vehWord, isLive: false, text: "Cancelled", clock: plannedTrip.clock,
+          routeLabel: route.short || route.label, desc: `The ${vehWord} was cancelled` };
+      }
+      const match = live.find((d) => !d.cancelled && d.t >= walk1Min * 60 - 60 && matchesRun(d));
       if (match) {
         const waitMin = minsUntil(match.t);
         const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
@@ -10457,7 +10876,7 @@
     if (fit) {
       const lons = allCoords.map((c) => c[0]), lats = allCoords.map((c) => c[1]);
       const bbox = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-      map.fitBounds(bbox, { padding: fitPadding(), maxZoom: 15.2, duration: 900 });
+      map.fitBounds(bbox, { padding: padLeft(fitPadding()), maxZoom: 15.2, duration: 900 });
     }
   }
 
@@ -10670,7 +11089,7 @@
       const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} leaves:`;
+        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} ${soonest?.type === "cancelled" ? "departure" : "leaves"}:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
         : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonestClock(soonest))})` : ""}` : "");
@@ -10999,6 +11418,8 @@
             const footVal = card.querySelector(".soonest-foot-val");
             if (footVal) {
               footVal.innerHTML = `<b>${esc(updated.text)}</b>${updated.clock ? ` (${esc(soonestClock(updated))})` : ""}`;
+              const label = card.querySelector(".soonest-foot-label");
+              if (label) label.textContent = label.textContent.replace(/ (departure|leaves):$/, updated.type === "cancelled" ? " departure:" : " leaves:");
             }
             // the steps below are the chosen card's: its first departure says the same
             const step = it === (selectedItinerary || currentItineraries[0]) && body().querySelector(".step-soonest");
@@ -11312,7 +11733,7 @@
   }
 
   function searchLocalStopsAndPois(q) {
-    q = q.trim().toLowerCase();
+    q = asNamed(q);
     if (!q) return [];
     const items = search(q);
     const results = [];
@@ -11344,7 +11765,8 @@
     const bare = q.replace(/\s+(station|stn|sta|terminal|stop)$/, "").trim() || q;
     const rank = (r) => {
       const n = (r.name || "").toLowerCase(), k = r.kind === "station" ? bare : q;
-      return n === k || (r.kind === "station" && plainStation(n) === k) ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
+      // "SeaTac Airport" is the station "SeaTac/Airport", before the bus bays that start with it
+      return n === k || (r.kind === "station" && [n, plainStation(n)].some((x) => x === k || x.replace(/\//g, " ") === k)) ? 0 : n.startsWith(k) ? 1 : (" " + n.replace(/[&/()-]/g, " ")).includes(" " + k) ? 2 : n.includes(k) ? 3 : 4;
     };
     return results.map((r, i) => [rank(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]).slice(0, 5);
   }
@@ -11656,14 +12078,17 @@
       });
       input.addEventListener("input", () => {
         const clr = $(clearSelector);
-        if (!input.value.trim()) {
+        const empty = !input.value.trim();
+        const place = field === "orig" ? dirOrigin : dirDest;
+        if (clr) clr.hidden = empty;
+        // Editing a chosen end invalidates the trip just like clearing the field.
+        if (empty || (place && input.value !== (place.isLocation ? "Your location" : place.name))) {
           if (field === "orig") dirOrigin = null;
           else dirDest = null;
-          if (clr) clr.hidden = true;
+          currentItineraries = [];
+          selectedItinerary = null;
           clearTripMap();
           renderTripPlanView();
-        } else if (clr) {
-          clr.hidden = false;
         }
         renderDirSuggestions(input.value);
       });
@@ -12176,17 +12601,19 @@
         return `<div class="tt-service-info"><span class="tt-sched suspended">${poiIconSVG("alert", 13)} Service suspended · Temporarily closed</span></div>`;
       }
       let catText = "";
-      const w = depTimeSummary(r);
+      const at = pacificNow(), w = depTimeSummary(r, at);
       if (w?.ended) return `<div class="tt-service-info"><span class="tt-cat">${esc(CAT_NAME[r.cat] || "Transit route")}</span><span class="tt-run-pill part-time">${esc(noTimetableText(w.ended))}</span></div>`;
       const midMin = w && w.active && w.mid_n >= 3 ? w.mid : null;
-      if (r.cat === "frequent") {
-        catText = midMin ? `Frequent bus · Every ${midMin} min all day` : "Frequent bus · Every 10–15 min all day";
-      } else if (r.cat === "rapidride") {
-        catText = midMin ? `RapidRide · Every ${midMin} min all day` : "RapidRide · Frequent arterial service";
-      } else if (r.cat === "swift") {
-        catText = midMin ? `Swift · Every ${midMin} min all day` : "Swift · Frequent arterial service";
+      if (r.cat === "frequent" || r.cat === "rapidride" || r.cat === "swift") {
+        const name = r.cat === "frequent" ? "Frequent bus" : r.cat === "rapidride" ? "RapidRide" : "Swift";
+        const trips = routeDayTrips(r, at.day);
+        const headway = !midMin ? "" : regularHeadway(trips, midMin, 6, 22) ? `Every ${midMin} min all day`
+          : regularHeadway(trips, midMin, 9, 15) ? `Every ${midMin} min midday` : `About every ${midMin} min midday`;
+        catText = headway ? `${name} · ${headway}` : r.cat === "frequent" ? name : `${name} · Frequent arterial service`;
       } else if (r.cat === "peak") {
-        catText = "Peak commute only · Weekday rush hours (dashed line)";
+        const peak = rushOnly(routeDayTrips(r, w?.dayKey === "weekday" ? at.day : "weekday"));
+        catText = peak ? "Peak commute only · Weekday rush hours (dashed line)"
+          : w?.trips === 1 ? "1 trip a day (dashed line)" : "Limited bus service (dashed line)";
       } else if (r.cat === "dart") {
         catText = "Dial-a-Ride (DART) · Flexible on-demand zone (dashed line)";
       } else if (r.cat === "local") {
@@ -12553,7 +12980,13 @@
       cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions") focusOff(); highlightStop(null);
       setTrailHoverName(null);
     });
-    map.on("rotate", pointCone); // the user can turn the map (Shift + arrow keys) while following
+    // The map can turn under us: by the user's hand, or a route fitted to the screen (north-up). In
+    // compass mode the heading has the last word, put back before the frame is drawn; follow mode
+    // leaves the map as turned, and the cone turns with it.
+    map.on("move", () => {
+      if (locateMode === "compass" && currentHeading != null) map.transform.bearing = currentHeading;
+      pointCone();
+    });
     map.on("dragstart", () => {
       if (locateMode !== "idle") {
         locateMode = "idle";
@@ -13211,19 +13644,43 @@
   }
 
   // ---------------------------------------------------------------- hash routing
+  function applyStopHash(h) {
+    const [key] = h.split("@", 1);
+    const id = key.replace(/^(stop|station)-/, "");
+    const s = Object.hasOwn(stopIndex, id) ? stopIndex[id] : null;
+    const at = h === key ? new URLSearchParams(location.search).get("at") : h;
+    // An older page can change the hash and leave another stop's place in the query.
+    const coords = at?.startsWith(key + "@") && /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(at.slice(key.length + 1));
+    const lat = coords ? +coords[1] : NaN, lon = coords ? +coords[2] : NaN;
+    const hasPlace = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (s && (!hasPlace || distMeters(lat, lon, s.lat, s.lon) <= 250)) selectStop(id, { push: false });
+    else if (hasPlace) {
+      const next = findFavStop([null, lat, lon], id);
+      if (next) selectStop(next.id, { push: false });
+      else {
+        if (selected || panelView !== "home") closeAllToHome();
+        setHash(`loc=${lat},${lon}`);
+        map?.jumpTo({ center: [lon, lat], zoom: 14.5 });
+        showToast("That stop is no longer in the timetable");
+      }
+    } else {
+      if (selected || panelView !== "home") clearSelection({ push: false });
+      showToast("That stop isn't on this map");
+    }
+  }
   function applyHash(fromPop = false) {
     let h;
     try { h = decodeURIComponent((location.hash || "").slice(1)); } catch { return; }
     if (h.startsWith("route-") && Object.hasOwn(RBY, h.slice(6))) selectRoute(h.slice(6), { push: false });
-    else if (/^(stop|station)-/.test(h) && Object.hasOwn(stopIndex, h.replace(/^(stop|station)-/, ""))) selectStop(h.replace(/^(stop|station)-/, ""), { push: false });
+    else if (/^(stop|station)-/.test(h)) applyStopHash(h);
     else if (h === "layers") { showLayers(); openSheet("half"); }
     else if (h === "alerts") { showAlerts(); openSheet("half"); }
     else if (h === "legend") { showLegendGuide(); openSheet("half"); }
     else if (h === "about") { showAbout(); openSheet("half"); }
-    else if (/^(route|stop|station)-/.test(h)) {
-      // a link to a route or stop this map doesn't have: say so, and don't keep showing the old one
+    else if (h.startsWith("route-")) {
+      // Leave the previous view when a route link can't be opened.
       if (selected || panelView !== "home") clearSelection({ push: false });
-      showToast(h.startsWith("route-") ? "That route isn't on this map" : "That stop isn't on this map");
+      showToast("That route isn't on this map");
     }
     else if (h.startsWith("loc=")) {
       const parts = h.slice(4).replace("z", "").split(",");
@@ -13434,11 +13891,11 @@
       // the hover highlight right now: which target, and each cross-fading slot's strength
       hoverState: () => ({ key: hoverKey, slot: hSlot, v: hAnim.map((a) => +a.v.toFixed(3)), to: hAnim.map((a) => a.to) }),
       // test fixtures: run notices through the real alert code and read back what the page would style
-      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); } },
+      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); }, refresh: onAlerts },
       snowState: () => ({ routes: [...snow.routes].sort(), all: snow.all, esn: snow.esn, filter: specialFilter, drawn: snow.drawn,
         segments: snow.drawn.reduce((n, id) => n + snow.paths.get(id).length, 0) }),
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
-      routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id],
+      routeDeparturesCardHTML, scheduleTable, renderFavTripRow, stopIndex: (id) => stopIndex[id], routeBox: (id) => RBY[id] && RBY[id].bbox,
       planner: { timetableTripTimes, planTransitTrip, planArriveBy, currentVehWord, modeIcon, getSoonestBus },
       timetableTripTimes, planTransitTrip, planArriveBy, pacificAt, currentVehWord, sched: () => SCHED,
       idle: () => new Promise((res) => { if (!inFlight && !queued && !needsRebuild) res(); else idleWaiters.push(res); }),
@@ -13588,7 +14045,9 @@
       const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
       const keys = [s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))];
       const sIds = stopIdsOf(s);
-      const live = liveDepartures(sIds, 3), sched = nextDepartures(keys, 3);
+      const closedPlatforms = closedPlatformsOf(s);
+      const live = liveDepartures(sIds.filter((id) => !closedPlatforms.has(id)), 3);
+      const sched = nextDepartures(keys, 3, undefined, undefined, closedPlatforms);
       const list = (live && live.length) ? live : (sched && sched.length) ? sched : [];
 
       const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
@@ -13596,7 +14055,11 @@
       const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
 
       let depsHTML = "";
-      if (list.length) {
+      // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
+      // (a station counts as closed only when every platform is; one closed platform drops out above)
+      if (stopState(s) === "closed") {
+        depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
+      } else if (list.length) {
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
@@ -13749,10 +14212,23 @@
     el.querySelector(".user-heading-cone").style.transform = `rotate(${coneAngle}deg)`;
   }
 
+  // Compass mode writes the bearing to the transform itself. Every public camera call, setBearing
+  // included, begins with map.stop(): that ends the pan following the position, a zoom or a flight,
+  // and resets the gesture under the user's fingers, many times a second (Dec 23: the map stayed put
+  // as the position moved, and could not be pinched or dragged). Written here, the bearing rides
+  // along with whatever else is moving the map. No movestart is sent, as the user hasn't moved it,
+  // so hover cards and lit routes stay. map.transform is internal to MapLibre (web/page.html pins
+  // the version); tools/test_compass_follow.js fails if an upgrade takes this away.
+  function turnMap() {
+    map.transform.bearing = currentHeading;
+    map.fire("move"); // markers, popups and tiles follow at once
+    if (!map.isMoving()) map.fire("moveend"); // labels and layout settle, unless something is still moving the map
+  }
+
   function updateHeadingCone(heading) {
     if (heading == null || isNaN(heading)) return;
     currentHeading = heading;
-    if (locateMode === "compass" && map) map.setBearing(heading);
+    if (locateMode === "compass" && map) turnMap();
     pointCone();
   }
 
@@ -13773,8 +14249,8 @@
       window.addEventListener("deviceorientation", handleOrientation, true);
     };
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-      // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask
-      // again. true asks for the magnetometer too: without it Chromium never sends the absolute event
+      // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask again.
+      // true asks for the magnetometer too: without it Chromium never sends the absolute event
       DeviceOrientationEvent.requestPermission(true).then((res) => {
         if (res === "granted" && orientationListening) listen();
         else orientationListening = false;
@@ -13878,7 +14354,7 @@
         btn.title = "Location: compass lock";
         startOrientation();
         if (currentHeading != null && map) {
-          map.setBearing(currentHeading);
+          turnMap();
         }
       } else if (locateMode === "compass") {
         locateMode = "idle";
@@ -13902,6 +14378,8 @@
     for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {
       btn.addEventListener("click", () => {
         const t = btn.dataset.tool;
+        // Clear the previous link so reloading won't reopen that page.
+        if (location.hash) setHash("", false);
         if (t === "layers") { showLayers(); openSheet("half"); }
         else if (t === "alerts") { showAlerts(); openSheet("half"); }
         else if (t === "legend") { showLegendGuide(); openSheet("half"); }

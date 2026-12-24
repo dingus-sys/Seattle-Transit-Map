@@ -28,7 +28,7 @@ const KCTMGeom = (() => {
   const dkey = (r) => (r.cat === "link" ? (r.label === "1" ? "link1" : r.label === "T" ? "linkT" : "link2")
     : r.cat === "swift" && swiftCode(r) ? "swift" + swiftCode(r) : r.cat === "ferry" && r.agencyShort === "WSF" ? "wsf" : VKEY(r.cat));
 
-  function simplify(pts, tol) {
+  function simplify(pts, tol, keepLoop = false) {
     if (pts.length < 3) return pts.slice();
     const keep = new Uint8Array(pts.length);
     keep[0] = keep[pts.length - 1] = 1;
@@ -47,7 +47,8 @@ const KCTMGeom = (() => {
       }
       if (maxd > t2) { keep[idx] = 1; stack.push([i, idx], [idx, j]); }
     }
-    return pts.filter((_, i) => keep[i]);
+    const out = pts.filter((_, i) => keep[i]);
+    return keepLoop && out.length === 2 ? pts : out; // a loop still needs its turnaround
   }
   function cumLen(p) {
     const c = [0];
@@ -262,7 +263,7 @@ const KCTMGeom = (() => {
       // line can't show as a corner at the radius a corner here gets, but they leave the arc no room,
       // so it collapses into a sharp elbow. Ends stay put, so junctions and lanes still line up.
       // (A bike line's own geometry is already a smooth curve: keep every point of it.)
-      if (g.length > 2 && !water && !Lo.keep) g = curve(simplify(g, Math.min(0.25 * (1.25 * hwk + 6), 12)), S);
+      if (g.length > 2 && !water && !Lo.keep) g = curve(simplify(g, Math.min(0.25 * (1.25 * hwk + 6), 12), E.a === E.b), S);
       if (k > 0) { joints.push(pts.length - 1); g = g.slice(1); }
       for (const q of g) pts.push(q);
       const [c, h, r = 0] = laneOf(Lo, steps[k]);
@@ -288,6 +289,8 @@ const KCTMGeom = (() => {
       const la = Math.hypot(P[0] - A[0], P[1] - A[1]), lb = Math.hypot(B[0] - P[0], B[1] - P[1]);
       const room = 0.48 * Math.min(la, lb);
       let t = Math.min((1.25 * hw + 6) * half, room); // how far back from the corner the arc starts
+      // Keep near reversals close to the corner, with room for wide bundles when zoomed out.
+      if (cos < -0.94) t = Math.min(t, Math.max(CURVE_DEV, 2 * S, hw) / Math.tan(turn / 4));
       // a gentle bend where two streets meet takes as much arc as fits, like one inside a street
       // (see curve(): this is the same rounding for the one point it can't see)
       let tIn = t, tOut = t;
@@ -346,24 +349,24 @@ const KCTMGeom = (() => {
     // about the corridor's half-width. It depends only on the centerline, so all strands of one
     // corridor narrow in step. Widths don't scale, so a line drawn against a bundle's edge scales
     // only the part of its offset that is the bundle's outer strand (`rigid` stays), and stays flush.
-    const hwAt = (d) => {
-      let k = 0;
+    let k = 0;
+    const widths = c.map((d) => { // distances are sorted, so one pass finds each point's bundle
       while (k < D.length && d > D[k]) k++;
       let h = seg[Math.min(k, seg.length - 1)].hw;
       if (k > 0 && d - D[k - 1] < 25) h = Math.max(h, seg[k - 1].hw);
       if (k < D.length && D[k] - d < 25) h = Math.max(h, seg[k + 1].hw);
       return h;
-    };
+    });
     const nL = line.length, tight = new Float64Array(nL).fill(1), narrow = new Float64Array(nL).fill(1);
     for (let i = 1; i < nL - 1; i++) {
       const ax = line[i][0] - line[i - 1][0], ay = line[i][1] - line[i - 1][1], bx = line[i + 1][0] - line[i][0], by = line[i + 1][1] - line[i][1];
       const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
       if (la < 0.5 || lb < 0.5) continue; // closer than the line is accurate: no corner to judge
-      const need = hwAt(c[i]) * Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) / ((la + lb) / 2); // offset / radius
+      const need = widths[i] * Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) / ((la + lb) / 2); // offset / radius
       if (need > 0.75) tight[i] = Math.max(0.25, 0.75 / need);
     }
     for (let i = 0; i < nL; i++) { // each point takes the tightest squeeze within a half-width either way
-      const W = Math.max(hwAt(c[i]), 4);
+      const W = Math.max(widths[i], 4);
       let m = tight[i];
       for (let j = i - 1; j >= 0 && c[i] - c[j] <= W; j--) if (tight[j] < m) m = tight[j];
       for (let j = i + 1; j < nL && c[j] - c[i] <= W; j++) if (tight[j] < m) m = tight[j];
@@ -371,7 +374,7 @@ const KCTMGeom = (() => {
     }
     const fine = new Float64Array(nL);
     for (let i = 0; i < nL; i++) { // ease the scale in and out: a moving average over half the reach
-      const W = Math.max(hwAt(c[i]), 4) / 2;
+      const W = Math.max(widths[i], 4) / 2;
       let sum = narrow[i], n = 1;
       for (let j = i - 1; j >= 0 && c[i] - c[j] <= W; j--) { sum += narrow[j]; n++; }
       for (let j = i + 1; j < nL && c[j] - c[i] <= W; j++) { sum += narrow[j]; n++; }
@@ -380,7 +383,7 @@ const KCTMGeom = (() => {
     // and back to full width within that reach: the scale used to run on to the next point of the
     // line, so after a squeezed corner followed by a long straight stretch it widened again only at
     // the stretch's far end, and the strands slanted across the whole block.
-    const reach = (i) => Math.max(hwAt(c[i]), 4);
+    const reach = (i) => Math.max(widths[i], 4);
     const scaleAt = (d, i) => {
       const span = c[i + 1] - c[i], Ra = reach(i), Rb = reach(i + 1);
       if (span <= Ra + Rb) return fine[i] + (fine[i + 1] - fine[i]) * (span > 1e-9 ? Math.min(1, Math.max(0, (d - c[i]) / span)) : 0);
@@ -433,6 +436,7 @@ const KCTMGeom = (() => {
     cuts.push(dd.length - 1);
     let start = 0;
     cuts.forEach((end, s) => {
+      const isLoop = steps[s].E.a === steps[s].E.b;
       // a piece after a width change starts already inside its new lane
       let q0 = Q[start];
       if (s > 0 && jumps[s - 1]) { const o = squeeze(dd[start], Fd[start]) + jumps[s - 1] * Fd[start]; q0 = [P[start][0] + mt[start][0] * o, P[start][1] + mt[start][1] * o]; }
@@ -462,23 +466,21 @@ const KCTMGeom = (() => {
         }
         folded = true;
         if (j === end && piece.length > 0) {
+          const next = steps[s + 1]?.E;
+          const loopCut = next && (isLoop || next.a === next.b);
           const dir = [P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]];
           const L = Math.hypot(dir[0], dir[1]) || 1;
           const u = [dir[0] / L, dir[1] / L];
           const dot = (Q[j][0] - a[0]) * u[0] + (Q[j][1] - a[1]) * u[1];
-          if (dot > 0) piece.push(Q[j]);
+          if (loopCut || dot > 0) piece.push(Q[j]);
           else if (piece.length < 2) piece.push([a[0] + u[0] * 0.05, a[1] + u[1] * 0.05]);
         }
       }
-      const isLoop = steps[s].E.a === steps[s].E.b;
-      if (isLoop && piece.length >= 3) piece.push(piece[0]);
+      if (isLoop && steps.length === 1 && piece.length >= 3) piece.push(piece[0]); // keep shared cuts on joined loops
       let clean = water || isLoop ? piece : clipSmallLoops(piece, Math.max(12, Math.min(160, 4 * seg[s].hw)));
       if (!water) {
         if (!isLoop) clean = pruneBikeSpikes(clean, 140, Math.max(42, 4 * seg[s].hw));
-        else if (clean.length >= 5) {
-          clean = pruneBikeSpikes(clean, 140, Math.max(25, Math.min(40, 3 * seg[s].hw)));
-          if (clean.length >= 4) clean[clean.length - 1] = clean[0];
-        }
+        else if (clean.length >= 5) clean = pruneBikeSpikes(clean, 140, Math.max(25, Math.min(40, 3 * seg[s].hw)));
       }
       // Offset easing adds many points along straight stretches: those go, but every point where
       // the line turns stays. (Douglas-Peucker at 0.1 line widths kept the line within a pixel of
@@ -486,10 +488,7 @@ const KCTMGeom = (() => {
       // their corners: a curve drew as a chain of straight pieces.)
       let simped = smooth ? thin(clean, 0.1 * S, 1.2 * S) : simplify(clean, 0.1 * S);
       if (!water && !isLoop) simped = pruneBikeSpikes(simped, 140, Math.max(30, 3 * seg[s].hw));
-      else if (!water && isLoop && simped.length >= 5) {
-        simped = pruneBikeSpikes(simped, 140, 25);
-        if (simped.length >= 4) simped[simped.length - 1] = simped[0];
-      }
+      else if (!water && isLoop && simped.length >= 5) simped = pruneBikeSpikes(simped, 140, 25);
       emit(s, simped);
       start = end;
     });
@@ -1191,7 +1190,7 @@ const KCTMGeom = (() => {
         const tol = (zs <= 11.0 ? 2.4 : zs <= 11.5 ? 1.8 : 1.0) * mpp;
         const ck = `${zs}`;
         let simp = E.simp.get(ck);
-        if (!simp) { simp = simplify(E.pts, tol); E.simp.set(ck, simp); }
+        if (!simp) { simp = simplify(E.pts, tol, E.a === E.b); E.simp.set(ck, simp); }
         lay[E.k] = { keys, s, T: T * s, pos, shift: 0, simp, wk, rl, sp, sw };
       }
       const runs = (steps, key) => runsIn(lay, steps, key);
@@ -1329,7 +1328,8 @@ const KCTMGeom = (() => {
               // simplified the same way drawPath simplifies it), cut where the bike line joins and
               // leaves it: so the bike line runs parallel to the bundle, not merely near it
               const hwk = (Lo.T / 2 + Math.abs(Lo.shift)) * S;
-              const full = Lo.simp.length > 2 ? curve(simplify(Lo.simp, Math.min(0.25 * (1.25 * hwk + 6), 12)), S) : Lo.simp;
+              const E = EDGES[st.e];
+              const full = Lo.simp.length > 2 ? curve(simplify(Lo.simp, Math.min(0.25 * (1.25 * hwk + 6), 12), E.a === E.b), S) : Lo.simp;
               simp = subPath(full, st.f0, st.f1, Math.max(3, 1.5 * S));
             } else {
               // its own line, or a street whose transit this view doesn't show

@@ -36,6 +36,7 @@ pipeline/         Python build steps (run in this order by build_all.py)
                     stay-aboard links, minimum transfer times, every route that runs on any planned date)
   build_areas.py    DART areas, Access area, Metro Flex zones
   match_shapes.py   snaps every bus and streetcar route onto the real street network
+  street_paths.py   puts those paths into the timetable for agencies that only give stop-to-stop lines
   build_graph.py    the shared-corridor network and ribbon order
   tidy_junctions.py  folds small junction knots and removes stray stubs
   repair_network.py restores gaps and turnarounds from route shapes and simplifies to 2 m
@@ -45,7 +46,7 @@ pipeline/         Python build steps (run in this order by build_all.py)
 web/              page template, styles, app script, geom.js (layout) and ribbons.js (drawing)
 site/             the finished static site (this is what gets published); its data/, tiles/
                   and fonts/ are committed, the page files are built on deploy
-.github/workflows pages.yml builds the page and publishes site/; refresh-data.yml rebuilds data weekly
+.github/workflows pages.yml builds the page and publishes site/; refresh-data.yml rebuilds data when a feed changes (checked daily), at least weekly
 ```
 
 ## Build

@@ -17,10 +17,12 @@ import os
 import re
 import shutil
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(__file__))
 from config import (CACHE, FEEDS, LIVE_FEEDS, OBA_AGENCIES, OBA_ALERTS, OBA_BASE, OBA_DEPARTURES,  # noqa: E402
-                    OBA_REST_POSITIONS, OBA_STATUS, ROOT, SITE, WSF_API, WSDOT_ALERTS, live_proxy, oba_key, wsf_code, wsdot_code)
+                    OBA_REST_POSITIONS, OBA_STATUS, ROOT, SITE, SITE_URL, WSF_API, WSDOT_ALERTS,
+                    analytics_token, live_proxy, oba_key, wsf_code, wsdot_code)
 
 KEY_PLACEHOLDER = "__OBA_API_KEY__"
 WSF_PLACEHOLDER = "__WSF_ACCESS_CODE__"
@@ -116,6 +118,22 @@ def live_js(with_key):
                                                  "wsdot": {"alerts": WSDOT_ALERTS, "code": wsdot}}).replace("<", "\\u003c") + ";"
 
 
+def counter_html():
+    """Cloudflare's visitor counter, or nothing without a token. It runs only on the real address (not on
+    a local copy) and not for a browser that asks not to be tracked. Its script drops everything after "?"
+    and "#" from the address, where a link's stops and trips are; "spa": false keeps it to one count a visit."""
+    token = analytics_token()
+    if not token:
+        return ""
+    host = json.dumps(urllib.parse.urlsplit(SITE_URL).hostname)
+    return (f"<script>window.ATLAS_COUNTED = true;\n"
+            f"if (location.hostname === {host} && !navigator.globalPrivacyControl) addEventListener(\"load\", () => {{\n"
+            f"  const s = document.createElement(\"script\");\n"
+            f"  s.src = \"https://static.cloudflareinsights.com/beacon.min.js\";\n"
+            f"  s.dataset.cfBeacon = JSON.stringify({{ token: \"{token}\", spa: false }});\n"
+            f"  document.head.append(s);\n}});</script>\n")
+
+
 def build_artifact(page, css, js, geom, ribbons, logos):
     """One self-contained file: styles, scripts and logos inline (data: URIs)."""
     inline = {name: f"data:{LOGO_TYPES[os.path.splitext(f)[1]]};base64," + base64.b64encode(data).decode()
@@ -168,7 +186,7 @@ def build_website(page, css, js, geom, ribbons, logos, with_key):
     # the geometry engine runs on the page and, from the same file, as a background worker
     body = sub(body, '<script id="geom-src">/*GEOM_JS*/</script>', f'<script id="geom-src" src="geom.js?v={version(engine)}"></script>')
     body = sub(body, '<script id="ribbons-src">/*RIBBONS_JS*/</script>\n', '')
-    body = sub(body, "<script>/*APP_JS*/</script>", f'<script src="app.js?v={version(js)}"></script>')
+    body = sub(body, "<script>/*APP_JS*/</script>", counter_html() + f'<script src="app.js?v={version(js)}"></script>')
     body = sub(sub(body, "/*MODE*/", "auto"), "/*LIVE*/", f" window.ATLAS_DATA = {json.dumps(data_version())};" + live_js(with_key))
     body = sub(body, '\n<div id="map"', '\n</head>\n<body>\n<div id="map"')
     return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
@@ -183,7 +201,7 @@ def main():
         with open(os.path.join(web, name)) as fp:
             return fp.read()
 
-    page, css, js, geom, ribbons = read("page.html"), read("app.css"), read("app.js"), read("geom.js"), read("ribbons.js")
+    page, css, js, geom, ribbons = sub(read("page.html"), "__SITE_URL__", SITE_URL), read("app.css"), read("app.js"), read("geom.js"), read("ribbons.js")
     logos = logo_files(web)
 
     artifact = build_artifact(page, css, js, geom, ribbons, logos)
@@ -193,9 +211,10 @@ def main():
     with open(os.path.join(SITE, "index.html"), "w") as fp:
         fp.write(full)
     sw_hasher = hashlib.sha1()
-    for chunk in (full, css, js, geom, ribbons, maplibre_css(), read("manifest.json")):
+    sw_template = read("sw.js")
+    for chunk in (full, css, js, geom, ribbons, maplibre_css(), read("manifest.json"), sw_template):
         sw_hasher.update(chunk.encode())
-    for extra in ("manifest.json", "logo-mark.svg", "icon-180.png", "icon-192.png", "icon-512.png"):
+    for extra in ("manifest.json", "logo-mark.svg", "icon-180.png", "icon-192.png", "icon-512.png", "share.jpg"):
         src = os.path.join(web, extra)
         if os.path.exists(src):
             shutil.copy2(src, os.path.join(SITE, extra))
@@ -205,7 +224,7 @@ def main():
     for _, _, data in logos:
         sw_hasher.update(data)
     sw_ver = sw_hasher.hexdigest()[:10]
-    sw_src = sub(read("sw.js"), "/*SW_VERSION*/", sw_ver)
+    sw_src = sub(sw_template, "/*SW_VERSION*/", sw_ver)
     with open(os.path.join(SITE, "sw.js"), "w") as fp:
         fp.write(sw_src)
     print(f"site/index.html {len(full)/1e3:.0f} KB (+ app.js {len(js)/1e3:.0f} KB, app.css {len(css)/1e3:.0f} KB, "

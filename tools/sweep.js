@@ -100,18 +100,22 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
     await page.waitForTimeout(300);
   }
 
-  // layer toggle
+  // layer toggle (the lines are laid out in the background: ask for them once the layout is in, not after a fixed wait)
+  const laidOut = () => page.evaluate(() => window.__atlas.idle());
   await page.locator('.layer[data-key="peak"]').click();
   await page.waitForTimeout(300);
   check('toggle rush hour on', await page.locator('#lyr-peak').isChecked());
+  await laidOut();
   const peakFeats = await page.evaluate(() => window.__map.getSource('net')._data.features.filter((f) => f.properties.cat === 'peak').length);
   check('rush-hour lines drawn when on', peakFeats > 0, String(peakFeats));
   await page.locator('.layer[data-key="peak"] .switch').click();
   await page.waitForTimeout(300);
   check('toggle rush hour off', !(await page.locator('#lyr-peak').isChecked()));
+  await laidOut();
   const freqBefore = await page.evaluate(() => window.__map.getSource('net')._data.features.filter((f) => f.properties.cat === 'frequent').length);
   await page.locator('.layer[data-key="frequent"]').click();
   await page.waitForTimeout(300);
+  await laidOut();
   const freqFeats = await page.evaluate(() => window.__map.getSource('net')._data.features.filter((f) => f.properties.cat === 'frequent').length);
   check('frequent lines hidden when off', freqBefore > 0 && freqFeats === 0, `${freqBefore} -> ${freqFeats}`);
   await page.locator('.layer[data-key="frequent"]').click();
@@ -179,7 +183,7 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
     const t = await page.locator('.hero h2').innerText().catch(() => '');
     if (!/Westlake/.test(t)) console.log('station click debug:', await page.evaluate(() => ({ popup: document.querySelector('.maplibregl-popup')?.textContent?.slice(0, 80) || null, hash: location.hash })));
     check('clicking a station opens its card', /Westlake/.test(t), t);
-    check('station lists nearby buses', /short walk/.test(await page.locator('.view').innerText()));
+    check('station lists nearby transfers', /nearby transfers/i.test(await page.locator('.view').innerText()));
   } else check('station visible to click', false);
 
   // theme cycle

@@ -5,6 +5,11 @@ const CACHE_NAME = "seattle-transit-shell-/*SW_VERSION*/";
 // named "seattle-transit-data-<hash>"; this worker only reads them when the network is gone.
 const DATA_PREFIX = "seattle-transit-data-";
 const TILE_CACHE = "seattle-transit-tiles-v1";
+const REQUIRED_ASSETS = ["app.js", "geom.js", "app.css", "maplibre-gl.css"];
+const MAPLIBRE_SCRIPTS = [
+  "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js",
+  "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+];
 // The page shell only. Core data files (~4-5 MB) are cached from the browser's preload/HTTP
 // cache after boot() finishes so the first visit never downloads them twice.
 const STATIC_ASSETS = [
@@ -13,9 +18,8 @@ const STATIC_ASSETS = [
   "icon-180.png",
   "icon-192.png",
   "icon-512.png",
-  "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js",
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css",
-  "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+  ...MAPLIBRE_SCRIPTS
 ];
 
 // Cache a response without ever letting a storage failure escape as an unhandled rejection.
@@ -24,34 +28,41 @@ function safePut(cacheName, req, response) {
 }
 
 // The built page links its scripts, styles, logos and preloaded data with ?v=hash URLs, so read
-// them from the page itself instead of guessing; each asset is cached on its own, so one
-// unavailable file can't stop the rest.
+// them from the page itself. Save the HTML only after the files it needs to start are cached.
 async function precache() {
   const cache = await caches.open(CACHE_NAME);
+  // A reinstall of this worker can reuse the shell that already passed these checks.
+  if (await cache.match("./")) return;
+  const res = await fetch("./", { cache: "reload" });
+  if (!res.ok) throw new Error(`Offline page: ${res.status}`);
+  const html = await res.clone().text();
   const urls = new Set(STATIC_ASSETS);
-  try {
-    const res = await fetch("./", { cache: "reload" });
-    if (res && res.ok) {
-      const html = await res.clone().text();
-      await cache.put("./", res);
-      for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
-        const u = m[1];
-        if (/^(https?:)?\/\//.test(u) && !/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(u)) continue;
-        if (/^(data:|blob:|mailto:|javascript:)/.test(u)) continue;
-        if (/(^|\/)data\//.test(u)) continue; // data is saved as one complete set after boot (warmOfflineCache)
-        if (/\.(js|css|json|svg|png|webp|ico|woff2?|webmanifest)(\?|$)/.test(u)) urls.add(u);
-      }
-    }
-  } catch (e) { /* offline during install: the static list below still gets tried */ }
-  await Promise.allSettled([...urls].map((u) =>
+  for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+    const u = m[1];
+    if (/^(https?:)?\/\//.test(u) && !/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)/.test(u)) continue;
+    if (/^(data:|blob:|mailto:|javascript:)/.test(u)) continue;
+    if (/(^|\/)data\//.test(u)) continue; // data is saved as one complete set after boot (warmOfflineCache)
+    if (/\.(js|css|json|svg|png|webp|ico|woff2?|webmanifest)(\?|$)/.test(u)) urls.add(u);
+  }
+  const saved = new Set();
+  await Promise.allSettled([...urls].map(async (u) => {
     // CDN scripts are loaded with crossorigin + integrity, so cache a CORS response (an opaque
     // one can't answer a CORS request)
-    fetch(u, /^https?:/.test(u) ? { mode: "cors", credentials: "omit" } : undefined).then((r) => { if (r && r.ok) return cache.put(u, r); })
-  ));
+    const r = await fetch(u, /^https?:/.test(u) ? { mode: "cors", credentials: "omit" } : undefined);
+    if (!r.ok) return;
+    await cache.put(u, r);
+    saved.add(u);
+  }));
+  const savedPaths = new Set([...saved].map((u) => u.split("?")[0]));
+  if (REQUIRED_ASSETS.some((u) => !savedPaths.has(u)) || !MAPLIBRE_SCRIPTS.some((u) => saved.has(u))) {
+    await caches.delete(CACHE_NAME);
+    throw new Error("Incomplete offline shell");
+  }
+  await cache.put("./", res);
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(precache().catch(() => {}).then(() => self.skipWaiting()));
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -111,16 +122,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigation requests: Network-first with cache fallback
+  // Navigation requests: use the network first. Only an installed shell can replace the offline
+  // page, since a newer online page may reference assets that haven't been saved yet.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).then((response) => {
-        if (response && response.status === 200) {
-          event.waitUntil(safePut(CACHE_NAME, req, response.clone()));
-        }
-        return response;
-      }).catch(async () =>
-        (await caches.match(req)) || (await caches.match("./")) || (await caches.match("index.html")) || Response.error()
+      fetch(req).catch(async () =>
+        (await (await caches.open(CACHE_NAME)).match("./")) || Response.error()
       )
     );
     return;
