@@ -9538,7 +9538,10 @@
       const st = stopIndex[sid];
       if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lon)) return -1;
       i = stopId.length;
-      stopIx.set(sid, i); stopId.push(sid); lat.push(st.lat); lon.push(st.lon);
+      // a platform is where it is, not at the middle of its station (boats keep the terminal's place,
+      // which the build moves to the dock the map draws)
+      const at = st.kind !== "ferry" && st.at ? st.at[st.stops.indexOf(sid)] : null;
+      stopIx.set(sid, i); stopId.push(sid); lat.push(at ? at[1] : st.lat); lon.push(at ? at[0] : st.lon);
       hub.push(st.kind === "ferry" || st.kind === "rail" || st.kind === "station" || !!st.isStation || !!(st.stops && st.stops.length > 1));
       group.push(st.key && st.key !== sid ? st.key : null);
       return i;

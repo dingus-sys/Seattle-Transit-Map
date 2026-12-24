@@ -434,6 +434,131 @@ def prune_micro_loops(g, max_len=150.0, max_routes=2, min_stub=20.0):
     return opened, removed
 
 
+BAY_WIDE = 25.0   # the two sides of a bus bay are at most this far apart ...
+BAY_LONG = 110.0  # ... and at most this long
+
+
+def fold_bays(g):
+    """A route that turns around in a bus bay is drawn on both sides of it: two short lines between the
+    same two junctions, a bus length apart, which read as one street drawn twice (Island 1C and 2C
+    west of Stanwood). Such a route keeps the shorter side, in both directions."""
+    folded = 0
+    sides = {}
+    for k, e in g.edges.items():
+        if e["a"] != e["b"]:
+            sides.setdefault(tuple(sorted((e["a"], e["b"]))), []).append(k)
+    for eids in sides.values():
+        eids.sort(key=lambda k: (LineString(g.edges[k]["c"]).length, k))
+        for i, keep in enumerate(eids):
+            for k in eids[i + 1:]:
+                if k not in g.edges:
+                    continue
+                a, b = g.edges[keep], g.edges[k]
+                both = a["lines"] & b["lines"]
+                la, lb = LineString(a["c"]), LineString(b["c"])
+                if not both or lb.length > BAY_LONG or la.hausdorff_distance(lb) > BAY_WIDE:
+                    continue
+                a.setdefault("dirs", {}).update({s: 0 for s in both})
+                folded += 1
+                if both == b["lines"]:
+                    g.remove(k)
+                    continue
+                b["lines"] = b["lines"] - both
+                b["order"] = [s for s in b.get("order", ()) if s not in both]
+                b["dirs"] = {s: d for s, d in b.get("dirs", {}).items() if s not in both}
+    return folded
+
+
+JOG_LINK = 170.0   # a jog on a freeway is made of links shorter than this ...
+JOG_BUSY = 4       # ... that this many routes run along ...
+JOG_SIDE = 50.0    # ... with its junctions this close to the straight line through them
+JOG_TURN = 60.0    # turning (degrees) that goes one way and back again: a curve only goes one way
+
+
+def _turning(c):
+    """(all the turning along a line, the part of it that is taken back) in degrees"""
+    line = list(LineString(c).simplify(1.0).coords)
+    way = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(line, line[1:])]
+    turns = [math.degrees(math.remainder(b - a, 2 * math.pi)) for a, b in zip(way, way[1:])]
+    total = sum(map(abs, turns))
+    return total, total - abs(sum(turns))
+
+
+def straighten_freeway(g, mask):
+    """Where ramps meet a freeway, its junctions sit a little left and right of it, and the whole bundle
+    steps from one to the next (I-5 at Star Lake). Put them on the straight line through the interchange.
+    This runs last: the repairs before it compare the drawn lines with the routes' own paths."""
+    if mask is None:
+        return 0
+    zone = mask.buffer(15)
+    short = {k for k, e in g.edges.items() if e["a"] != e["b"] and len(e["lines"]) >= JOG_BUSY
+             and g.length(k) < JOG_LINK and zone.covers(LineString(e["c"]))}
+    done, moved = set(), 0
+
+    def onward(k, n):
+        """the short link the same bundle goes on along past node n"""
+        c = g.coords_from(k, n)
+        best = None
+        for j in sorted(g.adj[n] & short - {k}):
+            both = len(g.edges[k]["lines"] & g.edges[j]["lines"])
+            d = g.coords_from(j, n)
+            u, v = (c[0][0] - c[-1][0], c[0][1] - c[-1][1]), (d[-1][0] - d[0][0], d[-1][1] - d[0][1])
+            if both >= JOG_BUSY and u[0] * v[0] + u[1] * v[1] > 0 and (best is None or both > best[0]):
+                best = (both, j)
+        return best[1] if best else None
+
+    for k0 in sorted(short):
+        if k0 in done:
+            continue
+        chain, nodes = [k0], [g.edges[k0]["a"], g.edges[k0]["b"]]
+        for front in (False, True):
+            while True:
+                k, n = (chain[0], nodes[0]) if front else (chain[-1], nodes[-1])
+                j = onward(k, n)
+                m = g.other(j, n) if j is not None else None
+                if j is None or j in done or m in nodes:
+                    break
+                chain.insert(0, j) if front else chain.append(j)
+                nodes.insert(0, m) if front else nodes.append(m)
+        done.update(chain)
+        # the longest piece of the chain that jogs about one straight line
+        i = 0
+        while i < len(chain) - 1:
+            for j in range(len(chain), i + 1, -1):
+                part, at = chain[i:j], nodes[i:j + 1]
+                c = [p for k, n in zip(part, at) for p in g.coords_from(k, n)]
+                A, B = g.pos[at[0]], g.pos[at[-1]]
+                line, L = LineString([A, B]), math.dist(A, B)
+                if L < 1 or shapely.distance(shapely.points(c), line).max() > JOG_SIDE or _turning(c)[1] < JOG_TURN:
+                    continue
+                t = [line.project(Point(g.pos[n])) for n in at]
+                if any(y - x < 5 for x, y in zip(t, t[1:])):
+                    continue
+                for n, d in list(zip(at, t))[1:-1]:
+                    to = line.interpolate(d).coords[0]
+                    dx, dy = to[0] - g.pos[n][0], to[1] - g.pos[n][1]
+                    reach = max(40.0, 1.6 * math.hypot(dx, dy))
+                    for k in g.adj[n] - set(part):
+                        p = g.coords_from(k, n)
+                        T, acc, out = min(reach, 0.6 * LineString(p).length), 0.0, []
+                        for a, b in zip([p[0], *p], p):
+                            acc += math.dist(a, b)
+                            w = 0.5 * (1 + math.cos(math.pi * acc / T)) if acc < T else 0.0
+                            out.append((b[0] + dx * w, b[1] + dy * w))
+                        out[0] = to
+                        if g.edges[k]["a"] == g.edges[k]["b"]:
+                            out[-1] = to
+                        g.edges[k]["c"] = out if g.edges[k]["a"] == n else out[::-1]
+                    g.pos[n] = to
+                for k in part:
+                    g.edges[k]["c"] = [g.pos[g.edges[k]["a"]], g.pos[g.edges[k]["b"]]]
+                moved += 1
+                i = j - 1
+                break
+            i += 1
+    return moved
+
+
 def _clean_poly_pts(pts, max_ang=135.0, max_arm=45.0):
     """Drop <0.5 m near-duplicate vertices, <1 deg collinear vertices (<20 m), and sharp >135 deg zig-zag hooks."""
     pts = [tuple(p) for p in pts]
@@ -645,15 +770,18 @@ def main():
     stretches, duplicates, welded = merge_parallel_copies(g, mask=mask)
     opened, spikes = open_skinny_loops(g)
     ml_open, ml_drop = prune_micro_loops(g)
+    bays = fold_bays(g)
     comp_bridged2 = bridge_route_components(g, surface, max_gap=25000.0)
     if comp_bridged2:
         stretches2, duplicates2, welded2 = merge_parallel_copies(g, mask=mask)
         stretches, duplicates, welded = stretches + stretches2, duplicates + duplicates2, welded + welded2
     twins = drop_wrong_twins(g, surface)
+    print(f"bus bays drawn as one line: {bays}", flush=True)
     print(f"streets a route was drawn on beside its own: {', '.join(f'{s} ({m} m)' for s, m, _ in twins) or 'none'}", flush=True)
     stubs = prune_route_stubs(g, stops_by_slug)
     pruned_pts = prune_spikes(g)
     print(f"route stubs left by the repairs: {stubs} removed", flush=True)
+    print(f"freeway lines straightened through an interchange: {straighten_freeway(g, mask)}", flush=True)
     print(f"shared streets: {stretches} stretches and {duplicates} duplicate edges merged onto one "
           f"bundle, {welded} pieces welded; {opened + ml_open} more dead ends, {spikes + ml_drop} more spikes removed, "
           f"{comp_bridged2} post-merge gaps bridged, {pruned_pts} reversal/redundant vertices pruned", flush=True)

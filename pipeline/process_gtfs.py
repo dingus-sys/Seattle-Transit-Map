@@ -862,6 +862,18 @@ def live_ids(feeds=None):
     return routes, stops
 
 
+JUMP_M = 2500       # a straight piece of a bus shape at least this long is a jump, not a street ...
+JUMP_SHARE = 0.4    # ... and a shape made of them to this share is no path at all
+
+
+def is_path(coords):
+    """Whether a bus shape says where the bus drives. Kitsap's TA "task" trips are two stops joined by a
+    ruler, or a single point. A jump or two in a drawn path (Everett 18, 2.7 of 17 km; Island 412) is
+    fine: match_shapes finds the streets there. Dropping those left both routes off the map."""
+    seg = [math.hypot((b[0] - a[0]) * 75000, (b[1] - a[1]) * 111000) for a, b in zip(coords, coords[1:])]
+    return sum(seg) > 50 and sum(x for x in seg if x >= JUMP_M) < JUMP_SHARE * sum(seg)
+
+
 def cancel_closed_days(cal, cal_dates, dates):
     """calendar_dates.txt with every service taken off the days the agency says it is closed (config.CLOSED)."""
     rows = [{"service_id": sid, "date": ymd, "exception_type": "2"}
@@ -1028,11 +1040,7 @@ def main():
                 chosen.append((sid, n))
         geoms = [shapes[s] for s, _ in chosen if len(shapes[s]) > 1]
         if r.route_type == "3":
-            # a bus "shape" with a straight jump of kilometers isn't a path, just two stops joined
-            # by a ruler (Kitsap's TA "task" trips); such a route can't be drawn on the streets
-            seg = lambda a, b: math.hypot((b[0] - a[0]) * 75000, (b[1] - a[1]) * 111000)  # noqa: E731
-            geoms = [g for g in geoms if all(seg(a, b) < 2500 for a, b in zip(g, g[1:]))
-                     and sum(seg(a, b) for a, b in zip(g, g[1:])) > 50]  # and not a single point
+            geoms = [g for g in geoms if is_path(g)]
         if not geoms or not any(LineString(g).intersects(region) for g in geoms):
             continue
 
@@ -1266,9 +1274,10 @@ def main():
             if kind == "rail" and cats & {"link"}:
                 name = re.sub(r"\s+Station$", "", name)
             stn = stations.setdefault(key, {"id": slugify(f"{name}-{key}"), "name": name, "lon": plon, "lat": plat,
-                                            "kind": kind, "routes": set(), "stops": []})
+                                            "kind": kind, "routes": set(), "stops": [], "at": []})
             stn["routes"] |= {x for x in rl if cat_of[x] in rail_cats | {"ferry", "watertaxi"}}
             stn["stops"].append(sid)
+            stn["at"].append([round(lon, 6), round(lat, 6)])  # where that platform is, for walks to and from it
             bus = [x for x in rl if cat_of[x] not in rail_cats | {"ferry", "watertaxi"}]
             if not bus:
                 continue
@@ -1306,6 +1315,7 @@ def main():
         if k in merged:
             merged[k]["routes"] |= st_["routes"]
             merged[k]["stops"] += st_["stops"]
+            merged[k]["at"] += st_["at"]
         else:
             merged[k] = st_
     out_stations = []
