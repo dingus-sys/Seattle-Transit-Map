@@ -100,7 +100,16 @@ CLOSED = {
 }
 # Days it runs shorter hours than its feed says, {feed key: {date: (first, last departure)}}, from the same
 # Monorail list: 12/24 "7:30AM - 6:00PM", 1/1 "10:00AM - 11:00PM". A later closing can't be made from the feed.
-SHORT_DAYS = {"mono": {"20261224": ("7:30", "18:00"), "20270101": ("10:00", "23:00")}}
+# A third part gives some routes an earlier last departure, by the feed's route id.
+#   kt       kitsaptransit.com/service/holiday-schedule: on Christmas Eve buses "complete trips that start before
+#            5:00 PM"; last fast ferries Kingston 3:25 PM, Southworth 3:55 PM, Bremerton 4:25 PM
+SHORT_DAYS = {"mono": {"20261224": ("7:30", "18:00"), "20270101": ("10:00", "23:00")},
+              "kt": {"20261224": ("0:00", "16:59", {"400": "16:25", "403": "16:25", "401": "15:25", "404": "15:25",
+                                                     "402": "15:55", "405": "15:55"})}}
+# Single routes that don't run on a day their feed says they do, {feed key: {date: [the feed's route ids]}}
+#   kcm      Metro's post of Dec 22, 2026: on Christmas Day "No service: ... the South Lake Union Streetcar"
+#            (100340; the feed gives it a full weekday)
+ROUTES_OFF = {"kcm": {"20261225": ["100340"]}}
 # These run every day of the year, by the timetable in their feeds
 EVERY_DAY = {"wsf", "amtrak"}
 
