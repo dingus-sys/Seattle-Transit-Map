@@ -4,6 +4,7 @@ Run: python3 -m unittest tools.test_bad_feed"""
 import contextlib
 import datetime as dt
 import io
+import json
 import os
 import sys
 import tempfile
@@ -72,8 +73,13 @@ class BadFeed(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
         self.good = os.path.join(self.dir, "good")
+        self.record = os.path.join(self.dir, "record.json")
 
-    def build(self, answer, key="small", mirror=None, run="1", keep=True):
+    def noted(self):
+        with open(self.record) as f:
+            return json.load(f)["small"]
+
+    def build(self, answer, key="small", mirror=None, run="1", keep=True, today=TODAY):
         """load_feeds on an empty cache, as on a new GitHub machine; only the last-good folder survives."""
         f = {"key": key, "url": URL, "agency": {"A": "small"}, "default": "small"}
         if mirror:
@@ -86,11 +92,12 @@ class BadFeed(unittest.TestCase):
             with open(dest, "wb") as out:
                 out.write(answers[url])
         cache = tempfile.mkdtemp(dir=self.dir, prefix=run)
-        env = {"TRANSIT_LAST_GOOD": self.good if keep else "", "FRESH_FEEDS": "1"}
+        env = {"TRANSIT_LAST_GOOD": self.good if keep else "", "FRESH_FEEDS": "1",
+               "TRANSIT_FEEDS_RECORD": self.record}
         said = io.StringIO()
         with unittest.mock.patch.object(pg, "FEED_DIR", cache), unittest.mock.patch.object(pg, "fetch", fetch), \
                 unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(said):
-            out, _ = pg.load_feeds([f], TODAY)
+            out, _ = pg.load_feeds([f], today)
         self.cache = cache
         return out, said.getvalue()
 
@@ -111,10 +118,73 @@ class BadFeed(unittest.TestCase):
                 with open(os.path.join(self.cache, "small.zip"), "rb") as f:
                     self.assertEqual(f.read(), good)  # the release checks read what was built from
 
-    def test_an_ended_last_good_copy_is_an_ended_timetable(self):
-        self.build(feed(end="20261224"))
-        with open(os.path.join(self.good, "small.zip"), "wb") as f:
+    def end_the_stored_copy(self, key):
+        self.build(feed(end="20261224"), key=key)
+        with open(os.path.join(self.good, f"{key}.zip"), "wb") as f:
             f.write(feed("20261101", "20261220"))
+
+    def test_an_outage_over_an_ended_copy_stops_the_build_for_a_required_agency(self):
+        self.end_the_stored_copy("kcm")
+        with self.assertRaisesRegex(RuntimeError, "run out"):
+            self.build(OSError("down"), key="kcm")
+
+    def test_a_cut_is_taken_after_three_days_of_the_same_feed(self):
+        self.build(feed())
+        small = feed(trips=3)
+        for day in range(3):
+            out, said = self.build(small, today=TODAY + dt.timedelta(days=day))
+            self.assertEqual(len(out["trips"]), 10, said)
+            self.assertEqual(self.noted()["cut"]["since"], TODAY.isoformat())
+            self.assertNotIn("own", self.noted())  # not taken, so not recorded as built from
+        out, said = self.build(small, today=TODAY + dt.timedelta(days=3))
+        self.assertEqual(len(out["trips"]), 3, said)
+        self.assertEqual(self.noted(), {"own": pg.content_hash(small)})
+        self.assertEqual(self.stored(), small)
+
+    def test_another_small_feed_starts_the_three_days_again(self):
+        self.build(feed())
+        self.build(feed(trips=3))
+        out, said = self.build(feed(trips=2), today=TODAY + dt.timedelta(days=3))
+        self.assertEqual(len(out["trips"]), 10, said)
+
+    def test_a_cut_the_mirror_shows_too_is_taken_at_once(self):
+        self.build(feed())
+        out, said = self.build(feed(trips=3), mirror=feed(trips=3))
+        self.assertEqual(len(out["trips"]), 3, said)
+        self.assertFalse(out["routes"].mirror.any())
+
+    def test_a_calendar_that_ends_early_beats_a_longer_stored_copy(self):
+        # the stored copy is busy only on weekdays from January; the new one, normal, ends Jan 1
+        week = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+        def two(end, later):
+            old, out = zipfile.ZipFile(io.BytesIO(feed(calendar=week + f"S,1,1,1,1,1,1,1,20261201,{end}\n" + later, trips=14))), io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                for n in old.namelist():
+                    z.writestr(n, "route_id,service_id,trip_id\n" + "".join(f"R,{'S' if i < 4 else 'B'},t{i}\n" for i in range(14))
+                               if n == "trips.txt" else old.read(n))
+            return out.getvalue()
+        self.build(two("20270301", "B,1,1,1,1,1,0,0,20270104,20270301\n"))
+        new = two("20270101", "")
+        out, said = self.build(new)
+        self.assertEqual(self.noted(), {"own": pg.content_hash(new)}, said)
+
+    def test_the_record_names_only_what_was_taken_from_the_agency(self):
+        good = feed()
+        self.build(good)
+        self.assertEqual(self.noted(), {"own": pg.content_hash(good)})
+        self.build(OSError("down"))
+        self.assertEqual(self.noted(), {"stand_in": "last-good"})
+        self.build(OSError("down"), mirror=feed())
+        self.assertEqual(self.noted(), {})
+
+    def test_text_from_a_server_never_reaches_the_log(self):
+        self.build(feed())
+        _, said = self.build(OSError("x\n::error::from the server"), mirror=OSError("\n::add-mask::from the server"))
+        self.assertNotIn("from the server", said)
+        self.assertIn("OSError", said)
+
+    def test_an_ended_last_good_copy_of_an_optional_agency_is_an_ended_timetable(self):
+        self.end_the_stored_copy("small")
         out, said = self.build(OSError("down"))
         over = pg.ended_feeds(out["routes"], out["trips"], out["cal"], out.get("cal_dates"), TODAY)
         self.assertEqual(over["small"]["last"], "20261220", said)

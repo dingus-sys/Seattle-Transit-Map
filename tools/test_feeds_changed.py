@@ -14,13 +14,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feeds_changed as fc  # noqa: E402
 
 TODAY = dt.date(2026, 12, 24)
-FEEDS = [{"key": "a", "url": "A", "fallback": "A2"}, {"key": "b", "url": "B"}]
+FEEDS = [{"key": "a", "url": "A"}, {"key": "b", "url": "B"}, {"key": "wsf", "url": "W"}]
 
 
-def feed(text, year=2026):
+def feed(text, year=2026, info=None):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
         z.writestr(zipfile.ZipInfo("trips.txt", (year, 1, 1, 0, 0, 0)), text)
+        if info:
+            z.writestr("feed_info.txt", info)
     return b.getvalue()
 
 
@@ -30,10 +32,13 @@ class FeedsChanged(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.record = os.path.join(tmp.name, "record.json")
         self.data = os.path.join(tmp.name, "routes.json")
-        self.servers = {"A": feed("a"), "A2": feed("mirror"), "B": feed("b")}
+        self.servers = {"A": feed("a"), "B": feed("b", info="Dec 24"), "W": feed("w")}
         self.built(TODAY - dt.timedelta(days=1))
+        self.recorded({k: {"own": fc.content_hash(self.servers[u])} for k, u in (("a", "A"), ("b", "B"))})
+
+    def recorded(self, what):
         with open(self.record, "w") as f:
-            json.dump(self.ask()[2], f)
+            json.dump(what, f)
 
     def built(self, day):
         with open(self.data, "w") as f:
@@ -41,28 +46,32 @@ class FeedsChanged(unittest.TestCase):
 
     def get(self, url):
         if url not in self.servers:
-            raise OSError("::set-output name=x::from the server")
+            raise OSError("\n::set-output name=x::from the server")
         return self.servers[url]
 
-    def ask(self, **kw):
+    def ask(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            got = fc.decide(FEEDS, self.record, self.data, TODAY, self.get, **kw)
+            got = fc.decide(FEEDS, self.record, self.data, TODAY, self.get)
         self.assertNotIn("from the server", out.getvalue())
         return got
 
     def test_nothing_changed(self):
+        self.assertEqual(self.ask()[::2], (False, False))
+
+    def test_same_tables_zipped_again_or_only_feed_info_moved(self):
+        self.servers["B"] = feed("b", 2027, info="Dec 25")
         self.assertFalse(self.ask()[0])
 
-    def test_same_tables_zipped_again(self):
-        self.servers["B"] = feed("b", 2027)
+    def test_rolling_feeds_wait_for_the_week(self):
+        self.servers["W"] = feed("another day")
         self.assertFalse(self.ask()[0])
+        self.built(TODAY - dt.timedelta(days=7))
+        self.assertTrue(self.ask()[0])
 
     def test_one_feed_changed(self):
         self.servers["B"] = feed("b2")
-        build, why, _ = self.ask()
-        self.assertTrue(build)
-        self.assertEqual(why, "changed: b")
+        self.assertEqual(self.ask()[:2], (True, "changed: b"))
 
     def test_week_old_data(self):
         for days, want in ((6, False), (7, True), (-1, True)):
@@ -76,27 +85,15 @@ class FeedsChanged(unittest.TestCase):
         os.remove(self.record)
         self.assertTrue(self.ask()[0])
 
-    def test_outage_is_no_change(self):
-        del self.servers["A"], self.servers["B"]
-        build, _, state = self.ask()
-        self.assertFalse(build)
-        self.assertEqual(sorted(state["b"]), ["own"])  # kept for when the server is back
-
-    def test_not_a_zip_is_no_change(self):
+    def test_outage_and_maintenance_page_are_no_change(self):
+        del self.servers["A"]
         self.servers["B"] = b"<html>maintenance</html>"
         self.assertFalse(self.ask()[0])
 
-    def test_mirror_compared_with_mirror_then_own_again(self):
-        del self.servers["A"]
-        with open(self.record, "w") as f:
-            json.dump(self.ask()[2], f)  # a build made from the mirror
-        self.servers["A2"] = feed("mirror 2")
-        self.assertTrue(self.ask()[0])
-        self.servers["A"] = feed("a")
-        self.assertTrue(self.ask()[0])
-
-    def test_force(self):
-        self.assertTrue(self.ask(force=True)[0])
+    def test_a_stand_in_in_the_committed_record_is_said(self):
+        del self.servers["A"], self.servers["B"]
+        self.recorded({"a": {"stand_in": "last-good"}})
+        self.assertEqual(self.ask()[::2], (False, True))
 
 
 if __name__ == "__main__":
