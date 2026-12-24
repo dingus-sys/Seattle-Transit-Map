@@ -79,12 +79,12 @@ const real = (id, day) => {
   };
 };
 
-test('Sound Transit 547 shows both windows in the badge, tile and First / last row', () => {
+test('Sound Transit 547 shows its one stretch overnight in the badge, tile and First / last row', () => {
   const { badges, table, tiles } = real('sound-transit-547', 'weekday');
-  const windows = '4:50 AM – 5:20 AM and midnight – 4:30 AM';
+  const windows = 'Midnight – 5:20 AM';
   assert.equal(hours(badges), windows);
   assert.equal(word(tiles, /class="v sm">(.*?)<\/span>/), windows);
-  assert.match(table, /First \/ last<\/th><td>4:50\sAM – 5:20\sAM<br>midnight – 4:30\sAM<\/td>/);
+  assert.match(table, /First \/ last<\/th><td>Midnight – 5:20\sAM<\/td>/);
 });
 test('RapidRide E keeps 24 hours and the crescent icon', () => {
   const { badges, table } = real('metro-e-line', 'weekday');
@@ -133,6 +133,12 @@ test('a same-direction gap of exactly 2½ hours, including at midnight, rules ou
 test('a single midnight departure can be its own window', () => {
   const trips = [trip(5, 20), trip(6, 20), trip(24)];
   assert.equal(hours(fixture(trips, row(trips)).badges), '5:20 AM – 6:20 AM and midnight');
+});
+test('trips past midnight join the early ones only when the wait between them is short', () => {
+  const night = [trip(5), trip(6), trip(12), trip(13), trip(18), trip(25), trip(27)];
+  assert.equal(hours(fixture(night, row(night)).badges), '1:00 AM – 6:00 AM, 12:00 PM – 1:00 PM and 6:00 PM');
+  const apart = [trip(5), trip(6), trip(12), trip(25)];
+  assert.equal(hours(fixture(apart, row(apart)).badges), '5:00 AM – 6:00 AM, 12:00 PM and 1:00 AM');
 });
 test('a holiday shift with the same trip count loses the markers, but identical trips keep them', () => {
   const trips = [trip(10), trip(12)], weekday = row(trips, { mid: 180, mid_n: 2 });

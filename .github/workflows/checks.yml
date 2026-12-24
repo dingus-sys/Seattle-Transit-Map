@@ -65,6 +65,8 @@ jobs:
           node tools/test_stop_links.js      # a shared stop link opens the stop at its place, or says it is gone
           node tools/test_planner_inputs.js  # editing From or To drops the old trip; toolbar pages clear the address
           node tools/test_service_words.js   # "24 hours", "rush hour only", "all day", Today and NOW only where the timetable says so
+          node tools/test_station_cards.js     # station cards: every platform's departures, routes that board there, nearby transfers
+          node tools/test_loops_and_turns.js   # loops close, sharp turns stay near the street, small turnarounds stay drawn
           node tools/test_saved_stops.js     # a saved stop stays that stop when the agency renumbers
           node tools/test_dashed_routes.js
           node tools/test_ferry_labels.js
