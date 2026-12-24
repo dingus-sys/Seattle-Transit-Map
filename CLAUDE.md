@@ -193,7 +193,9 @@ closed bubble on a freeway within 40 m, a short edge that copies a two-edge path
 (`fold_triangles`: WTA 10/3/232 beside 15/331 in Bellingham), and twin junctions under 25 m apart
 that share their streets made one (`join_twins`: 4th Ave S and S Jackson St, where southbound buses
 jogged onto Jackson and back); then `prune_route_stubs` drops the dead-end route stubs the repairs
-leave (24/28/33/5/545 at Pioneer Square); `tools/check_parallel_copies.py` gates what is left against
+leave (24/28/33/5/545 at Pioneer Square); `fold_bays` draws a bus bay or a small turning circle that comes back along its own road as one line, and
+`straighten_freeway`, last, puts a freeway's junctions on one line through an interchange, undone where it would
+land on a ramp (Dec 24: that failed the gate in Bellevue and downtown); `tools/check_parallel_copies.py` gates what is left against
 `tools/parallel_known.json`. `tidy_junctions` also draws a shallow crossing of two rail lines as one
 point (Link and the BNSF tunnel at King Street shared 57 m)),
 then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site`.
