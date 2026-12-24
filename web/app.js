@@ -9881,14 +9881,14 @@
         }
       }
     };
-    raptorNet = { sched: SCHED, stopId, stopIx, lat, lon, hub, group, pats, stopPats, n, near, foot: new Map(), trips: new Map(), patOf: new Map() };
+    raptorNet = { sched: SCHED, stopId, stopIx, lat, lon, hub, group, pats, stopPats, n, near, foot: [[], []], trips: new Map(), patOf: new Map() };
     return raptorNet;
   }
 
   // walking transfers from a stop: [stop, seconds, metres, ...], cached
   function raptorFootpaths(net, s, maxWalkM) {
-    const key = s * 2 + (maxWalkM < TRANSFER_WALK_M ? 1 : 0);
-    let out = net.foot.get(key);
+    const cache = net.foot[maxWalkM < TRANSFER_WALK_M ? 1 : 0];
+    let out = cache[s];
     if (out) return out;
     const tmp = [];
     const seen = new Set([s]);
@@ -9911,7 +9911,7 @@
       });
     }
     out = Int32Array.from(tmp);
-    net.foot.set(key, out);
+    cache[s] = out;
     return out;
   }
 
@@ -9996,23 +9996,25 @@
     return filtered;
   }
 
-  // The trip of pattern pi that the vehicle of trip ft (pattern fpi) goes on as, per the agency's
-  // vehicle blocks (-1 if it doesn't): the rider stays aboard, no walk, no wait at a curb.
-  // the trips the vehicle of trip `ft` goes on as, once it has ended: [[pattern, trip index]]
-  function throughTrips(T, fpi, ft) {
-    const ftt = T.get(fpi), list = ftt && SCHED.thr ? SCHED.thr.get(fpi + "|" + ftt.raw[ft]) : null;
-    const out = [];
-    for (const [bp, bs] of list || []) {
+  // The run this vehicle continues as, if the timetable identifies one.
+  function throughTrip(T, fpi, ft, ftt) {
+    const cache = ((T.through ||= [])[fpi] ||= []);
+    if (cache[ft] !== undefined) return cache[ft];
+    const list = SCHED.thr?.get(fpi + "|" + ftt.raw[ft]);
+    let out = null;
+    if (list) for (const [bp, bs] of list) {
       const tt = T.get(bp);
       if (!tt) continue;
       // the same service day as the trip it follows (the lists hold yesterday's, today's and tomorrow's trips)
       const want = ftt.s0[ft] + (bs - ftt.raw[ft]);
       if (!tt.rawIx) { tt.rawIx = new Map(); for (let i = 0; i < tt.s0.length; i++) if (!tt.rawIx.has(tt.s0[i])) tt.rawIx.set(tt.s0[i], i); }
       const j = tt.rawIx.get(want);
-      if (j != null) out.push([bp, j]);
+      if (j == null) continue;
+      // If runs start together and split later, we can't tell which one continues.
+      if (out) return cache[ft] = null;
+      out = [bp, j];
     }
-    // two buses that start together at one stop and part afterwards (Kitsap 104: 105 and 108): nobody can say which one this is
-    return out.length > 1 ? [] : out;
+    return cache[ft] = out;
   }
 
   // seconds a change at stop s from one pattern's route to another's takes: the planner's own two
@@ -10054,38 +10056,62 @@
   // shares of the trip, a few hundredths of a second off: a change of exactly two minutes still counts.
   function raptorEarliest({ s0, du }, f, t, first, end) {
     t -= 0.5;
-    let lo = first, hi = end;
+    if (first === end) return -1;
+    if (s0[first] + f * du[first] >= t) return first;
+    if (first + 1 === end || s0[end - 1] + f * du[end - 1] < t) return -1;
+    let lo = first + 1, hi = end - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (s0[m] + f * du[m] < t) lo = m + 1; else hi = m; }
     return lo < end ? lo : -1;
   }
 
   // One RAPTOR search. access: [[stop, walkSec, metres]], egress: Map(stop -> [walkSec, metres]).
-  function raptorSearch(net, T, access, egress, t0, { maxRides = RAPTOR_MAX_RIDES, maxWalkM = TRANSFER_WALK_M, banned = null } = {}) {
+  function raptorSearch(net, T, access, egress, t0, { maxRides = RAPTOR_MAX_RIDES, maxWalkM = TRANSFER_WALK_M, banned = null, scratch = {} } = {}) {
     const n = net.n, R = maxRides;
-    const arr = [], kind = [], setIn = [], pPat = [], pTrip = [], pBoard = [], pAlight = [], pFrom = [], pDist = [], pWalk = [];
-    const best = new Float64Array(n).fill(Infinity);
-    arr[0] = new Float64Array(n).fill(Infinity); kind[0] = new Int8Array(n); setIn[0] = new Int8Array(n).fill(-1);
+    const alloc = (rows, k, Type) => rows[k] ||= new Type(n);
+    const { arr, kind, setIn, pPat, pTrip, pBoard, pAlight, pFrom, pDist, pWalk } = scratch.rows ||= {
+      arr: [], kind: [], setIn: [], pPat: [], pTrip: [], pBoard: [], pAlight: [], pFrom: [], pDist: [], pWalk: [],
+    };
+    alloc(arr, 0, Float64Array).fill(Infinity);
+    alloc(kind, 0, Int8Array).fill(0);
+    alloc(setIn, 0, Int8Array).fill(-1);
     let marked = [];
     for (const [s, w] of access) {
       const a = t0 + w;
-      if (a < arr[0][s]) { arr[0][s] = a; best[s] = a; kind[0][s] = 3; setIn[0][s] = 0; marked.push(s); }
+      if (a < arr[0][s]) { arr[0][s] = a; kind[0][s] = 3; setIn[0][s] = 0; marked.push(s); }
     }
     const results = [];
     let target = Infinity;
-    const qpos = new Int32Array(net.pats.length).fill(-1);
+    const qpos = (scratch.qpos ||= new Int32Array(net.pats.length)).fill(-1);
+    const isMarked = scratch.isMarked ||= new Uint8Array(n);
+    const timetable = T.byPattern ||= Array.from({ length: net.pats.length }, (_, pi) => T.get(pi));
+    const foot = net.foot[maxWalkM < TRANSFER_WALK_M ? 1 : 0];
+    const egressEnds = scratch.egressEnds ||= new Map();
+    let lastEgress = egressEnds.get(egress);
+    if (!lastEgress) {
+      lastEgress = new Int32Array(net.pats.length).fill(-1);
+      for (const s of egress.keys()) {
+        const sp = net.stopPats[s];
+        for (let j = 0; j < sp.length; j += 2) lastEgress[sp[j]] = Math.max(lastEgress[sp[j]], sp[j + 1]);
+      }
+      egressEnds.set(egress, lastEgress);
+    }
     // vehicles a rider reached the end of the line on that go on as another route: pattern -> [{ trip, from }].
     // Kept apart from the stop's best arrival: another line getting there seconds earlier doesn't
     // put the rider off the vehicle (Dec 24: the 24 goes on as the 124, but the D Line was 3 s ahead)
     let stays = new Map();
     const pStay = [];
     for (let k = 1; k <= R && (marked.length || stays.size); k++) {
+      // On the last ride only stops that can reach the destination matter.
+      const lastRound = k + 1 > R;
       const staying = stays;
       stays = new Map();
-      const prevArr = arr[k - 1], prevKind = kind[k - 1], prevSet = setIn[k - 1];
-      const cur = arr[k] = prevArr.slice(), kd = kind[k] = prevKind.slice(), si = setIn[k] = prevSet.slice();
-      pPat[k] = new Int32Array(n); pTrip[k] = new Int32Array(n); pBoard[k] = new Int16Array(n); pAlight[k] = new Int16Array(n);
-      pFrom[k] = new Int32Array(n); pDist[k] = new Int32Array(n); pWalk[k] = new Int32Array(n);
-      pStay[k] = new Map();
+      const prevArr = arr[(k - 1) % 2], prevKind = kind[k - 1], prevSet = setIn[k - 1];
+      const cur = alloc(arr, k % 2, Float64Array), kd = alloc(kind, k, Int8Array), si = alloc(setIn, k, Int8Array);
+      cur.set(prevArr); kd.set(prevKind); si.set(prevSet);
+      alloc(pPat, k, Int32Array).fill(0); alloc(pTrip, k, Int32Array).fill(0);
+      alloc(pBoard, k, Int16Array).fill(0); alloc(pAlight, k, Int16Array).fill(0);
+      alloc(pFrom, k, Int32Array).fill(0); alloc(pDist, k, Int32Array).fill(0); alloc(pWalk, k, Int32Array).fill(0);
+      pStay[k] = [];
       const qlist = [];
       for (const s of marked) {
         const sp = net.stopPats[s];
@@ -10096,70 +10122,82 @@
       }
       for (const pi of staying.keys()) { if (qpos[pi] < 0) qlist.push(pi); qpos[pi] = 0; }
       const rideMarked = [];
-      const isMarked = new Uint8Array(n);
+      isMarked.fill(0);
       for (const pi of qlist) {
         const start = qpos[pi]; qpos[pi] = -1;
-        const pat = net.pats[pi], tt = T.get(pi);
+        if (lastRound && start >= lastEgress[pi]) continue;
+        const pat = net.pats[pi], tt = timetable[pi];
         if (!pat || !tt || (banned && banned.has(pat.route.id))) continue;
-        const st = pat.stops, f = pat.f, len = st.length, nbArr = pat.nb, naArr = pat.na;
+        const st = pat.stops, f = pat.f, len = st.length, nbArr = pat.nb, naArr = pat.na, dwell = pat.w;
+        const stopAt = lastRound ? lastEgress[pi] + 1 : len;
+        const { s0, du } = tt;
+        const continuing = staying.get(pi);
         const ends = tt.rangeEnds ||= raptorRangeEnds(tt, f[len - 1]);
         for (let range = 0; range < ends.length; range++) {
           const first = range === 0 ? 0 : ends[range - 1], end = ends[range];
           let trip = -1, boardPos = -1, aboard = null;
-          for (let pos = start; pos < len; pos++) {
+          for (let pos = start; pos < stopAt; pos++) {
             const s = st[pos];
             if (s < 0) continue;
+            const fraction = f[pos], dep = trip < 0 ? Infinity : s0[trip] + fraction * du[trip];
             if (trip >= 0) {
               // in when the vehicle arrives, not when it leaves (it may wait at the stop)
-              const a = tt.s0[trip] + f[pos] * tt.du[trip] - (pat.w ? pat.w[pos] || 0 : 0);
-              if (a < best[s] && a < target && !(naArr && naArr[pos])) {
-                cur[s] = a; best[s] = a; kd[s] = 1; si[s] = k;
+              const a = dep - (dwell ? dwell[pos] || 0 : 0);
+              if (a < cur[s] && a < target && !(naArr && naArr[pos]) && (!lastRound || egress.has(s))) {
+                cur[s] = a; kd[s] = 1; si[s] = k;
                 pPat[k][s] = pi; pTrip[k][s] = trip; pBoard[k][s] = boardPos; pAlight[k][s] = pos;
-                if (aboard) pStay[k].set(s, aboard); else pStay[k].delete(s);
+                pStay[k][s] = aboard;
                 if (!isMarked[s]) { isMarked[s] = 1; rideMarked.push(s); }
               }
-              if (pos === len - 1 && a < target) {
-                for (const [to, next] of throughTrips(T, pi, trip)) {
+              if (!lastRound && pos === len - 1 && a < target) {
+                const onward = throughTrip(T, pi, trip, tt);
+                if (onward) {
+                  const [to, next] = onward;
                   if (!stays.has(to)) stays.set(to, []);
                   stays.get(to).push({ trip: next, from: { pi, trip, b: boardPos, a: pos, aboard } });
                 }
               }
             }
-            if (pos === 0) {
-              for (const o of staying.get(pi) || []) {
-                if (o.trip >= first && o.trip < end && (trip < 0 || tt.s0[o.trip] < tt.s0[trip])) { trip = o.trip; boardPos = 0; aboard = o.from; }
+            if (pos === 0 && continuing) {
+              for (const o of continuing) {
+                if (o.trip >= first && o.trip < end && (trip < 0 || s0[o.trip] < s0[trip])) { trip = o.trip; boardPos = 0; aboard = o.from; }
               }
             }
             const pa = prevArr[s];
-            if (pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
+            if (trip === first || pa === Infinity || pos === len - 1 || (nbArr && nbArr[pos])) continue;
+            const currentDep = pos === 0 && continuing && trip >= 0 ? s0[trip] + fraction * du[trip] : dep;
+            // Only an earlier trip in this range can replace the one we're on.
+            const last = (trip < 0 ? end : trip) - 1;
+            const lastDep = s0[last] + fraction * du[last];
+            if (pa - 0.5 > lastDep) continue;
             // the way we got here decides the buffer: none from the street, two minutes (or the
             // agency's own longer minimum) for a change; a rider staying aboard was put on above
             let buffer = 0;
             const how = prevKind[s];
             if (how === 1 || how === 2) {
               buffer = MIN_TRANSFER_SEC;
-              if (trip >= 0 && pa + buffer - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue; // a longer change misses it too
+              if (pa + buffer - 0.5 > lastDep) continue;
               const r0 = prevSet[s];
               const viaStop = how === 1 ? s : pFrom[r0]?.[s];
               const fromPat = viaStop >= 0 ? net.pats[pPat[r0][viaStop]] : null;
               if (fromPat) buffer = minTransferSec(net, fromPat, pat, s);
             }
             const need = pa + buffer;
-            if (trip >= 0 && need - 0.5 > tt.s0[trip] + f[pos] * tt.du[trip]) continue;
-            const t2 = raptorEarliest(tt, f[pos], need, first, end);
-            if (t2 >= 0 && (trip < 0 || tt.s0[t2] + f[pos] * tt.du[t2] < tt.s0[trip] + f[pos] * tt.du[trip])) { trip = t2; boardPos = pos; aboard = null; }
+            if (need - 0.5 > lastDep) continue;
+            const t2 = last === first ? first : raptorEarliest(tt, fraction, need, first, last + 1);
+            if (t2 >= 0 && (trip < 0 || s0[t2] + fraction * du[t2] < currentDep)) { trip = t2; boardPos = pos; aboard = null; }
           }
         }
       }
       // walking transfers from every stop a vehicle just reached (from the ride arrivals as
       // they stood before any walk, so a walk never starts from another walk)
       const walkMarked = [], rideArr = rideMarked.map((s) => cur[s]);
-      for (let i = 0; i < rideMarked.length; i++) {
-        const s = rideMarked[i], fp = raptorFootpaths(net, s, maxWalkM);
+      if (!lastRound) for (let i = 0; i < rideMarked.length; i++) {
+        const s = rideMarked[i], fp = foot[s] || raptorFootpaths(net, s, maxWalkM);
         for (let j = 0; j < fp.length; j += 3) {
           const q = fp[j], a = rideArr[i] + fp[j + 1];
-          if (a < best[q] && a < target) {
-            cur[q] = a; best[q] = a; kd[q] = 2; si[q] = k; pFrom[k][q] = s; pDist[k][q] = fp[j + 2]; pWalk[k][q] = fp[j + 1];
+          if (a < cur[q] && a < target) {
+            cur[q] = a; kd[q] = 2; si[q] = k; pFrom[k][q] = s; pDist[k][q] = fp[j + 2]; pWalk[k][q] = fp[j + 1];
             if (!isMarked[q]) { isMarked[q] = 1; walkMarked.push(q); }
           }
         }
@@ -10193,7 +10231,7 @@
         legs.unshift(leg);
         r = r0 - 1;
         // back through the vehicles this one was before, to the stop the rider got on at
-        for (let from = pStay[r0].get(s); from; from = from.aboard) { legs.unshift(leg = { pi: from.pi, trip: from.trip, b: from.b, a: from.a }); r--; }
+        for (let from = pStay[r0][s]; from; from = from.aboard) { legs.unshift(leg = { pi: from.pi, trip: from.trip, b: from.b, a: from.a }); r--; }
         s = net.pats[leg.pi].stops[leg.b];
       }
       return { k, arrival, accessStop, egressStop: stop, legs };
@@ -10248,8 +10286,9 @@
       const pat = net.pats[L.pi], tt = T.get(L.pi), sp = SCHED.patterns[L.pi];
       const depSec = tt.s0[L.trip] + pat.f[L.b] * tt.du[L.trip];
       const arrSec = tt.s0[L.trip] + pat.f[L.a] * tt.du[L.trip] - (pat.w ? pat.w[L.a] || 0 : 0);
-      const stayOn = !!prevL && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
-        && throughTrips(T, prevL.pi, prevL.trip).some(([pi, trip]) => pi === L.pi && trip === L.trip);
+      const onward = prevL && L.b === 0 && prevL.a === net.pats[prevL.pi].stops.length - 1
+        ? throughTrip(T, prevL.pi, prevL.trip, T.get(prevL.pi)) : null;
+      const stayOn = !!onward && onward[0] === L.pi && onward[1] === L.trip;
       if (stayOn) pendingWalk = null;
       prevL = L;
       const boardStop = stopIndex[sp.s[L.b]], alightStop = stopIndex[sp.s[L.a]];
@@ -10311,14 +10350,15 @@
     return [];
   }
 
-  function planTransitTrip(orig, dest, planningTime = pacificNow(), { quick = false } = {}) {
+  function planTransitTrip(orig, dest, planningTime = pacificNow(), { quick = false, shared = {} } = {}) {
     if (!orig || !dest) return null;
     // a point with no real coordinates (Infinity sent the stop search into an endless loop)
     if (![orig.lat, orig.lon, dest.lat, dest.lon].every(Number.isFinite) || !Number.isFinite(planningTime && planningTime.secs)) return null;
-    const directWalkDist = distMeters(orig.lat, orig.lon, dest.lat, dest.lon) * WALK_CIRCUITY;
+    const directWalkDist = shared.walkDist ??= distMeters(orig.lat, orig.lon, dest.lat, dest.lon) * WALK_CIRCUITY;
     const directWalkTime = Math.round(directWalkDist / WALK_MPM);
     const nowSecs = planningTime.secs;
-    const directWalk = directWalkDist <= WALK_ONLY_MAX_M && walkable(orig.lat, orig.lon, dest.lat, dest.lon) ? {
+    const canWalk = shared.canWalk ??= directWalkDist <= WALK_ONLY_MAX_M && walkable(orig.lat, orig.lon, dest.lat, dest.lon);
+    const directWalk = canWalk ? {
       type: "walk", dist: directWalkDist, totalDuration: directWalkTime, walkTotal: directWalkDist, rides: 0,
       planningTime, departSec: nowSecs, arrivalSec: nowSecs + directWalkTime * 60, tags: [],
     } : null;
@@ -10328,36 +10368,45 @@
     const T = withoutCancelledRuns(raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600), net, planningTime);
     const t0 = nowSecs;
 
+    const ends = (radii) => ({
+      access: raptorEnds(net, orig, radii),
+      egressMap: new Map(raptorEnds(net, dest, radii).map(([s, w, m]) => [s, [w, m]])),
+    });
+    const wide = shared.wide ||= ends([1000, 1800, 3500]);
+    // Later departures in different plans can start at the same time on the same timetable.
+    const searches = shared.searches ||= new Map();
+    const scratch = shared.scratch ||= {};
+    let byTime = searches.get(T);
+    if (!byTime) searches.set(T, byTime = new Map());
+    const search = (t) => {
+      let res = byTime.get(t);
+      if (!res) byTime.set(t, res = raptorSearch(net, T, wide.access, wide.egressMap, t, { scratch }));
+      return res;
+    };
     const seen = new Map();
-    const take = (journeys, access, egressMap) => {
-      for (const j of journeys) {
-        const it = raptorItinerary(net, T, j, access, egressMap, t0, planningTime);
-        if (!it) continue;
+    const run = ({ access, egressMap }, opts) => {
+      if (!access.length || !egressMap.size) return [];
+      const res = opts ? raptorSearch(net, T, access, egressMap, t0, { ...opts, scratch }) : search(t0);
+      const its = res.map((j) => raptorItinerary(net, T, j, access, egressMap, t0, planningTime)).filter(Boolean);
+      for (const it of its) {
         // never suggest riding a few hundred metres when walking is quicker
         if (directWalk && it.arrivalSec >= directWalk.arrivalSec && it.walkTotal >= directWalk.dist * 0.6) continue;
         const old = seen.get(it.sig);
         if (!old || it.arrivalSec < old.arrivalSec) seen.set(it.sig, it);
       }
-    };
-    const run = (radii, opts = {}) => {
-      const access = raptorEnds(net, orig, radii), egressList = raptorEnds(net, dest, radii);
-      if (!access.length || !egressList.length) return [];
-      const egressMap = new Map(egressList.map(([s, w, m]) => [s, [w, m]]));
-      const res = raptorSearch(net, T, access, egressMap, t0, opts);
-      take(res, access, egressMap);
-      return res.map((j) => raptorItinerary(net, T, j, access, egressMap, t0, planningTime)).filter(Boolean);
+      return its;
     };
     // 1. the full search: every trip, any reasonable walk
-    const main = run([1000, 1800, 3500]);
+    const main = run(wide);
     // 2. least walking: only stops close by, no walking between stops
-    if (!quick) run([450, 800, 1500], { maxWalkM: 0 });
+    if (!quick) run(shared.narrow ||= ends([450, 800, 1500]), { maxWalkM: 0 });
     // 3. another way: leave out the route the fastest trip rides longest
     const fastest = main.slice().sort((a, b) => a.arrivalSec - b.arrivalSec)[0];
     if (fastest && !quick) {
       const legs = fastest.type === "direct" ? [{ route: fastest.route, rideTime: fastest.rideTime }]
         : fastest.type === "transfer" ? [{ route: fastest.r1, rideTime: fastest.ride1 }, { route: fastest.r2, rideTime: fastest.ride2 }] : fastest.legs;
       const longest = legs.slice().sort((a, b) => b.rideTime - a.rideTime)[0];
-      if (longest) run([1000, 1800, 3500], { banned: new Set([longest.route.id]) });
+      if (longest) run(wide, { banned: new Set([longest.route.id]) });
     }
 
     // 4. Later departures (a light range search): from just after the fastest trip leaves, again.
@@ -10365,11 +10414,10 @@
     // leaving early), and the next couple of departures are offered too.
     const first = [...seen.values()].sort((a, b) => a.arrivalSec - b.arrivalSec)[0];
     if (first && !quick && first.departSec - nowSecs < 3 * 3600) {
-      const access = raptorEnds(net, orig, [1000, 1800, 3500]), egressList = raptorEnds(net, dest, [1000, 1800, 3500]);
-      const egressMap = new Map(egressList.map(([s, w, m]) => [s, [w, m]]));
+      const { access, egressMap } = wide;
       let from = first, later = 0;
       for (let i = 0; i < 7 && from && later < 2; i++) {
-        const res = raptorSearch(net, T, access, egressMap, from.schedTrip.depSec - from.walk1Time * 60 + 60);
+        const res = search(from.schedTrip.depSec - from.walk1Time * 60 + 60);
         const its = res.map((j) => raptorItinerary(net, T, j, access, egressMap, t0, planningTime)).filter(Boolean)
           .sort((a, b) => a.arrivalSec - b.arrivalSec);
         const next = its.find((it) => it.departSec > from.departSec);
@@ -10381,7 +10429,7 @@
     }
 
     // no stop within reach of one end: say which, rather than blame the time of day
-    const noStopsAt = !raptorEnds(net, orig, [3500]).length ? "origin" : !raptorEnds(net, dest, [3500]).length ? "destination" : null;
+    const noStopsAt = !wide.access.length ? "origin" : !wide.egressMap.size ? "destination" : null;
     let options = [...seen.values()];
     // Keep only trips not beaten on every count by another (arrivals a minute apart count as
     // the same; leaving later for the same arrival is better).
@@ -10432,8 +10480,9 @@
     const nowSec = requested.date instanceof Date ? requested.secs + (Date.now() - requested.date.getTime()) / 1000 : -Infinity;
     const at = (secs) => ({ ...requested, secs, date: requested.date instanceof Date ? new Date(requested.date.getTime() + (secs - requested.secs) * 1000) : requested.date });
     let walk = null;
+    const shared = {};
     const firstArrival = (t) => {
-      const plan = planTransitTrip(orig, dest, at(t), { quick: true });
+      const plan = planTransitTrip(orig, dest, at(t), { quick: true, shared });
       if (plan && plan.directWalk && !walk && deadline - plan.directWalk.totalDuration * 60 >= nowSec - 30) walk = { ...plan.directWalk, departSec: deadline - plan.directWalk.totalDuration * 60, arrivalSec: deadline };
       const opts = (plan && plan.options) || [];
       return opts.length ? Math.min(...opts.map((o) => o.arrivalSec)) : Infinity;
@@ -10451,7 +10500,7 @@
     }
     const keep = new Map();
     for (const back of [0, 20 * 60, 50 * 60]) {
-      const plan = planTransitTrip(orig, dest, at(Math.max(lo - back, nowSec)));
+      const plan = planTransitTrip(orig, dest, at(Math.max(lo - back, nowSec)), { shared });
       for (const o of (plan && plan.options) || []) {
         if (o.arrivalSec > deadline + 30) continue;
         const key = o.sig.split("#")[0].replace(/@[^|]*/g, ""), old = keep.get(key);
