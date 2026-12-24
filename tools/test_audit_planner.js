@@ -204,6 +204,13 @@ test('raptorSearch keeps direct ride egress when same-round footpath improves ar
     `expected round-1 direct ride to s2 even when s1->s2 footpath beat b at s2; got ${JSON.stringify(raw)}`);
 });
 
+test('two buses of one line two minutes apart are both listed; one bus passing twice is not', () => {
+  const rows = (world) => planner(world, 8 * H).nextDepartures(['s0'], 9).map((d) => d.t);
+  assert.deepEqual(rows(base({ days: { weekday: [[0, 8 * H + 600, 1200], [0, 8 * H + 720, 1200], [0, 8 * H + 730, 1200]], prev: [] } })), [600, 720]);
+  // a loop: s0 again 100 s into the same trip
+  const loop = base({ patterns: [{ r: 0, s: ['s0', 's2', 's0', 's1'], f: [0, 0.05, 0.1, 1] }], days: { weekday: [[0, 8 * H + 600, 1000]], prev: [] } });
+  assert.deepEqual(rows(loop), [600]);
+});
 test('nextDepartures finds post-midnight next-day departures at 23:30 PM', () => {
   const fridayNight = new Date('2026-12-19T07:30:00Z'); // 23:30 PST Friday
   const world = {

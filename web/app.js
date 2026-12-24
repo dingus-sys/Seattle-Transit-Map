@@ -4604,17 +4604,20 @@
             if (!r) continue;
             const to = p.s[p.s.length - 1], toName = patternDest(p);
             const dt = schedInstant(now, absSec);
-            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName });
+            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName, at: p.s[i], trip: pi + "|" + (s0 - off) });
           }
         }
       }
     }
-    // the same bus listed twice (overlapping service calendars, twin patterns): keep one
+    // the same bus listed twice (overlapping service calendars, twin patterns, a loop that passes the
+    // stop again, the two platforms of a G Line stop): keep one. Another bus of the line at the same
+    // platform a minute or more later is a departure of its own (two 4s at Boston St, 10:10 and 10:12)
     out.sort((a, b) => a.t - b.t);
     const last = new Map(), res = [];
     for (const d of out) {
-      if (last.has(d.key) && d.t - last.get(d.key) < 150) continue;
-      last.set(d.key, d.t);
+      const was = last.get(d.key);
+      if (was && d.t - was.t < 150 && !(d.t - was.t >= 59 && d.at === was.at && d.trip !== was.trip)) continue;
+      last.set(d.key, d);
       res.push(d);
       if (res.length >= limit) break;
     }
