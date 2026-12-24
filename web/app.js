@@ -81,13 +81,13 @@
   };
   const LINE = {
     light: {
-      link: "#173d7a", link1: "#28813f", link2: "#007cad", linkT: "#f18b21", sounder: "#4b5563", streetcar: "#ec532b", monorail: "#8a8f98", rapidride: "#c8102e",
+      link: "#173d7a", link1: "#28813f", link2: "#007cad", linkT: "#f18b21", sounder: "#4b5563", streetcar: "#d95a00", monorail: "#8a8f98", rapidride: "#c8102e",
       swift: "#c8102e", swiftOR: "#d65d39", swiftBL: "#2c68f6", swiftGN: "#4ca830", frequent: "#1d4ed8", local: "#3668c2", peak: "#1b5bb0", shuttle: "#3668c2",
       dart: "#b83280", watertaxi: "#0d768a", ferry: "#007b5f", wsf: "#007b5f",
       soundtransit: "#173d7a",
     },
     dark: {
-      link: "#86a8f2", link1: "#3fa35a", link2: "#1f9bd1", linkT: "#f18b21", sounder: "#a3acb9", streetcar: "#ff6a42", monorail: "#b5bac2", rapidride: "#ff5468",
+      link: "#86a8f2", link1: "#3fa35a", link2: "#1f9bd1", linkT: "#f18b21", sounder: "#a3acb9", streetcar: "#ff8c1a", monorail: "#b5bac2", rapidride: "#ff5468",
       swift: "#ff5468", swiftOR: "#f07650", swiftBL: "#5b8dff", swiftGN: "#50b234", frequent: "#3b82f6", local: "#93c5fd", peak: "#70a6f2", shuttle: "#93c5fd",
       dart: "#f472b6", watertaxi: "#2bb0c9", ferry: "#26a880", wsf: "#26a880",
       soundtransit: "#86a8f2",
@@ -389,13 +389,13 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   // "1 stop", "2 stops": every count in a sentence goes through this
   const nWord = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
+  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : r && r.cat === "streetcar" && th === "light" ? "#ffffff" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
   const isRound = (r) => !!r && (r.cat === "link" || r.cat === "streetcar");
   const isIconTag = (r) => !!r && r.cat === "streetcar";
   // the streetcar seen from the front (body with its window and two lamps cut out, and the rail under it)
-  const CAR_PATH = "M9 3.5h6a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3ZM9.2 5.6a1 1 0 0 0-1 1V11a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1V6.6a1 1 0 0 0-1-1ZM9.6 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM14.4 14.2a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM7.6 19.9h8.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Z";
+  const CAR_PATH = "M8.2 2h7.6a3.7 3.7 0 0 1 3.7 3.7v9.1a3.7 3.7 0 0 1-3.7 3.7H8.2a3.7 3.7 0 0 1-3.7-3.7V5.7A3.7 3.7 0 0 1 8.2 2ZM8.7 5a1.2 1.2 0 0 0-1.2 1.2v3.9a1.2 1.2 0 0 0 1.2 1.2h6.6a1.2 1.2 0 0 0 1.2-1.2V6.2A1.2 1.2 0 0 0 15.3 5ZM8.9 13.4a1.45 1.45 0 1 0 0 2.9a1.45 1.45 0 1 0 0-2.9ZM15.1 13.4a1.45 1.45 0 1 0 0 2.9a1.45 1.45 0 1 0 0-2.9ZM6.6 19.8h10.8a1.1 1.1 0 0 1 0 2.2H6.6a1.1 1.1 0 0 1 0-2.2Z";
   const carSVG = () => `<svg class="bt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CAR_PATH}"/></svg>`;
   const shortLabel = (r) => {
     if (r.cat === "watertaxi") return /Vashon/.test(r.short) ? "Vashon Water Taxi" : "Water Taxi";
