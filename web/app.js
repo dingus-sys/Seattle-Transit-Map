@@ -465,9 +465,12 @@
       const trips = (ri != null ? (SCHED.days[at.day] || []).filter(([pi]) => SCHED.patterns[pi]?.r === ri) : []);
       if (!trips.length) return { active: false, dayKey: realKey, dayName, trips: 0, mid: null, mid_n: 0, am: null, am_n: 0, pm: null, pm_n: 0, eve: null, eve_n: 0, first: "", last: "", span_h: 0, exact: true };
       const baseSched = !routeSpecial && r.sched?.[baseKey];
-      if (baseSched) return { ...baseSched, active: true, dayKey: realKey, dayName, exact: true };
-      const sorted = trips.slice().sort((a, b) => a[1] - b[1]);
-      const starts = sorted.map((t) => t[1]);
+      if (baseSched && (at.prevSpan ?? 86400) === 86400 && (at.nextSpan ?? 86400) === 86400) return { ...baseSched, active: true, dayKey: realKey, dayName, exact: true };
+      const starts = trips.map((t) => t[1]).sort((a, b) => a - b);
+      const firstS = starts[0], lastS = starts[starts.length - 1];
+      const first = CLOCK.format(new Date(dtBase.getTime() + (firstS - at.secs) * 1000));
+      const last = CLOCK.format(new Date(dtBase.getTime() + (lastS - at.secs) * 1000));
+      if (baseSched) return { ...baseSched, active: true, dayKey: realKey, dayName, exact: true, first, last };
       const winHeadway = (h0, h1) => {
         const c = periodDepartures(trips, h0, h1);
         return [c ? Math.round((h1 - h0) * 60 / c) : null, c];
@@ -476,12 +479,9 @@
       const [mid, mid_n] = winHeadway(9, 15);
       const [pm, pm_n] = winHeadway(15, 18);
       const [eve, eve_n] = winHeadway(18, 22);
-      const firstS = starts[0], lastS = starts[starts.length - 1];
       return {
         active: true, dayKey: realKey, dayName, trips: starts.length,
-        am, am_n, mid, mid_n, pm, pm_n, eve, eve_n,
-        first: CLOCK.format(new Date(dtBase.getTime() + (firstS - at.secs) * 1000)),
-        last: CLOCK.format(new Date(dtBase.getTime() + (lastS - at.secs) * 1000)),
+        am, am_n, mid, mid_n, pm, pm_n, eve, eve_n, first, last,
         span_h: (lastS - firstS) / 3600, exact: true,
       };
     }
@@ -2533,7 +2533,10 @@
                 e.trip = true;
                 return sub((h, x) => {
                   if (h === 1 && x === 2) { e.tripId = str(); return true; }
+                  if (h === 2 && x === 2) { e.tripTime = str(); return true; }
+                  if (h === 3 && x === 2) { e.tripDate = str(); return true; }
                   if (h === 5 && x === 2) { const route = str(); e.route ||= route; return true; }
+                  if (h === 6 && x === 0) { const dir = vi() + 1; e.dir ||= dir; return true; }
                   return false;
                 });
               }
@@ -2607,7 +2610,7 @@
     const cancel = effect === EFFECT.NO_SERVICE || CANCEL.test(text);
     const tripIds = new Set(ents.filter((e) => e.trip).map((e) => e.tripId || "?"));
     const times = [];
-    const timeRe = /\b(\d{1,2}):(\d{2})\s*([ap])\.?\s?m\b\.?(?:\s+(?:from|departing|leaving)\s+([^()\n.;,]+?(?:\s*&\s*[^()\n.;,]+?)?)(?=\s*\(|\s+(?:is|are|will|has|to|toward)\b|[.;,\n]|$))?/gi;
+    const timeRe = /\b(\d{1,2}):(\d{2})\s*([ap])\.?\s?m\b\.?(?:\s+(?:from|departing|leaving)\s+([^()\n.;,]+?(?:\s*&\s*[^()\n.;,]+?)?)(?=\s*\(|\s+(?:is|are|will|has|to|toward|cancel+ed)\b|[.;,\n]|$))?/gi;
     let m;
     while ((m = timeRe.exec(text))) {
       const h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0);
@@ -2680,9 +2683,11 @@
       const live = !a.periods.length || a.periods.some((q) => (!q.s || q.s <= now + 3600) && (!q.e || q.e >= now));
       if (!live) continue;
       const routes = new Set(), stops = new Set(), wholeRoutes = new Set(), pairs = new Map(); // pairs: stop → the routes named with it
+      const selectors = new Map();
       let agencyWide = !a.ents.length;
       for (const e of a.ents) {
         const ag = e.agency && e.agency !== "0" ? e.agency : feedAgency;
+        selectors.set(JSON.stringify([ag, e.route, e.dir, e.tripId, e.tripDate, e.tripTime]), e);
         if (e.agency && !e.route && !e.stop && !e.trip) agencyWide = true;
         // a notice naming a route AND a stop, a trip or a direction is about that part of it, not the whole route
         if (e.route) { const r = RTMAP.get(`${ag}_${e.route}`); if (r) { routes.add(r.id); if (!e.trip && !e.stop && !e.dir) wholeRoutes.add(r.id); } }
@@ -2702,7 +2707,8 @@
       const scope = alertScope(a.ents, a.effect, title, desc);
       out.push({ id: `${feedAgency}:${a.id || title}`, agency: feedAgency, title, desc, url: /^https?:/i.test(a.url) ? a.url : "",
         level: alertLevel(title + " " + desc, a.effect, scope), scope, start: isFinite(start) ? start : 0, end, routes, stops, wholeRoutes, pairs,
-        periods: a.periods.map((q) => [q.s || 0, q.e || 0]), agencyWide: agencyWide && !routes.size && !stops.size });
+        periods: a.periods.map((q) => [q.s || 0, q.e || 0]), agencyWide: agencyWide && !routes.size && !stops.size,
+        tripSelector: !agencyWide && selectors.size === 1 && a.effect !== EFFECT.DETOUR ? selectors.values().next().value : null });
     }
     return out;
   }
@@ -2874,7 +2880,8 @@
       if (!a.agencyWide && !a.routes.size && ![...a.stops].some((sid) => stopIndex[sid])) continue; // nothing on this map
       // identical notices (the same text, dates and agency family) merge; a different description,
       // time window or agency stays its own notice
-      const k = [a.title, a.desc, a.start, a.end].join("\u0001").toLowerCase().replace(/\s+/g, " ");
+      const k = [a.title, a.desc, a.start, a.end].join("\u0001").toLowerCase().replace(/\s+/g, " ")
+        + (tripCancellation(a) && a.tripSelector ? JSON.stringify(a.tripSelector) : ""); // the same words about two trips are two notices
       const prev = byText.get(k);
       if (prev) { if (a.wholeRoutes) { if (!prev.wholeRoutes) prev.wholeRoutes = new Set(); a.wholeRoutes.forEach((x) => prev.wholeRoutes.add(x)); } joinPairs(prev, a); a.routes.forEach((x) => prev.routes.add(x)); a.stops.forEach((x) => prev.stops.add(x)); prev.level = Math.max(prev.level, a.level); }
       else byText.set(k, a);
@@ -2883,7 +2890,7 @@
     // route in effect" once for a direction and once for its stops): one notice, with both details
     const byHead = new Map();
     for (const [k, a] of [...byText]) {
-      if (/\b(trip|sailing)s?\b/i.test(a.title)) continue;
+      if (tripCancellation(a) || /\b(trip|sailing)s?\b/i.test(a.title)) continue;
       const h = [a.agency, a.title.toLowerCase(), [...a.routes].sort(), a.scope?.kind, a.end].join("|"), first = byHead.get(h);
       if (!first) { byHead.set(h, a); continue; }
       if (a.desc && !first.desc.includes(a.desc)) first.desc = [first.desc, a.desc].filter(Boolean).join("\n\n");
@@ -2896,19 +2903,57 @@
       first.periods = first.periods?.length && a.periods?.length ? [...first.periods, ...a.periods] : [];
       byText.delete(k);
     }
-    alerts.list = [...byText.values()].sort((x, y) => (y.level - x.level) || (y.start - x.start));
-    indexAlerts();
+    const notices = [...byText.values()].sort((x, y) => (y.level - x.level) || (y.start - x.start));
+    indexAlerts(notices, now);
     alerts.got = Date.now();
     alerts.polling = false;
     onAlerts();
   }
-  function indexAlerts() {
+  function indexAlerts(notices, now) {
+    alerts.list = distinctAlertTrips(notices, now);
     alerts.byRoute = new Map(); alerts.byStop = new Map();
-    for (const a of alerts.list) {
+    for (const a of notices) {
       for (const id of a.routes) { if (!alerts.byRoute.has(id)) alerts.byRoute.set(id, []); alerts.byRoute.get(id).push(a); }
       for (const id of a.stops) { if (!alerts.byStop.has(id)) alerts.byStop.set(id, []); alerts.byStop.get(id).push(a); }
     }
     updateSnow();
+  }
+  // Keep the original notices in the route index so each can still cancel a departure in its own window.
+  function distinctAlertTrips(list, now = Date.now() / 1000) {
+    const seen = [], out = [];
+    const day = (t) => t && pacificAt(new Date(t * 1000)).ymd;
+    const dates = /\b(?:today|tomorrow|tonight|yesterday|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d+|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\b/g;
+    const direction = /\b(?:north|south|east|west)bound\b|\((?:nb|sb|eb|wb)\)|\b(?:to|toward)\s+(.+?)(?=\s+(?:scheduled|departing|leaving|is|cancel+ed)\b|[.,\n]|$)/g;
+    for (const a of list) {
+      const s = a.tripSelector, trips = a.scope?.trips;
+      const text = (a.title + "\n" + a.desc).toLowerCase();
+      if (!s?.route || a.routes.size !== 1 || !tripCancellation(a) || a.scope.n !== 1 || !alertActive(a, now)
+        || /\b(?:trips|sailings|departures|all routes|other trip)\b/.test(text) || /\b(?:detour|re-?rout)/i.test(a.title)
+        || new Set(trips.map(({ t, from }) => JSON.stringify([t, from.toLowerCase()]))).size > 1
+        || (!s.tripId && (trips.length !== 1 || !trips[0].from))) { out.push(a); continue; }
+      const head = a.title.toLowerCase().replace(/\s+(?:due to|because of|because)\b.*$/, "").replace(/[.!]+$/, "").replace(/\s+/g, " ");
+      const days = (a.periods?.length ? a.periods : [[a.start, a.end]]).map(([start, end]) => [day(start), day(end)]).sort();
+      const key = JSON.stringify([a.agency, s.agency && s.agency !== "0" ? s.agency : a.agency, [...a.routes], [...a.stops].sort(), days,
+        [...new Set(text.match(dates))].sort()]);
+      const dirs = [...new Set(head.match(direction))].sort().join("|");
+      const twin = ({ key: k, head: h, dirs: d, notice: b }) => {
+        const t = b.tripSelector;
+        if (k !== key || (s.dir && t.dir && s.dir !== t.dir) || (s.tripDate && t.tripDate && s.tripDate !== t.tripDate)
+          || (s.tripTime && t.tripTime && s.tripTime !== t.tripTime) || (dirs && d && dirs !== d)) return false;
+        return s.tripId && t.tripId ? s.tripId === t.tripId
+          : (head === h || (dirs && dirs === d)) && trips.length === 1 && b.scope.trips.length === 1 && trips[0].t === b.scope.trips[0].t
+            && trips[0].from && trips[0].from.toLowerCase() === b.scope.trips[0].from.toLowerCase();
+      };
+      const entry = { key, head, dirs, notice: a };
+      const match = seen.find((group) => group.entries.every(twin));
+      if (!match) { seen.push({ entries: [entry], at: out.length }); out.push(a); }
+      else {
+        match.entries.push(entry);
+        const best = out[match.at];
+        if (a.title.length + a.desc.length > best.title.length + best.desc.length) out[match.at] = a;
+      }
+    }
+    return out;
   }
   const routeAlerts = (id) => alerts.byRoute.get(id) || [];
   // which routes the current notices put on snow routing
@@ -3070,11 +3115,15 @@
     const f = normStop(from), n = normStop(stopName);
     return n.startsWith(f) || f.startsWith(n);
   }
-  function cancelledAt(r, stopName, sec) {
+  function cancelledAt(r, stopName, sec, atMs) {
     if (!r || sec == null || !alerts.byRoute) return null;
     // the notice has to hold when the bus leaves, not when the card is opened: at 11:55 PM, last night's
     // cancelled 12:00 AM trip isn't the one leaving in five minutes
-    const leaves = Date.now() / 1000 + ((sec - pacificNow().secs + 600) % 86400 + 86400) % 86400 - 600;
+    let leaves = atMs / 1000;
+    if (atMs == null) {
+      const now = pacificNow();
+      leaves = Date.now() / 1000 + ((sec - (now.wallSecs ?? now.secs) + 600) % 86400 + 86400) % 86400 - 600;
+    }
     for (const a of routeAlerts(r.id)) {
       if (!tripCancellation(a) || !alertActive(a, leaves)) continue;
       for (const x of a.scope.trips || []) {
@@ -3086,7 +3135,7 @@
   function stopAlerts(ids) {
     const seen = new Set(), out = [];
     for (const id of ids) for (const a of alerts.byStop.get(id) || []) if (!seen.has(a.id)) { seen.add(a.id); out.push(a); }
-    return out.sort((x, y) => y.level - x.level);
+    return distinctAlertTrips(out.sort((x, y) => y.level - x.level));
   }
   const LEVEL = [["notice", "Notice"], ["change", "Service change"], ["stop", "Disruption"]];
   const agencyName = (a) => ({ 1: "King County Metro", 40: "Sound Transit", 29: "Community Transit", 3: "Pierce Transit", 97: "Everett Transit",
@@ -3145,7 +3194,7 @@
   function fillRouteAlerts(r) {
     const box = $("#routeAlerts");
     if (!box) return;
-    const list = routeAlerts(r.id);
+    const list = distinctAlertTrips(routeAlerts(r.id));
     const nextHtml = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a, { routes: a.routes.size > 1 })).join("")}</ul>` : "";
     if (replacePreservingFocus(box, nextHtml,
       (el) => el.closest("[data-route]")?.dataset.route || el.closest(".alert")?.querySelector(".al-title")?.textContent,
@@ -3651,6 +3700,17 @@
     }
     return k;
   }
+  // GTFS seconds count from local noon minus 12 elapsed hours, even when midnight has a
+  // different offset. 20:00 UTC is noon or 1 PM in Seattle, away from either clock change.
+  const serviceStarts = new Map();
+  function serviceStart(y, m, d) {
+    const probe = Date.UTC(y, m - 1, d, 20);
+    if (!serviceStarts.has(probe)) {
+      const hour = +PT_FMT.formatToParts(new Date(probe)).find((p) => p.type === "hour").value;
+      serviceStarts.set(probe, probe - hour * 3600000);
+    }
+    return serviceStarts.get(probe);
+  }
   function pacificAt(date) {
     const at = date instanceof Date ? date : new Date();
     const parts = Object.fromEntries(PT_FMT.formatToParts(at).map((p) => [p.type, p.value]));
@@ -3658,7 +3718,13 @@
     const prevW = { Mon: "Sun", Tue: "Mon", Wed: "Tue", Thu: "Wed", Fri: "Thu", Sat: "Fri", Sun: "Sat" }[parts.weekday];
     const y = +parts.year, mo = +parts.month, d = +parts.day, ymd = ymdOf(y, mo, d);
     const day = schedDayKey(ymd, key(parts.weekday)), prev = schedDayKey(ymdOf(y, mo, d - 1), key(prevW));
-    return { day, prev, ymd, special: day[0] === "v", secs: (+parts.hour % 24) * 3600 + +parts.minute * 60 + +parts.second + at.getMilliseconds() / 1000, date: at };
+    const start = serviceStart(y, mo, d);
+    const wallSecs = (+parts.hour % 24) * 3600 + +parts.minute * 60 + +parts.second + at.getMilliseconds() / 1000;
+    return {
+      day, prev, ymd, special: day[0] === "v", date: at, wallSecs, secs: (at.getTime() - start) / 1000,
+      prevSpan: (start - serviceStart(y, mo, d - 1)) / 1000,
+      nextSpan: (serviceStart(y, mo, d + 1) - start) / 1000,
+    };
   }
   function pacificNow() {
     return pacificAt(new Date());
@@ -3760,7 +3826,7 @@
     if (!SCHED) return [];
     const nowS = Math.floor(Date.now() / 100); // 100 ms buckets: smooth glide, one computation per bucket
     if (estCache.at === nowS) return estCache.out;
-    const { day, prev, secs } = pacificNow(), out = [];
+    const now = pacificNow(), { day, prev, secs, prevSpan, nextSpan } = now, out = [];
     const add = (list, t, tag) => {
       if (!list) return;
       for (let j = 0; j < list.length; j++) {
@@ -3775,7 +3841,8 @@
       }
     };
     add(SCHED.days[day], secs, "e");
-    add(SCHED.days[prev], secs + 86400, "p"); // trips that started before midnight
+    add(SCHED.days[prev], secs + prevSpan, "p"); // trips of the previous service day
+    if (secs >= nextSpan) add(SCHED.days[planNextDay(now)], secs - nextSpan, "n");
     estCache = { at: nowS, out };
     return out;
   }
@@ -4623,6 +4690,17 @@
     return Math.round(raw);
   }
   const schedInstant = (now, sec) => new Date((now.date instanceof Date ? now.date.getTime() : Date.now()) + (sec - now.secs) * 1000);
+  function departureDays(now, windowS) {
+    const days = [[now.day, 0], [now.prev, now.prevSpan ?? 86400]];
+    const nextSpan = now.nextSpan ?? 86400;
+    if (now.secs + windowS > nextSpan && typeof planNextDay === "function") days.push([planNextDay(now), -nextSpan]);
+    return days;
+  }
+  function departureWallSec(now, sec, dt) {
+    return (now.prevSpan ?? 86400) === 86400 && (now.nextSpan ?? 86400) === 86400
+      ? ((Math.round(sec) % 86400) + 86400) % 86400
+      : pacificAt(dt).wallSecs;
+  }
   function stopDirectionLastClock(r, pat, stopIds, at = pacificNow()) {
     if (!SCHED || !DEP || !r || !stopIds || !stopIds.length) return null;
     const keys = [...new Set(stopIds.map((id) => stopIndex[id]?.key || id).filter(Boolean))];
@@ -4644,7 +4722,7 @@
   }
   function nextDepartures(keys, limit = 4, windowS = 5400, at = pacificNow(), closedPlatforms) {
     if (!SCHED || !DEP) return null;
-    const now = at, out = [];
+    const now = at, out = [], days = departureDays(now, windowS);
     for (const k of keys) {
       for (const [pi, i] of DEP.get(k) || []) {
         const p = SCHED.patterns[pi];
@@ -4652,8 +4730,6 @@
         // A station shares one lookup key across platforms. The pattern has the actual platform ID.
         if (closedPlatforms?.has(p.s[i])) continue;
         const isTp = isPatTimepoint(p, i);
-        const days = [[now.day, 0], [now.prev, 86400]];
-        if (now.secs + windowS > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
         for (const [day, off] of days) {
           for (const [s0, du] of (SCHED.byPat[day] && SCHED.byPat[day].get(pi)) || []) {
             const absSec = exactSchedSec(p, i, s0, du, off);
@@ -4663,7 +4739,7 @@
             if (!r) continue;
             const to = p.s[p.s.length - 1], toName = patternDest(p);
             const dt = schedInstant(now, absSec);
-            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: ((Math.round(absSec) % 86400) + 86400) % 86400, key: r.id + "|" + toName, at: p.s[i], trip: pi + "|" + (s0 - off) });
+            out.push({ t, r, to, toName, isTp, absSec, atMs: dt.getTime(), stopKey: k, clock: CLOCK.format(dt), secsOfDay: departureWallSec(now, absSec, dt), key: r.id + "|" + toName, at: p.s[i], trip: pi + "|" + (s0 - off) });
           }
         }
       }
@@ -4863,8 +4939,26 @@
       }
     }
     if (!told) return null;
-    // left more than half a minute ago: not a departure, and its timetable time isn't one either
-    const gone = all.filter((d) => d.at - now <= -30000 && d.sch > 0).map((d) => ({ r: d.r, schMs: d.sch, toName: d.toName }));
+    const departure = (d) => ({
+      t: (d.at - now) / 1000,
+      atMs: d.at,
+      schMs: d.sch || 0,
+      // the timetable time says which planned trip it is
+      s: d.sch ? (d.sch - now) / 1000 : null,
+      r: d.r,
+      toName: d.toName,
+      stopKey: d.stopKey,
+      live: d.live,
+      stale: !!d.stale,
+      reverted: !!d.reverted,
+      ageMin: d.ageMs ? Math.round(d.ageMs / 60000) : 0,
+      cancelled: !!d.cancelled,
+      occ: d.occ,
+      vid: d.vid,
+      noBus: !!d.noBus,
+    });
+    // Keep trips that already left for matching to their timetable, including early departures.
+    const gone = all.filter((d) => d.at - now <= -30000 && d.sch > 0).map(departure);
     all = all.filter((d) => d.at - now > -30000).sort((a, b) => a.at - b.at);
     // one bus listed at two platforms of the same station: keep one. Two trips of a route running
     // close together (a late bus with the next one behind it) are two buses: their timetable times differ
@@ -4873,24 +4967,7 @@
       if (kept.some((x) => x.r === d.r && d.at - x.at < 150000 && (x.trip && x.trip === d.trip
         || (x.toName === d.toName && !(x.sch && d.sch && Math.abs(x.sch - d.sch) >= 150000))))) continue;
       kept.push(d);
-      // s: when the timetable has this trip leaving, which says which planned trip it is
-      res.push({
-        t: (d.at - now) / 1000,
-        atMs: d.at,
-        schMs: d.sch || 0,
-        s: d.sch ? (d.sch - now) / 1000 : null,
-        r: d.r,
-        toName: d.toName,
-        stopKey: d.stopKey,
-        live: d.live,
-        stale: !!d.stale,
-        reverted: !!d.reverted,
-        ageMin: d.ageMs ? Math.round(d.ageMs / 60000) : 0,
-        cancelled: !!d.cancelled,
-        occ: d.occ,
-        vid: d.vid,
-        noBus: !!d.noBus,
-      });
+      res.push(departure(d));
       if (res.length >= limit) break;
     }
     res.gone = gone;
@@ -4976,8 +5053,8 @@
       const to = d.toName || placeName(d.to);
       const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
       const clock = d.clock || CLOCK.format(dt);
-      const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).secs / 60) * 60;
-      const cancelA = !d.live && cancelledAt(d.r, stopNameStr, secsDay);
+      const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).wallSecs / 60) * 60;
+      const cancelA = !d.live && cancelledAt(d.r, stopNameStr, secsDay, dt.getTime());
       const isCancelled = !!d.cancelled || !!cancelA;
       const isLive = !!d.live && !d.reverted && !isCancelled;
       const isEst = !isLive && !isCancelled && d.isTp === false;
@@ -5079,8 +5156,8 @@
         if (d.r.id !== r.id && d.r !== r) continue;
         if (!liveHeadsignFits(r, pat, d.toName)) continue;
         const dt = new Date(d.atMs || (Date.now() + d.t * 1000));
-        const secsDay = Math.round(pacificAt(dt).secs / 60) * 60;
-        const cancelAlert = (!d.live || d.cancelled) ? cancelledAt(r, stName, secsDay) : null;
+        const secsDay = Math.round(pacificAt(dt).wallSecs / 60) * 60;
+        const cancelAlert = (!d.live || d.cancelled) ? cancelledAt(r, stName, secsDay, dt.getTime()) : null;
         liveMatches.push({
           t: d.t,
           atMs: d.atMs,
@@ -5102,6 +5179,7 @@
     // 2. Scheduled departures from timetable (DEP & SCHED)
     const schedMatches = [];
     if (SCHED && DEP) {
+      const days = departureDays(now, 7200);
       for (const k of keys) {
         for (const [pi, i] of DEP.get(k) || []) {
           const p = SCHED.patterns[pi];
@@ -5112,16 +5190,14 @@
           if (!patternGoesTheWay(p, i, pat, stopIds)) continue;
           const toName = patternDest(p);
           const isTp = isPatTimepoint(p, i);
-          const days = [[now.day, 0], [now.prev, 86400]];
-          if (nowSecs + 7200 > 86400 && typeof planNextDay === "function") days.push([planNextDay(now), -86400]);
           for (const [day, off] of days) {
             for (const [s0, du] of (SCHED.byPat[day] && SCHED.byPat[day].get(pi)) || []) {
               const absSec = exactSchedSec(p, i, s0, du, off);
               const t = absSec - nowSecs;
               if (!(t >= -20 && t <= 7200)) continue; // within 2 hours
               const dt = schedInstant(now, absSec);
-              const secsDay = ((Math.round(absSec) % 86400) + 86400) % 86400;
-              const cancelAlert = cancelledAt(r, stName, secsDay);
+              const secsDay = departureWallSec(now, absSec, dt);
+              const cancelAlert = cancelledAt(r, stName, secsDay, dt.getTime());
               schedMatches.push({
                 t,
                 atMs: dt.getTime(),
@@ -7358,8 +7434,8 @@
       baseDiffers,
       trips: routeDayTrips(r, now.day),
       // the evening before's trips still to end; a night bus among them may not have left yet
-      running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - 86400 > now.secs),
-      onRoad: (SCHED.days[now.prev] || []).some((t) => mine(t) && t[1] - 86400 <= now.secs && t[1] + t[2] - 86400 > now.secs),
+      running: (SCHED.days[now.prev] || []).filter((t) => mine(t) && t[1] + t[2] - now.prevSpan > now.secs),
+      onRoad: (SCHED.days[now.prev] || []).some((t) => mine(t) && t[1] - now.prevSpan <= now.secs && t[1] + t[2] - now.prevSpan > now.secs),
     };
   }
 
@@ -8045,8 +8121,8 @@
       const rows = g.items.map((d) => {
         const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
         const clock = d.clock || CLOCK.format(dt);
-        const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).secs / 60) * 60;
-        const isCancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay));
+        const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).wallSecs / 60) * 60;
+        const isCancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay, dt.getTime()));
         const isLive = !!d.live && !d.reverted && !isCancelled;
         const isEst = !isLive && !isCancelled && d.isTp === false;
         const sourceText = isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin} min old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled";
@@ -9023,7 +9099,7 @@
     const p = Object.fromEntries(PT_FMT.formatToParts(new Date(Date.now() + plusMin * 60000)).map((x) => [x.type, x.value]));
     return new Date(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
   }
-  // the moment a Pacific wall-clock value names (DST-aware)
+  // The instant a Pacific wall-clock value names (picker and alerts). GTFS uses serviceStart.
   function wallToInstant(value) {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
     if (!m) return new Date(NaN);
@@ -9749,7 +9825,7 @@
     if (!SCHED || !DEP || !route || !boardStop || !alightStop) return null;
     const bk0 = boardStop.key || boardStop.id;
     const ak0 = alightStop.key || alightStop.id;
-    const cKey = `${route.id}|${bk0}|${ak0}|${earliestSec}|${day}`;
+    const cKey = `${route.id}|${bk0}|${ak0}|${earliestSec}|${day}|${prevDay}|${planningTime.ymd || ""}`;
     const cached = _ttCache.get(cKey);
     if (cached !== undefined) return cached;
 
@@ -9775,7 +9851,7 @@
         }
         if (j <= i) continue; // Must visit alight stop after board stop!
 
-        for (const [dayName, off] of [[day, 0], [prevDay, 86400]]) {
+        for (const [dayName, off] of [[day, 0], [prevDay, planningTime.prevSpan ?? 86400]]) {
           for (const [s0, du] of (SCHED.byPat[dayName] && SCHED.byPat[dayName].get(pi)) || []) {
             const depTimeSec = exactSchedSec(p, i, s0, du, off);
             if (depTimeSec >= earliestSec - 30) {
@@ -9917,12 +9993,12 @@
 
   // The timetable for one service day, per pattern, sorted by departure: trips still running
   // after midnight from the day before, the day itself, and the next morning (for late searches).
-  function raptorTrips(net, day, prev, next, from = 0) {
+  function raptorTrips(net, day, prev, next, from = 0, { prevSpan = 86400, nextSpan = 86400 } = {}) {
     // "from": the earliest second (on the planned day's clock, negative = the evening before) that
     // matters, so an Arrive-by search reaching back before midnight still has the previous day's
     // trips that ended before it
     from = Math.min(0, Math.floor(from / 3600) * 3600);
-    const key = `${day}|${prev}|${next}|${from}`;
+    const key = `${day}|${prev}|${next}|${from}|${prevSpan}|${nextSpan}`;
     let T = net.trips.get(key);
     if (T) return T;
     const lists = new Map();
@@ -9935,9 +10011,9 @@
         a.push(s0 + off, du, s0);
       }
     };
-    add(SCHED.days[prev], -86400, true);
+    add(SCHED.days[prev], -prevSpan, true);
     add(SCHED.days[day], 0, false);
-    if (next) add(SCHED.days[next], 86400, false);
+    if (next) add(SCHED.days[next], nextSpan, false);
     T = new Map();
     for (const [pi, a] of lists) {
       const order = [];
@@ -9958,6 +10034,8 @@
     const today = pacificNow().ymd;
     const ymd = planningTime.ymd;
     const midnight = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6));
+    const start = planningTime.prevSpan != null ? planningTime.date.getTime() - planningTime.secs * 1000 : null;
+    const clockChange = (planningTime.prevSpan ?? 86400) !== 86400 || (planningTime.nextSpan ?? 86400) !== 86400;
     let filtered = T;
     const cut = new Map(); // route → suspended now, as its card says
     const suspended = (r) => { if (!cut.has(r.id)) cut.set(r.id, isRouteSuspended(r)); return cut.get(r.id); };
@@ -9978,12 +10056,13 @@
       }
       const out = ymd === today && suspended(pat.route) ? routeAlerts(pat.route.id).filter((a) => takesRouteOut(a, pat.route)) : [];
       if (!matches.length && !out.length) continue;
-      const at = (sec) => wallToInstant(new Date(midnight + sec * 1000).toISOString()).getTime() / 1000 + (sec % 60 + 60) % 60;
+      const at = (sec) => start != null ? start / 1000 + sec
+        : wallToInstant(new Date(midnight + sec * 1000).toISOString()).getTime() / 1000 + (sec % 60 + 60) % 60;
       const kept = tt.s0.map((_, i) => i).filter((i) => !out.some((a) => [0, 0.25, 0.5, 0.75, 1].some((f) => alertActive(a, at(tt.s0[i] + f * tt.du[i])))) && !matches.some(({ a, time, fraction }) => {
         const sec = tt.s0[i] + fraction * tt.du[i];
-        if (!cancellationTimeMatches(time, sec)) return false;
-        const wall = new Date(midnight + sec * 1000).toISOString();
-        if (!a.start && !a.end) return wall.slice(0, 10).replaceAll("-", "") === today;
+        const wall = clockChange ? pacificAt(new Date(at(sec) * 1000)) : null;
+        if (!cancellationTimeMatches(time, wall?.wallSecs ?? sec)) return false;
+        if (!a.start && !a.end) return (wall?.ymd ?? new Date(midnight + sec * 1000).toISOString().slice(0, 10).replaceAll("-", "")) === today;
         return alertActive(a, at(sec));
       }));
       if (kept.length === tt.s0.length) continue;
@@ -10007,8 +10086,14 @@
       if (!tt) continue;
       // the same service day as the trip it follows (the lists hold yesterday's, today's and tomorrow's trips)
       const want = ftt.s0[ft] + (bs - ftt.raw[ft]);
-      if (!tt.rawIx) { tt.rawIx = new Map(); for (let i = 0; i < tt.s0.length; i++) if (!tt.rawIx.has(tt.s0[i])) tt.rawIx.set(tt.s0[i], i); }
-      const j = tt.rawIx.get(want);
+      if (!tt.rawIx) {
+        tt.rawIx = new Map();
+        for (let i = 0; i < tt.s0.length; i++) {
+          const key = tt.s0[i] + "|" + tt.raw[i];
+          if (!tt.rawIx.has(key)) tt.rawIx.set(key, i);
+        }
+      }
+      const j = tt.rawIx.get(want + "|" + bs);
       if (j == null) continue;
       // If runs start together and split later, we can't tell which one continues.
       if (out) return cache[ft] = null;
@@ -10261,7 +10346,8 @@
   function planNextDay(planningTime) {
     if (typeof pacificAt !== "function" || !(planningTime && planningTime.date instanceof Date)) return planningTime && planningTime.day;
     // noon tomorrow: 24 h on from just after midnight is still today on the day the clocks go back
-    return pacificAt(new Date(planningTime.date.getTime() + (129600 - (planningTime.secs || 0)) * 1000)).day;
+    const noon = (planningTime.nextSpan ?? 86400) + 43200;
+    return pacificAt(new Date(planningTime.date.getTime() + (noon - (planningTime.secs || 0)) * 1000)).day;
   }
 
   // Turn a RAPTOR journey into the itinerary shapes the panel draws (direct, transfer, multi).
@@ -10365,7 +10451,7 @@
     const net = raptorNetwork();
     if (!net) return { direct: [], transfer: [], multi: [], directWalk, options: [], pending: true };
     const { day, prev } = planningTime;
-    const T = withoutCancelledRuns(raptorTrips(net, day, prev, planNextDay(planningTime), planningTime.secs - 3600), net, planningTime);
+    const T = withoutCancelledRuns(raptorTrips(net, day, prev, planNextDay(planningTime), nowSecs - 3600, planningTime), net, planningTime);
     const t0 = nowSecs;
 
     const ends = (radii) => ({
@@ -10614,7 +10700,7 @@
 
     // 1. Live departures check from agency
     const live = isFuturePlan ? [] : liveDepartures(sIds, 30);
-    if (live && live.length) {
+    if (live && (live.length || live.gone?.length)) {
       // The agency's prediction for the trip this card rides, not just the route's next bus (Dec 11:
       // three cards for the 9:28, 9:58 and 10:28 PM buses all said "in 4 min · 8:58 PM", a bus the
       // rider couldn't walk to in time). The timetable time names the trip; with none, the
@@ -10622,21 +10708,26 @@
       const nowWall = planningTime.date instanceof Date ? planningTime.date.getTime() : Date.now();
       const sinceNow = (Date.now() - nowWall) / 1000;
       const plannedDep = plannedTrip && Number.isFinite(plannedTrip.depSec) ? plannedTrip.depSec : null;
-      const sameTrip = (d) => plannedDep == null ? true
-        : d.s != null ? Math.abs(planningTime.secs + sinceNow + d.s - plannedDep) <= 90
-        : Math.abs(planningTime.secs + sinceNow + d.t - plannedDep) <= 180;
+      const gap = (d) => plannedDep == null ? 0 : Math.abs(planningTime.secs + sinceNow + (d.s ?? d.t) - plannedDep);
+      const sameTrip = (d) => gap(d) <= (d.s != null ? 90 : 180);
       const matchesRun = (d) => d.r && (d.r.id === route.id || d.r === route) && sameDest(d) && sameTrip(d);
       const cancelled = plannedDep != null && live.find((d) => d.cancelled && matchesRun(d));
       if (cancelled) {
         return { type: "cancelled", vehWord, isLive: false, text: "Cancelled", clock: plannedTrip.clock,
           routeLabel: route.short || route.label, desc: `The ${vehWord} was cancelled` };
       }
-      const match = live.find((d) => !d.cancelled && d.t >= walk1Min * 60 - 60 && matchesRun(d));
+      // An early departure can leave before the walk ends. Keep its prediction so the card can
+      // warn the rider. Only a prediction with a matching timetable time can move the walk.
+      const earlyBy = (d) => d.live && !d.reverted && d.s != null && plannedDep != null ? Math.max(0, d.s - d.t) : 0;
+      const match = [...live, ...(live.gone || []).filter((d) => earlyBy(d) > 0)]
+        .filter((d) => !d.cancelled && (earlyBy(d) > 0 || d.t >= walk1Min * 60 - 60) && matchesRun(d))
+        .sort((a, b) => Number(a.s == null) - Number(b.s == null) || gap(a) - gap(b))[0];
       if (match) {
+        const early = earlyBy(match);
         const waitMin = minsUntil(match.t);
-        const clockTime = new Date(Date.now() + Math.max(0, match.t) * 1000);
+        const clockTime = new Date(match.atMs || Date.now() + (early ? match.t : Math.max(0, match.t)) * 1000);
         const clockStr = CLOCK.format(clockTime);
-        const text = match.t < 60 ? "Due now" : `in ${waitMin} min`;
+        const text = match.t < 0 && early ? "Already left" : match.t < 60 ? "Due now" : `in ${waitMin} min`;
         const tag = match.live ? (match.noBus ? "Live" : "Live GPS") : "Scheduled"; // no bus, no GPS
         return {
           type: "live",
@@ -10645,9 +10736,11 @@
           mins: waitMin,
           text,
           clock: clockStr,
+          earlyBy: early,
           late: match.live && match.s != null && match.t - match.s >= 120 ? Math.round((match.t - match.s) / 60) : 0,
           routeLabel: route.short || route.label,
-          desc: match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${tag} · ${clockStr})`
+          desc: text === "Already left" ? `The ${vehWord} already left (${tag} · ${clockStr})`
+            : match.t < 60 ? `${vehWord.charAt(0).toUpperCase() + vehWord.slice(1)} due now (${tag} · ${clockStr})` : `The ${vehWord} leaves in ${waitMin} min (${tag} · ${clockStr})`
         };
       }
     }
@@ -10931,10 +11024,9 @@
 
   let lastPlanNoStops = null;
   let lastPlanTooSoon = false;
-  // a clock time ("10:42 AM") for seconds-after-midnight on the plan's own day
+  // a clock time ("10:42 AM") for elapsed seconds on the plan's service-day timeline
   function tripClock(planningTime, sec) {
-    const pt = planningTime || pacificNow();
-    return CLOCK.format(new Date((pt.date instanceof Date ? pt.date.getTime() : Date.now()) + (sec - pt.secs) * 1000));
+    return CLOCK.format(schedInstant(planningTime || pacificNow(), sec));
   }
   // the start and the destination are (practically) the same spot: there is no trip to plan
   function samePlace() { return !!(dirOrigin && dirDest) && distMeters(dirOrigin.lat, dirOrigin.lon, dirDest.lat, dirDest.lon) < 60; }
@@ -11007,7 +11099,7 @@
     currentItineraries = groupTripRuns(allItins);
     selectedItinerary = currentItineraries[0] || null;
     panelView = "directions";
-    renderTripPlanView();
+    renderTripPlanView({ chooseRun: true });
     if (selectedItinerary) {
       renderTripOnMap(selectedItinerary, { fit: true });
       announce(`${nWord(currentItineraries.length, "trip option")} found.`);
@@ -11041,7 +11133,7 @@
   // the run a card shows: the chosen one when the card is chosen, else its first
   const runOf = (grp) => (grp && grp.runs && grp.runs.includes(selectedItinerary) ? selectedItinerary : grp);
 
-  function renderTripPlanView() {
+  function renderTripPlanView({ refreshLive = true, chooseRun = false } = {}) {
     setPanelShell("directions", "Trip planner", closeTripPlanner);
     if (dirOrigin && dirDest) {
       hideDirSuggestionsBox();
@@ -11096,8 +11188,26 @@
       return;
     }
 
+    const now = Date.now();
+    const times = new Map();
+    const timesOf = (it) => {
+      if (!times.has(it)) {
+        const soonest = getSoonestBus(it), early = soonest?.earlyBy || 0;
+        const departSec = it.departSec - early, pt = it.planningTime;
+        const leaveMs = early ? schedInstant(pt, departSec).getTime() : null;
+        times.set(it, { soonest, early, departSec, leaveMs, missed: early > 0 && leaveMs <= now - 60000, // a few seconds are within the walk's own guess
+          duration: early ? clockSpanMin(pt, departSec, it.arrivalSec) : it.totalDuration });
+      }
+      return times.get(it);
+    };
+    if (chooseRun && selectedItinerary && timesOf(selectedItinerary).missed) {
+      const runs = currentItineraries.concat(currentItineraries.flatMap((it) => (it.runs || []).filter((r) => r !== it)));
+      selectedItinerary = runs.find((it) => !timesOf(it).missed) || selectedItinerary;
+    }
     const cur = selectedItinerary || currentItineraries[0];
-    const curSoonest = getSoonestBus(cur);
+    const curTimes = timesOf(cur), curSoonest = curTimes.soonest;
+    const missedText = "You can't reach the stop in time.";
+    const walkStart = curTimes.early ? `${curTimes.missed ? "Needed to leave at" : "Leave at"} ${esc(tripClock(cur.planningTime, curTimes.departSec))} · ` : "";
     const origTitle = dirOrigin.isLocation ? "Your location" : dirOrigin.name;
     const destTitle = dirDest.isLocation ? "Your location" : dirDest.name;
 
@@ -11105,7 +11215,7 @@
       const runs = grp.runs || [grp];
       const isAct = runs.includes(cur);
       const it = runOf(grp);
-      const soonest = getSoonestBus(it);
+      const { soonest, departSec, duration, missed } = timesOf(it);
       let badgeHtml = "";
       let descHtml = "";
       if (it.type === "walk") {
@@ -11138,7 +11248,7 @@
       const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
       const footLabel = it.type === "walk"
         ? "Walking departure:"
-        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} ${soonest?.type === "cancelled" ? "departure" : "leaves"}:`;
+        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} ${soonest?.type === "cancelled" || soonest?.text === "Already left" ? "departure" : "leaves"}:`;
       const footVal = it.type === "walk"
         ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
         : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonestClock(soonest))})` : ""}` : "");
@@ -11152,30 +11262,35 @@
       // "Leaving now": the card's big number is the trip itself (leave to arrive), so say so, and say
       // how long from now until you're there (a train 2 min away with a 3 min ride is there in 5)
       const nowMode = it.planningTime && it.planningTime.mode === "leave-now" && it.type !== "walk" && it.arrivalSec != null;
-      const thereIn = nowMode ? clockSpanMin(it.planningTime, it.planningTime.secs, it.arrivalSec) : null;
+      const thereIn = nowMode && !missed ? clockSpanMin(it.planningTime, it.planningTime.secs, it.arrivalSec) : null;
       // the same ride at other times: one button each, "Leave in 29 min · 9:23 PM" when leaving now
       const runsHtml = runs.length > 1 ? `<div class="trip-runs" role="group" aria-label="Other times for this trip">
         <span class="trip-runs-label">${nowMode ? "Leave in" : "Leave at"}</span>
         ${runs.map((r, k) => {
-          const clock = tripClock(r.planningTime, r.departSec);
-          const mins = nowMode ? clockSpanMin(r.planningTime, r.planningTime.secs, r.departSec, 0) : null;
+          const run = timesOf(r);
+          const clock = tripClock(r.planningTime, run.departSec);
+          const mins = !nowMode ? null : run.early ? minsUntil((run.leaveMs - Date.now()) / 1000)
+            : clockSpanMin(r.planningTime, r.planningTime.secs, run.departSec, 0);
           const on = r === it;
-          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="Leave ${mins != null ? (mins <= 0 ? "now" : `in ${nWord(mins, "minute")}`) + ", at " : "at "}${esc(clock)}, arrive ${esc(tripClock(r.planningTime, r.arrivalSec))}">${mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
+          const label = run.missed ? `${missedText} Needed to leave at ${clock}.`
+            : `Leave ${mins != null ? (mins <= 0 ? "now" : `in ${nWord(mins, "minute")}`) + ", at " : "at "}${clock}, arrive ${tripClock(r.planningTime, r.arrivalSec)}`;
+          return `<button type="button" class="trip-run press${on ? " is-on" : ""}" data-run-idx="${k}" aria-pressed="${on}" aria-label="${esc(label)}">${run.missed ? `<b>Too late</b><span class="trip-run-clock">${esc(clock)}</span>` : mins != null ? `<b>${mins <= 0 ? "Now" : `${mins} min`}</b><span class="trip-run-clock">${esc(clock)}</span>` : `<b>${esc(clock)}</b>`}</button>`;
         }).join("")}
       </div>` : "";
-      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${it.totalDuration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${nWord(thereIn, "minute")} from now` : ""}. ${soonest ? soonest.desc : ""}`;
+      const cardAria = `Option ${idx + 1}: ${cardTitle}, a ${duration} minute trip${it.arrivalSec != null && it.type !== "walk" ? `, arriving ${tripClock(it.planningTime, it.arrivalSec)}` : ""}${thereIn != null ? `, ${nWord(thereIn, "minute")} from now` : ""}. ${missed ? missedText + " " : ""}${soonest ? soonest.desc : ""}`;
 
       return `<div class="trip-card${isAct ? " active" : ""}" data-plan-idx="${idx}">
         <button type="button" class="trip-card-main" aria-label="${esc(cardAria)}"${isAct ? ' aria-current="true"' : ""}>
         <div class="trip-card-head">
           <div class="trip-card-headline">
-            <span class="trip-time" title="From leaving to arriving">${it.totalDuration} min<span class="trip-time-unit"> trip</span></span>
-            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, it.departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
+            <span class="trip-time" title="From leaving to arriving">${duration} min<span class="trip-time-unit"> trip</span></span>
+            ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
             ${soonestPillHtml}
           </div>
-          ${(grp.tags || []).length ? `<span class="trip-tags">${(grp.tags.length >= 3 ? ["Best"] : grp.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
+          ${!missed && !timesOf(grp).missed && (grp.tags || []).length ? `<span class="trip-tags">${(grp.tags.length >= 3 ? ["Best"] : grp.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
         </div>
         <div class="trip-ribbon">${badgeHtml}</div>
+        ${missed ? `<div class="trip-desc"><b>${missedText}</b></div>` : ""}
         <div class="trip-desc">${descHtml}</div>
         </button>
         ${runsHtml}
@@ -11227,7 +11342,7 @@
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
             <div class="step-main">Walk to ${esc(cur.boardStop.name)}</div>
-            <div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div>
+            <div class="step-meta">${walkStart}${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div>
           </div>
         </div>` : ""}
         <div class="step-row">
@@ -11267,7 +11382,7 @@
           <span class="step-icon">${poiIconSVG("walk", 16)}</span>
           <div class="step-content">
             <div class="step-main">Walk to ${esc(cur.boardStop.name)}</div>
-            <div class="step-meta">${cur.walk1Time} min walk</div>
+            <div class="step-meta">${walkStart}${cur.walk1Time} min walk</div>
           </div>
         </div>` : ""}
         <div class="step-row">
@@ -11312,7 +11427,7 @@
     } else if (cur.type === "multi") {
       const rows = [];
       rows.push(`<div class="step-row"><span class="step-line"></span>${origIconHtml}<div class="step-content"><div class="step-main">Start at ${esc(origTitle)}</div></div></div>`);
-      if ((cur.walk1Dist ?? 0) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
+      if ((cur.walk1Dist ?? 0) >= 25) rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon">${poiIconSVG("walk", 16)}</span><div class="step-content"><div class="step-main">Walk to ${esc(cur.legs[0].boardStop.name)}</div><div class="step-meta">${walkStart}${cur.walk1Time} min walk · ${Math.round(cur.walk1Dist)} m</div></div></div>`);
       cur.legs.forEach((leg, index) => {
         const firstDeparture = index === 0 && curSoonest ? `<span class="step-soonest${curSoonest.isLive ? " is-live" : ""}">${stepSoonestHTML(curSoonest)}</span> · ` : "";
         rows.push(`<div class="step-row"><span class="step-line"></span><span class="step-icon transit">${modeIcon(leg.route)}</span><div class="step-content"><div class="step-main">Board ${badgeHTML(leg.route)} towards ${esc(String(leg.pattern.headsign || "Destination").replace(/^to\s+/i, ""))}</div><div class="step-meta">${firstDeparture}${leg.rideTime} min · ${leg.numStops} stop${leg.numStops === 1 ? "" : "s"}</div></div></div>`);
@@ -11341,7 +11456,7 @@
     <div class="home-view">
       <div class="planner-summary-card">
         <div class="planner-summary-title">
-          <span class="num">${cur.totalDuration} min · ${currentItineraries.length} option${currentItineraries.length > 1 ? "s" : ""}</span>
+          <span class="num">${curTimes.duration} min · ${currentItineraries.length} option${currentItineraries.length > 1 ? "s" : ""}</span>
           <div style="display:flex; gap:6px; align-items:center;">
             <button class="planner-reverse-btn press" id="planEditBtn" type="button">Edit trip</button>
             <button class="planner-fav-btn press${isSaved ? " is-fav" : ""}" id="planFavBtn" type="button" aria-pressed="${isSaved}">${poiIconSVG("star", 13)} ${isSaved ? "Saved" : "Save trip"}</button>
@@ -11353,6 +11468,7 @@
       ${cardsHtml}
       <h3 class="section" style="margin-top:16px">Step-by-step</h3>
       <div class="planner-summary-card">
+        ${curTimes.missed ? `<p class="planner-sub"><strong>${missedText}</strong></p>` : ""}
         ${stepsHtml}
       </div>
       <div class="dir-actions" style="margin-top:14px">
@@ -11447,37 +11563,19 @@
       });
     });
 
-    // Ensure live departures for all boarding stops in the options list
-    const allBoardStops = currentItineraries.flatMap((it) => it.boardStop ? stopIdsOf(it.boardStop) : []);
+    if (!refreshLive) return;
+    // Redraw together: a prediction can change the pill, the walk and every leave time.
+    const allBoardStops = [...new Set(currentItineraries.flatMap((it) => it.boardStop ? stopIdsOf(it.boardStop) : []))];
     if (allBoardStops.length) {
+      const signal = viewSignal();
       ensureDepartures(allBoardStops, () => {
-        if (panelView === "directions") {
-          for (const card of body().querySelectorAll(".trip-card[data-plan-idx]")) {
-            const idx = +card.dataset.planIdx;
-            const it = runOf(currentItineraries[idx]);
-            if (!it) continue;
-            const updated = getSoonestBus(it);
-            if (!updated) continue;
-            const pill = card.querySelector(".trip-soonest-pill");
-            if (pill) {
-              pill.className = `trip-soonest-pill${updated.isLive ? " is-live" : ""}`;
-              const textEl = pill.querySelector(".soonest-text");
-              if (textEl) textEl.textContent = `${updated.text}${updated.clock ? ` · ${soonestClock(updated)}` : ""}`;
-            }
-            const footVal = card.querySelector(".soonest-foot-val");
-            if (footVal) {
-              footVal.innerHTML = `<b>${esc(updated.text)}</b>${updated.clock ? ` (${esc(soonestClock(updated))})` : ""}`;
-              const label = card.querySelector(".soonest-foot-label");
-              if (label) label.textContent = label.textContent.replace(/ (departure|leaves):$/, updated.type === "cancelled" ? " departure:" : " leaves:");
-            }
-            // the steps below are the chosen card's: its first departure says the same
-            const step = it === (selectedItinerary || currentItineraries[0]) && body().querySelector(".step-soonest");
-            if (step) {
-              step.className = `step-soonest${updated.isLive ? " is-live" : ""}`;
-              step.innerHTML = stepSoonestHTML(updated);
-            }
-          }
-        }
+        if (panelView !== "directions" || signal?.aborted) return;
+        const b = body(), scroll = b.scrollTop;
+        const focused = [...b.querySelectorAll("button, a")].indexOf(document.activeElement);
+        renderTripPlanView({ refreshLive: false, chooseRun });
+        if (cur !== selectedItinerary && selectedItinerary) renderTripOnMap(selectedItinerary, { fit: false });
+        if (focused >= 0) b.querySelectorAll("button, a")[focused]?.focus({ preventScroll: true });
+        b.scrollTop = scroll;
       });
     }
   }
@@ -13940,7 +14038,7 @@
       // the hover highlight right now: which target, and each cross-fading slot's strength
       hoverState: () => ({ key: hoverKey, slot: hSlot, v: hAnim.map((a) => +a.v.toFixed(3)), to: hAnim.map((a) => a.to) }),
       // test fixtures: run notices through the real alert code and read back what the page would style
-      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); }, refresh: onAlerts },
+      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: indexAlerts, refresh: onAlerts },
       snowState: () => ({ routes: [...snow.routes].sort(), all: snow.all, esn: snow.esn, filter: specialFilter, drawn: snow.drawn,
         segments: snow.drawn.reduce((n, id) => n + snow.paths.get(id).length, 0) }),
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
@@ -14113,8 +14211,8 @@
           const to = d.live ? d.toName : d.toName || placeName(d.to);
           const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
           // a trip the agency has cancelled, by its live feed or by a notice, gets no countdown
-          const secsDay = d.secsOfDay != null ? d.secsOfDay : d.atMs ? Math.round(pacificAt(new Date(d.atMs)).secs / 60) * 60 : null;
-          const cancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay));
+          const secsDay = d.secsOfDay != null ? d.secsOfDay : d.atMs ? Math.round(pacificAt(new Date(d.atMs)).wallSecs / 60) * 60 : null;
+          const cancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay, d.atMs));
           const tText = cancelled ? "Cancelled" : d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
           return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(routeTitle(d.r))}${to ? ` to ${esc(to)}` : ""}, ${esc(tText)}" title="Highlight route ${esc(shortLabel(d.r))}">
             ${badgeHTML(d.r)}
