@@ -4113,17 +4113,6 @@
       if (el && el.dataset.vid === String(vid)) el.innerHTML = vehicleTripHTML(t, crossing ? fallbackHead : t?.head || fallbackHead);
     });
   }
-  // three people; pointing at them names it, a tap writes it out beside them
-  let occOpen = false;
-  function occPill(oc, tip) {
-    const t = esc(oc.text + (oc.detail ? ` · ${oc.detail}` : ""));
-    if (tip) return `<span class="vs vo-pill vo-${oc.cls}">${occMeter(oc.code)}<span>${t}</span></span>`; // a hover card can't be pointed into: it says it
-    return `<button type="button" class="vs vo-pill vo-${oc.cls}" title="${t}" aria-label="How full: ${t}" aria-expanded="${occOpen}">${occMeter(oc.code)}<span class="vo-text">${t}</span></button>`;
-  }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest?.(".vo-pill");
-    if (b) { occOpen = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", occOpen); }
-  });
   function vehicleLines(id, est, tip = false) {
     if (est) return `<span class="vs-note" style="color:var(--muted)">Estimated position from timetable (not GPS)</span>`;
     const v = live.vehicles.get(id), st = vehicleStatus(v);
@@ -4135,6 +4124,17 @@
       + `${oc ? occPill(oc, tip) : ""}`
       + `<span class="vs-note">Live GPS fix · ${esc(updatedText(ts))}</span>`;
   }
+  // three people; pointing at them names it, a tap writes it out beside them
+  let occOpen = false;
+  function occPill(oc, tip) {
+    const t = esc(oc.text + (oc.detail ? ` · ${oc.detail}` : ""));
+    if (tip) return `<span class="vs vo-pill vo-${oc.cls}">${occMeter(oc.code)}<span>${t}</span></span>`; // a hover card can't be pointed into: it says it
+    return `<button type="button" class="vs vo-pill vo-${oc.cls}" title="${t}" aria-label="How full: ${t}" aria-expanded="${occOpen}">${occMeter(oc.code)}<span class="vo-text">${t}</span></button>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.(".vo-pill");
+    if (b) { occOpen = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", occOpen); }
+  });
 
   function liveStatusText() {
     if (!enabled.has("live")) return "Buses, trains and ferries on the move";
