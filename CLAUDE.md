@@ -142,7 +142,7 @@ python3 tools/check_schedule_release.py [--feeds]  # timetable known-mistake gat
                                               #   Pierce's and Metro's calendars read date by date)
 python3 tools/test_feed_pick.py               # Pierce's Dec 13, 2026 pick built on the 12th, 13th and 14th
 python3 tools/check_stop_coverage.py --max-far N   # every pattern stop inside the map lies near its route's drawn line
-node tools/test_snow_routes.js                # 27 checks: which notices switch snow routing on (and which don't), the
+node tools/test_snow_routes.js                # 31 checks: which notices switch snow routing on (and which don't), the
                                               #   county paths drawn and filtered, card, route page, Snow Routes view
 node tools/test_highlights.js                 # 20 checks (issues 35-38): a bike key row lights its kind like a route and
                                               #   the rest fades alike, a snow label lights its route and moves the map to

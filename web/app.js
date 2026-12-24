@@ -285,6 +285,8 @@
       const before = s.slice(0, hit.index), after = s.slice(hit.index + hit[0].length);
       if (/\b(if|may|might|could|would|should|learn|check|review|prepare|sign up|plan ahead|know your|find your)\b/i.test(before)) continue;
       if (/^\s*(may|might|could)\b/i.test(after)) continue;
+      // "there are no snow routes in effect", "is not on its snow route", "the ESN is not active"
+      if (/\b(no|not( currently| yet)?( on| in| using| (operating|running|following)( on)?)?( an?| any| its| their| the)?)\s*$/i.test(before) || /^[^,]{0,20}\b(is|are) (not|no longer|inactive)\b/i.test(after)) continue;
       if (/no longer|\b(returned|returning|returns|resumed|resumes|resuming|back)\b.{0,30}\b(regular|normal)\b/i.test(s)) continue;
       if (/\bwill (operate|run|use|shift|switch|move|activate|begin|be)\b.*\b(tomorrow|on (mon|tues|wednes|thurs|fri|satur|sun)day|starting|beginning)\b|\b(tomorrow|on (mon|tues|wednes|thurs|fri|satur|sun)day)\b.*\bwill\b/i.test(s)) continue;
       if (route) out.route = true;

@@ -52,6 +52,9 @@ const FIXTURE = fs.readFileSync(path.join(__dirname, 'snow_fixture.geojson'), 'u
       ['advice before winter', 'Winter is coming', 'Learn your snow route before it snows. Check snow routes online.'],
       ['Snowflake Lane', 'Route 11 will be rerouted due to the Snowflake Lane and holiday traffic.', ''],
       ['a return to normal', 'Route 11 has returned to regular routing', 'Route 11 is no longer on its snow route.'],
+      ['a notice that there are none', 'There are no snow routes in effect.', ''],
+      ['a route that is not on its snow route', 'Route 11 is not on its snow route', 'Route 11 is not operating on its snow route today.'],
+      ['an emergency network that is not active', 'The Emergency Snow Network is not in effect', ''],
       ['a plan for tomorrow', 'Metro buses will operate on snow routes tomorrow', ''],
       ['the emergency network announced a day ahead', 'Metro will activate its Emergency Snow Network on Tuesday', ''],
     ]) {
@@ -68,6 +71,9 @@ const FIXTURE = fs.readFileSync(path.join(__dirname, 'snow_fixture.geojson'), 'u
     check('only the current snow path is drawn: replaced versions and other routes\' shuttles are left out', s.segments === 1, 'segments ' + s.segments);
     const kind = await page.evaluate(() => { const A = window.__atlas; return { kind: A.alerts().list[0].scope.kind, label: A.alerts().list[0].scope.label, susp: A.alertTools.isRouteSuspended(A.routeById('metro-11')) }; });
     check('its notice reads "Snow route", not a suspension', kind.kind === 'snow' && kind.label === 'Snow route' && !kind.susp, JSON.stringify(kind));
+    await say(page, [['Route 11 is not serving E John St', 'Route 11 is not serving stops on E John St because it is on its snow route.', ['11']]]);
+    s = await state(page);
+    check('"not serving ... because it is on its snow route" still counts', s.routes.join() === 'metro-11', JSON.stringify(s));
     let text = await panel(page);
     check('the home panel says snow routes are running and names the route', /snow routes are running/i.test(text) && /\b11\b/.test(text), text.slice(0, 160).replace(/\n/g, ' '));
     await page.evaluate(() => { location.hash = 'route-metro-11'; });
