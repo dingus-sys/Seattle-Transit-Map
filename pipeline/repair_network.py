@@ -436,6 +436,7 @@ def prune_micro_loops(g, max_len=150.0, max_routes=2, min_stub=20.0):
 
 BAY_WIDE = 25.0   # the two sides of a bus bay are at most this far apart ...
 BAY_LONG = 110.0  # ... and at most this long
+CIRCLE_WIDE, CIRCLE_LONG = 45.0, 240.0   # meters: a turning circle no bigger than this
 
 
 def fold_bays(g):
@@ -456,7 +457,10 @@ def fold_bays(g):
                 a, b = g.edges[keep], g.edges[k]
                 both = a["lines"] & b["lines"]
                 la, lb = LineString(a["c"]), LineString(b["c"])
-                if not both or lb.length > BAY_LONG or la.hausdorff_distance(lb) > BAY_WIDE:
+                # a small turning circle whose way back lies on the road it left (Burlington: 44 m of it)
+                circle = (both == b["lines"] and lb.length <= CIRCLE_LONG and la.hausdorff_distance(lb) <= CIRCLE_WIDE
+                          and la.intersection(lb.buffer(10)).length > 0.6 * la.length)
+                if not both or not circle and (lb.length > BAY_LONG or la.hausdorff_distance(lb) > BAY_WIDE):
                     continue
                 a.setdefault("dirs", {}).update({s: 0 for s in both})
                 folded += 1
@@ -484,6 +488,23 @@ def _turning(c):
     return total, total - abs(sum(turns))
 
 
+def _on_top(g, keys, near):
+    """{(edge, other): metres} where one of these edges lies on another street edge with other routes, by the
+    rule of tools/check_parallel_copies.py (10 m, most of the shorter one), a little stricter."""
+    out = {}
+    for k in keys:
+        a = LineString(g.edges[k]["c"])
+        for j in near(k):
+            if j == k or (j in keys and j < k) or g.edges[j]["lines"] == g.edges[k]["lines"]:
+                continue
+            b = LineString(g.edges[j]["c"])
+            short, other = (a, b) if a.length <= b.length else (b, a)
+            inside = short.intersection(other.buffer(11)).length if short.length >= 25 else 0
+            if inside > 0.55 * short.length and inside > 32:
+                out[k, j] = inside
+    return out
+
+
 def straighten_freeway(g, mask):
     """Where ramps meet a freeway, its junctions sit a little left and right of it, and the whole bundle
     steps from one to the next (I-5 at Star Lake). Put them on the straight line through the interchange.
@@ -494,6 +515,9 @@ def straighten_freeway(g, mask):
     short = {k for k, e in g.edges.items() if e["a"] != e["b"] and len(e["lines"]) >= JOG_BUSY
              and g.length(k) < JOG_LINK and zone.covers(LineString(e["c"]))}
     done, moved = set(), 0
+    ids = sorted(g.edges)
+    tree = shapely.STRtree([LineString(g.edges[k]["c"]) for k in ids])
+    near = lambda k: [ids[i] for i in tree.query(LineString(g.edges[k]["c"]), predicate="dwithin", distance=80)]
 
     def onward(k, n):
         """the short link the same bundle goes on along past node n"""
@@ -538,6 +562,9 @@ def straighten_freeway(g, mask):
                 if any(math.dist(line.interpolate(d).coords[0], g.pos[g.other(k, n)]) < 15
                        for n, d in list(zip(at, t))[1:-1] for k in g.adj[n] - set(part)):
                     continue
+                touched = {k for n in at[1:-1] for k in g.adj[n]} | set(part)
+                was = {k: g.edges[k]["c"] for k in touched}, {n: g.pos[n] for n in at}
+                over = _on_top(g, touched, near)
                 for n, d in list(zip(at, t))[1:-1]:
                     to = line.interpolate(d).coords[0]
                     dx, dy = to[0] - g.pos[n][0], to[1] - g.pos[n][1]
@@ -556,6 +583,12 @@ def straighten_freeway(g, mask):
                     g.pos[n] = to
                 for k in part:
                     g.edges[k]["c"] = [g.pos[g.edges[k]["a"]], g.pos[g.edges[k]["b"]]]
+                # straight, but now on top of its own ramp or the street beside it: as it was
+                if any(m > over.get(pair, 0) + 3 for pair, m in _on_top(g, touched, near).items()):
+                    for k in touched:
+                        g.edges[k]["c"] = was[0][k]
+                    g.pos.update(was[1])
+                    continue
                 moved += 1
                 i = j - 1
                 break

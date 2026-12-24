@@ -40,6 +40,17 @@ class Bays(unittest.TestCase):
         self.assertEqual(repair.fold_bays(g), 1)
         self.assertEqual(sorted(sorted(e["lines"]) for e in g.edges.values()), [["a", "b"], ["s"]])
 
+    def test_a_turning_circle_that_comes_back_along_its_own_road(self):
+        def circle(back):
+            g = bay(200)
+            for k in list(g.edges):
+                g.remove(k)
+            g.edges[g.add(0, 1, [(0, 0), (70.0, 0)], frozenset("ab"))].update(order=["a", "b"], dirs={})
+            g.edges[g.add(0, 1, [(0, 0), (-25, 15), (-10, 38), (12, 30), (15, back), (70.0, back), (70.0, 0)], frozenset("a"))].update(order=["a"], dirs={})
+            return g
+        self.assertEqual(repair.fold_bays(circle(8)), 1)
+        self.assertEqual(repair.fold_bays(circle(30)), 0)   # a street of its own: a real loop
+
     def test_a_block_and_a_long_loop_are_real_streets(self):
         for g in (bay(60), bay(20, long=150.0), bay(20, around=("c",))):
             self.assertEqual(repair.fold_bays(g), 0)
@@ -75,6 +86,14 @@ class Freeways(unittest.TestCase):
         g.edges[g.add(1, 200, [(35, 80.0), (0.5, 80.0)], frozenset("y"))].update(order=["y"], dirs={})
         repair.straighten_freeway(g, self.ZONE)
         self.assertTrue(all(g.length(k) > 15 for k in g.edges))
+
+    def test_never_onto_the_ramp_beside_it(self):
+        g = freeway([0, 35, -30, 0])
+        g.pos[300], g.pos[301] = (6.0, 5.0), (6.0, 235.0)
+        g.edges[g.add(300, 301, [(6.0, 5.0), (6.0, 235.0)], frozenset("z"))].update(order=["z"], dirs={})
+        before = {k: list(e["c"]) for k, e in g.edges.items()}
+        self.assertEqual(repair.straighten_freeway(g, self.ZONE), 0)
+        self.assertEqual(before, {k: list(e["c"]) for k, e in g.edges.items()})
 
     def test_a_curve_a_street_and_a_quiet_line_stay(self):
         for g, zone in ((freeway([0, 40, 50, 40, 0]), self.ZONE), (freeway([0, 35, -30, 0]), box(500, 0, 600, 10)),
