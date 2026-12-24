@@ -123,6 +123,8 @@ node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock
 node tools/test_run_days.js                   # 17 checks: day labels fit the timetable; a ferry notice's "Friday" isn't Friday Harbor
 node tools/test_dates_and_search.js           # ferry bulletin days, midnight cancellations, two detours at a stop, typed searches
 node tools/test_boats.js                      # ferry popup goes by WSF's fresh crossing; a terminus countdown names the way back
+node tools/test_stop_links.js                 # stop links carry the place (?at=stop-x@lat,lon#stop-x), old links still work
+node tools/test_planner_inputs.js             # editing From or To drops the old trip; toolbar pages clear the address
 node tools/test_saved_stops.js                # saved stops keep name and place (`at`), so a renumbered id isn't another stop
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it

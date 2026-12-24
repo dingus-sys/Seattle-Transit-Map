@@ -1,0 +1,78 @@
+// Planner endpoint edits and toolbar navigation. No browser: node tools/test_planner_inputs.js
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const src = fs.readFileSync(require('node:path').join(__dirname, '..', 'web/app.js'), 'utf8');
+const cut = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
+
+const bindInputs = new Function('$', 'dirOrigin', 'dirDest', 'trip', 'calls', `
+  let currentItineraries = [trip], selectedItinerary = trip;
+  const clearTripMap = () => calls.push('clear');
+  const renderTripPlanView = () => calls.push('render');
+  const renderDirSuggestions = (value) => calls.push(value);
+  ${cut('    const bindDirFieldInput = ', '    const dirSugBox = ')}
+  return () => [dirOrigin, dirDest, currentItineraries, selectedItinerary];
+`);
+
+test('replacing either chosen endpoint clears the trip as soon as the text changes', () => {
+  const origin = { name: 'Westlake' }, dest = { name: 'GPS fix', isLocation: true }, trip = {};
+  for (const [field, replacement, ends] of [
+    ['Orig', 'Capitol Hill', [null, dest]],
+    ['Dest', 'Northgate', [origin, null]],
+    ['Orig', '', [null, dest]],
+  ]) {
+    const calls = [];
+    const input = (value) => ({ value, addEventListener(type, handler) { this[type] = handler; } });
+    const elements = { '#dirOrig': input('Westlake'), '#dirDest': input('Your location'),
+      '#dirOrigClear': { hidden: false }, '#dirDestClear': { hidden: false } };
+    const state = bindInputs((id) => elements[id], origin, dest, trip, calls);
+    const edited = elements[`#dir${field}`];
+    edited.input();
+    assert.deepEqual(state(), [origin, dest, [trip], trip]);
+    assert.deepEqual(calls.splice(0), [edited.value]);
+
+    edited.value = replacement;
+    edited.input();
+    assert.deepEqual(state(), [...ends, [], null]);
+    assert.deepEqual(calls, ['clear', 'render', replacement]);
+    assert.equal(edited.value, replacement);
+    assert.equal(elements[`#dir${field}Clear`].hidden, !replacement);
+  }
+});
+
+const bindToolbar = new Function('document', 'location', 'history', 'pages', `
+  const showLayers = () => pages.push('layers');
+  const showAlerts = () => pages.push('alerts');
+  const showLegendGuide = () => pages.push('legend');
+  const showAbout = () => pages.push('about');
+  const openSheet = (state) => pages.push(state);
+  const selected = null, panelView = 'home';
+  ${cut('  let appPushes = 0;', '  function selectRoute(')}
+  ${cut('  function applyHash(', '  // When the timetables were built')}
+  ${cut('    for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {\n      btn.addEventListener', '    $("#zoomIn").addEventListener')}
+  return applyHash;
+`);
+
+test('toolbar pages clear the previous address and still open from incoming links', () => {
+  const tools = ['layers', 'alerts', 'legend', 'about'];
+  const buttons = tools.map((tool) => ({ dataset: { tool }, addEventListener(type, handler) { this[type] = handler; } }));
+  const document = { title: 'Transit Map', querySelectorAll: () => buttons };
+  const location = new URL('https://example.test/map/?offline=1');
+  const pages = [], replacements = [];
+  const history = { replaceState(state, title, url) { replacements.push(url); location.href = new URL(url, location).href; } };
+  const applyHash = bindToolbar(document, location, history, pages);
+  for (const [i, tool] of tools.entries()) {
+    const previous = tools[(i + tools.length - 1) % tools.length];
+    location.hash = previous;
+    applyHash();
+    assert.deepEqual(pages.splice(0), [previous, 'half']);
+    assert.equal(location.hash, `#${previous}`);
+
+    buttons[i].click();
+    assert.deepEqual(pages.splice(0), [tool, 'half']);
+    assert.deepEqual(replacements.splice(0), ['/map/?offline=1']);
+    assert.equal(location.hash, '');
+    applyHash();
+    assert.deepEqual(pages, []);
+  }
+});

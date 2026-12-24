@@ -5707,8 +5707,18 @@
   // the tab and the history entry name the page they show ("Route 44 · To Ballard ... · Puget Sound
   // Transit Map"), so Back's long-press list and bookmarks aren't all the same title
   const BASE_TITLE = document.title;
-  function setHash(h, push = false, name = "") {
-    const url = h ? "#" + h : location.pathname + location.search;
+  function stopLink(h, s, search = "") {
+    // Older pages look up the whole hash, so keep the place in the query.
+    return `${search ? search + "&" : "?"}at=${h}@${s.lat.toFixed(4)},${s.lon.toFixed(4)}#${h}`;
+  }
+  function setHash(h, push = false, name = "", stop = null) {
+    let search = location.search;
+    const params = new URLSearchParams(search);
+    if (params.has("at")) {
+      params.delete("at");
+      search = params.size ? "?" + params : "";
+    }
+    const url = location.pathname + (stop ? stopLink(h, stop, search) : search + (h ? "#" + h : ""));
     document.title = name ? `${name} · ${BASE_TITLE}` : BASE_TITLE;
     try {
       if (push) { history.pushState({ hash: h }, "", url); appPushes++; }
@@ -5757,7 +5767,7 @@
     if (!SCHED) loadSchedule();
     if (trailHlCat != null) setTrailSelection(null);
     selected = { type: s.kind === "stop" ? "stop" : "station", id };
-    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push, s.name);
+    setHash((s.kind === "stop" ? "stop-" : "station-") + id, push, s.name, s);
     rebuild();
     applySelectionStyle();
     showRouteStops(null);
@@ -5902,11 +5912,11 @@
   }
   const favStopPlace = (s) => [s.name, s.lat, s.lon];
   const favStopName = (name) => name.toLowerCase().replace(/\s/g, "");
-  function findFavStop([name, lat, lon]) {
-    const key = favStopName(name);
+  function findFavStop([name, lat, lon], except = null) {
+    const key = name == null ? null : favStopName(name);
     let best = null, meters = 60;
     for (const s of [...STOPS.stops, ...STOPS.stations]) {
-      if (favStopName(s.name) !== key) continue;
+      if (s.id === except || (key !== null && favStopName(s.name) !== key)) continue;
       const d = distMeters(lat, lon, s.lat, s.lon);
       if (d <= meters) { best = s; meters = d; }
     }
@@ -7995,7 +8005,7 @@
       shareTarget({
         title: `${s.name} · Transit stop`,
         text: `Puget Sound Transit Map: ${s.name}`,
-        url: `${location.origin}${location.pathname}#stop-${s.id}`
+        url: `${location.origin}${location.pathname}${stopLink("stop-" + s.id, s)}`
       });
     }, vo);
     const bindStopsAndRoutes = (root = body()) => {
@@ -11898,14 +11908,17 @@
       });
       input.addEventListener("input", () => {
         const clr = $(clearSelector);
-        if (!input.value.trim()) {
+        const empty = !input.value.trim();
+        const place = field === "orig" ? dirOrigin : dirDest;
+        if (clr) clr.hidden = empty;
+        // Editing a chosen end invalidates the trip just like clearing the field.
+        if (empty || (place && input.value !== (place.isLocation ? "Your location" : place.name))) {
           if (field === "orig") dirOrigin = null;
           else dirDest = null;
-          if (clr) clr.hidden = true;
+          currentItineraries = [];
+          selectedItinerary = null;
           clearTripMap();
           renderTripPlanView();
-        } else if (clr) {
-          clr.hidden = false;
         }
         renderDirSuggestions(input.value);
       });
@@ -13459,19 +13472,43 @@
   }
 
   // ---------------------------------------------------------------- hash routing
+  function applyStopHash(h) {
+    const [key] = h.split("@", 1);
+    const id = key.replace(/^(stop|station)-/, "");
+    const s = Object.hasOwn(stopIndex, id) ? stopIndex[id] : null;
+    const at = h === key ? new URLSearchParams(location.search).get("at") : h;
+    // An older page can change the hash and leave another stop's place in the query.
+    const coords = at?.startsWith(key + "@") && /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(at.slice(key.length + 1));
+    const lat = coords ? +coords[1] : NaN, lon = coords ? +coords[2] : NaN;
+    const hasPlace = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (s && (!hasPlace || distMeters(lat, lon, s.lat, s.lon) <= 250)) selectStop(id, { push: false });
+    else if (hasPlace) {
+      const next = findFavStop([null, lat, lon], id);
+      if (next) selectStop(next.id, { push: false });
+      else {
+        if (selected || panelView !== "home") closeAllToHome();
+        setHash(`loc=${lat},${lon}`);
+        map?.jumpTo({ center: [lon, lat], zoom: 14.5 });
+        showToast("That stop is no longer in the timetable");
+      }
+    } else {
+      if (selected || panelView !== "home") clearSelection({ push: false });
+      showToast("That stop isn't on this map");
+    }
+  }
   function applyHash(fromPop = false) {
     let h;
     try { h = decodeURIComponent((location.hash || "").slice(1)); } catch { return; }
     if (h.startsWith("route-") && Object.hasOwn(RBY, h.slice(6))) selectRoute(h.slice(6), { push: false });
-    else if (/^(stop|station)-/.test(h) && Object.hasOwn(stopIndex, h.replace(/^(stop|station)-/, ""))) selectStop(h.replace(/^(stop|station)-/, ""), { push: false });
+    else if (/^(stop|station)-/.test(h)) applyStopHash(h);
     else if (h === "layers") { showLayers(); openSheet("half"); }
     else if (h === "alerts") { showAlerts(); openSheet("half"); }
     else if (h === "legend") { showLegendGuide(); openSheet("half"); }
     else if (h === "about") { showAbout(); openSheet("half"); }
-    else if (/^(route|stop|station)-/.test(h)) {
-      // a link to a route or stop this map doesn't have: say so, and don't keep showing the old one
+    else if (h.startsWith("route-")) {
+      // Leave the previous view when a route link can't be opened.
       if (selected || panelView !== "home") clearSelection({ push: false });
-      showToast(h.startsWith("route-") ? "That route isn't on this map" : "That stop isn't on this map");
+      showToast("That route isn't on this map");
     }
     else if (h.startsWith("loc=")) {
       const parts = h.slice(4).replace("z", "").split(",");
@@ -14169,6 +14206,8 @@
     for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {
       btn.addEventListener("click", () => {
         const t = btn.dataset.tool;
+        // Clear the previous link so reloading won't reopen that page.
+        if (location.hash) setHash("", false);
         if (t === "layers") { showLayers(); openSheet("half"); }
         else if (t === "alerts") { showAlerts(); openSheet("half"); }
         else if (t === "legend") { showLegendGuide(); openSheet("half"); }
