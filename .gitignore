@@ -30,3 +30,7 @@ tools/hyak/bakeoff/out/
 tools/hyak/**/*.jsonl
 tools/hyak/*.log
 tools/hyak/hyak-support-email.txt
+tools/hyak/tasks/r8data/
+tools/hyak/tasks/r9data/
+tools/hyak/bakeoff2/src/
+tools/codex/results/

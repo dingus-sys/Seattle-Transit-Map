@@ -1,0 +1,207 @@
+{
+ "00": {
+  "name": "chipsdst-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/00-app.js"
+ },
+ "01": {
+  "name": "gpsorigin-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/01-app.js"
+ },
+ "02": {
+  "name": "plannow-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/02-app.js"
+ },
+ "03": {
+  "name": "rn-empty",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/03-repair_network.py"
+ },
+ "04": {
+  "name": "bg-maxgap",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/04-build_graph.py"
+ },
+ "05": {
+  "name": "timedrop-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/05-app.js"
+ },
+ "06": {
+  "name": "firstfix-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/06-app.js"
+ },
+ "07": {
+  "name": "chipsdst-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/07-app.js"
+ },
+ "08": {
+  "name": "firstfix-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/08-app.js"
+ },
+ "09": {
+  "name": "rn-geoms",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/09-repair_network.py"
+ },
+ "10": {
+  "name": "rn-degrees",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/10-repair_network.py"
+ },
+ "11": {
+  "name": "bg-tuple",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/11-build_graph.py"
+ },
+ "12": {
+  "name": "ferryretry-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/12-app.js"
+ },
+ "13": {
+  "name": "tapveh-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/13-app.js"
+ },
+ "14": {
+  "name": "nearcancel-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/14-app.js"
+ },
+ "15": {
+  "name": "bg-geoms3",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/15-build_graph.py"
+ },
+ "16": {
+  "name": "curloc-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/16-app.js"
+ },
+ "17": {
+  "name": "nearclosed-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/17-app.js"
+ },
+ "18": {
+  "name": "tj-round",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/18-tidy_junctions.py"
+ },
+ "19": {
+  "name": "bg-order",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/19-build_graph.py"
+ },
+ "20": {
+  "name": "nearcancel-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/20-app.js"
+ },
+ "21": {
+  "name": "bg-probe",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/21-build_graph.py"
+ },
+ "22": {
+  "name": "bg-split",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/22-build_graph.py"
+ },
+ "23": {
+  "name": "timedrop-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/23-app.js"
+ },
+ "24": {
+  "name": "bg-merge",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/24-build_graph.py"
+ },
+ "25": {
+  "name": "running-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/25-app.js"
+ },
+ "26": {
+  "name": "bg-degrees",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/26-build_graph.py"
+ },
+ "27": {
+  "name": "bg-geoms1",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/27-build_graph.py"
+ },
+ "28": {
+  "name": "bg-geoms2",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/28-build_graph.py"
+ },
+ "29": {
+  "name": "vehcard-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/29-app.js"
+ },
+ "30": {
+  "name": "tapveh-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/30-app.js"
+ },
+ "31": {
+  "name": "curloc-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/31-app.js"
+ },
+ "32": {
+  "name": "tj-indent",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/32-tidy_junctions.py"
+ },
+ "33": {
+  "name": "plannow-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/33-app.js"
+ },
+ "34": {
+  "name": "running-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/34-app.js"
+ },
+ "35": {
+  "name": "bg-canon",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/35-build_graph.py"
+ },
+ "36": {
+  "name": "gpsorigin-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/36-app.js"
+ },
+ "37": {
+  "name": "vehcard-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/37-app.js"
+ },
+ "38": {
+  "name": "bg-pop",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/38-build_graph.py"
+ },
+ "39": {
+  "name": "ferryretry-b",
+  "answer": "false",
+  "src": "tools/hyak/bakeoff2/src/39-app.js"
+ },
+ "40": {
+  "name": "nearclosed-a",
+  "answer": "real",
+  "src": "tools/hyak/bakeoff2/src/40-app.js"
+ }
+}

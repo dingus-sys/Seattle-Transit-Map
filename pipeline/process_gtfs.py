@@ -287,7 +287,8 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
     if f.get("only"):
         routes = routes[routes.route_long_name.str.contains(f["only"], case=False)]
     for col in ["route_long_name", "route_desc"]:
-        routes[col] = routes[col].map(tidy_name)
+        routes[col] = routes[col].map(tidy_route_name)
+    routes["route_short_name"] = routes.route_short_name.map(tidy_route_name)
     ag = rd("agency.txt")
     feed_tz = MAP_TZ
     # the agency most of these routes belong to: Amtrak's feed lists a charter operator first, and the
@@ -491,17 +492,39 @@ def ended_agencies(routes):
     return {agency: max(last) for agency, last in by_agency.items() if all(last)}
 
 
-# Slips in the agencies' own names: doubled and trailing spaces, "Sr 520", "Se 4th Ave", and two
-# misspelled places in Metro's route descriptions
+# Slips in the agencies' own names: doubled and trailing spaces, "Sr 520", "Se 4th Ave", and misspelled
+# places in Metro's route descriptions
 NAME_SLIPS = [(re.compile(r"\bSr(?= \d)"), "SR"), (re.compile(r"\b(Ne|Nw|Se|Sw)\b"), lambda m: m[0].upper()),
-              (re.compile(r"\bNorthgte\b"), "Northgate"), (re.compile(r"\bKirkand\b"), "Kirkland")]
+              (re.compile(r"\bNorthgte\b"), "Northgate"), (re.compile(r"\bKirkand\b"), "Kirkland"),
+              (re.compile(r"\bVillge\b"), "Village")]
+# Routes only (a notice that cancels a trip names its stop the agency's way, and is matched by that name):
+# run-together names, and separators with a space missing ("Fairhaven&Downtown", "Stanwood/ Camano
+# Island", "Fremont -Seattle Center"). "P&R" and "Airport/Cordata" are right as they are.
+ROUTE_SLIPS = [(re.compile(r"\bKingMountain\b"), "King Mountain"), (re.compile(r"\bLummiNation\b"), "Lummi Nation"),
+               (re.compile(r"\bNaswi\b( Am\b| Pm\b)?"), lambda m: m[0].upper()),  # Naval Air Station Whidbey Island
+               (re.compile(r"(?<=\w\w)&(?=[A-Z]\w)"), " & "), (re.compile(r"(?<=\w\w)/ (?=[A-Z])"), " / "),
+               (re.compile(r"(?<=\w) -(?=[A-Z]\w)"), " - ")]
+# hyphens that belong to a name, not between two places of a route
+HYPHENATED = re.compile(r"\b(Tri-Area|Sedro-Woolley|Sea-Tac|Lacey-Olympia)\b")
 
 
-def tidy_name(name):
+def tidy_name(name, slips=NAME_SLIPS):
     name = re.sub(r"\s+", " ", name).strip()
-    for wrong, right in NAME_SLIPS:
+    for wrong, right in slips:
         name = wrong.sub(right, name)
     return name
+
+
+def tidy_route_name(name):
+    """A route's name: also puts spaces around the hyphens of a list of three or more places
+    ("Univ Dist-Montlake-Capitol Hill"), as nearly every other route has them. A single hyphen stays:
+    it can be part of a name."""
+    name = tidy_name(name, NAME_SLIPS + ROUTE_SLIPS)
+    joint = re.compile(r"(?<=[\w.)])-(?=[A-Z])")
+    kept = HYPHENATED.sub(lambda m: m[0].replace("-", "\0"), name)
+    if " - " not in name and len(joint.findall(kept)) >= 2:
+        kept = joint.sub(" - ", kept)
+    return kept.replace("\0", "-")
 
 
 def load_feeds(feeds=None, today=None):
