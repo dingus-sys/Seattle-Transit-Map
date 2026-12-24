@@ -37,6 +37,9 @@ const SAMPLE = +process.env.SAMPLE || 12; // real pointer moves per view
       await page.mouse.move(1275, 815);
       await page.evaluate(([c, z]) => window.__map.jumpTo({ center: c, zoom: z }), [c, z]);
       await page.waitForTimeout(700); await page.evaluate(() => window.__atlas.idle()); await page.waitForTimeout(400);
+      // place labels too: one that arrived after the points were picked sat on a strand (Dec 23, "Perkins Place")
+      const quiet = async () => { const end = Date.now() + 15000; let ok = 0; while (ok < 3 && Date.now() < end) { ok = await page.evaluate(() => window.__map.areTilesLoaded() && !window.__map.isMoving()) ? ok + 1 : 0; await page.waitForTimeout(150); } };
+      await quiet();
       // 1. the middle of every strand of every band, and what the pointer there would pick
       const strands = await page.evaluate(() => {
         const m = window.__map, A = window.__atlas, out = [], R = 6378137;
