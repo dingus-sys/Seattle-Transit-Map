@@ -36,11 +36,11 @@ service is a corridor, lines follow the real streets, and the look is Apple "liq
      in place of each key. `node tools/test_live_proxy.mjs` checks the Worker.
    - Before every commit: `git grep --cached -F "<the key>"` finds nothing. Don't paste keys into
      chat or print them.
-2. **Don't hand-edit `site/data/*.json`.** The weekly workflow (`refresh-data.yml`, Mondays) rebuilds
+2. **Don't hand-edit `site/data/*.json`.** The refresh workflow (`refresh-data.yml`, checked daily) rebuilds
    them from scratch and overwrites the repo. Fix problems in `pipeline/` or `web/`.
 3. **Don't use official agency logos** (RapidRide, Link, DART and the rest are trademarks, and it
    would make the map look like an official agency product). Original symbols for service types are fine.
-4. **Other sessions and the weekly data bot push to `main` too.** Before pushing run `git fetch origin`
+4. **Other sessions and the data bot (any day a feed changes) push to `main` too.** Before pushing run `git fetch origin`
    and rebase on `origin/main` (`git rebase origin/main`); never force-push. Look at
    `git log --oneline origin/main` first: someone may have just changed the same area. Read their
    commit messages, which explain the why.
@@ -70,6 +70,8 @@ Run them from the repo root with the site served on :8765:
 ```bash
 export NODE_PATH=$(npm root -g):$(echo ~/.npm/_npx/*/node_modules 2>/dev/null | tr ' ' ':')
 export MAPLIBRE_JS=/path/to/maplibre-gl.js    #   set this if the sandbox can't reach CDN for maplibre-gl.js
+python3 tools/run_checks.py                   # every check in checks.yml here, three at a time, speed tests last and
+                                              #   alone (they fail falsely while anything else uses the processor)
 node tools/sweep.js                           # 51 checks: expect "51/51 passed"
 node tools/test_hover_cards.js                # 29 checks: +N tag & stop safe bridge micro-traversals, a card live
                                               #   departures made taller stays on screen, a card grows in without
@@ -478,6 +480,18 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - Stops are kept only inside REGION (no pad): the network is clipped there, so a stop beyond it sat hundreds of
   metres past its line's end.
 - Pages workflow: the artifact name carries `github.run_attempt` (a re-run left two "github-pages" artifacts).
+
+## Daily timetable update
+
+- `refresh-data.yml` runs at 11:17, 15:17 and 19:17 UTC. The first run asks `tools/feeds_changed.py` whether any
+  agency's tables differ from `pipeline/feeds_built.json` (what the last build used); no change and data under 7 days
+  old means no build. The later two only retry a failure. Decisions live in `tools/refresh_gate.py`, not in the YAML.
+- A feed is checked as it is read (`choose_feed`): a bad one gives way to its mirror, then to the last good copy
+  (artifact `feeds-last-good`), while that copy's calendar lasts. Under half the usual trips counts as bad until the
+  mirror shows it too or it has been offered for 3 days. A required agency with nothing usable stops the build.
+- Trouble is reported in one issue titled "Timetable update failed", which the workflow closes itself after a good run.
+- Days a feed gets wrong are in `config.py`: `CLOSED` (whole agency), `ROUTES_OFF` (single routes), `SHORT_DAYS` (hours,
+  with an earlier last departure per route). Take a date only from the agency's own words, and quote them there.
 
 ## Gotchas
 
