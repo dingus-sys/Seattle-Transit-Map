@@ -95,9 +95,28 @@ class ClosedByTheAgency(unittest.TestCase):
         self.assertEqual(on("20261223"), ["a", "b", "c"])
         self.assertEqual(st[st.trip_id == "b~20261224"].dep.tolist(), [43320, 43440])
 
+    def test_a_route_can_stop_earlier_than_the_rest_on_a_short_day(self):
+        trips = pd.DataFrame([{"trip_id": f"{r}{h}", "service_id": "wk", "route_id": r} for r in ("bus", "boat") for h in (15, 16, 17)])
+        st = pd.DataFrame([{"trip_id": t, "stop_sequence": 1, "dep": int(t[-2:]) * 3600} for t in trips.trip_id])
+        trips, _, cd = pg.shorten_day(trips, st, self.CAL, None, "20261224", ("0:00", "16:59", {"boat": "15:25"}))
+        on = trips[trips.service_id.isin(pg.active_services(self.CAL, cd, "20261224"))].trip_id
+        self.assertEqual(sorted(on), ["boat15~20261224", "bus15~20261224", "bus16~20261224"])
+
+    def test_one_route_off_for_a_day_leaves_the_rest_alone(self):
+        trips = pd.DataFrame([{"trip_id": t, "service_id": s, "route_id": r}
+                              for t, s, r in (("a", "wk", "car"), ("b", "wk", "bus"), ("c", "sat", "car"))])
+        cal = calendar(("wk", "1111100", "20261201", "20270201"), ("sat", "0000010", "20261201", "20270201"))
+        for cal_dates in (None, exceptions(("sat", "20261225", "1"), ("wk", "20270101", "2"))):
+            before = {d: set(trips[trips.service_id.isin(pg.active_services(cal, cal_dates, d))].trip_id)
+                      for d in ("20261224", "20261225", "20261226", "20270101")}
+            t2, c2, d2 = pg.cancel_routes(trips, cal, cal_dates, "20261225", {"car"})
+            for d, want in before.items():
+                got = set(t2[t2.service_id.isin(pg.active_services(c2, d2, d))].trip_id)
+                self.assertEqual(got, want - {"a", "c"} if d == "20261225" else want, d)
+
     def test_the_closures_are_dates_of_known_feeds(self):
-        from config import CLOSED, FEEDS, SHORT_DAYS
-        self.assertLessEqual(set(CLOSED) | set(SHORT_DAYS), {f["key"] for f in FEEDS})
+        from config import CLOSED, FEEDS, ROUTES_OFF, SHORT_DAYS
+        self.assertLessEqual(set(CLOSED) | set(SHORT_DAYS) | set(ROUTES_OFF), {f["key"] for f in FEEDS})
         for dates in CLOSED.values():
             for ymd in dates:
                 pd.Timestamp(ymd)

@@ -26,7 +26,7 @@ from pandas.tseries.holiday import USFederalHolidayCalendar
 from shapely.geometry import LineString, box
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, SHORT_DAYS, SITE  # noqa: E402
+from config import CACHE, CLOSED, EVERY_DAY, FEEDS, LIVE_FEEDS, OBA_AGENCIES, RAIL_REGION, REGION, ROUTES_OFF, SHORT_DAYS, SITE  # noqa: E402
 
 FEED_DIR = os.path.join(CACHE, "gtfs", "feeds")
 EXT = os.path.join(CACHE, "ext")
@@ -363,7 +363,10 @@ def _read_feed_zip(z, f, id_tag=None, min_date=None, max_date=None):
         if id_tag is None:
             print(f"  {key}: times shifted {shift / 3600:+.0f} h to Seattle time")
     st = repair_time_jumps(st)
+    for ymd, off in ROUTES_OFF.get(key, {}).items():
+        trips, cal, cal_dates = cancel_routes(trips, cal, cal_dates, ymd, {pr(r) for r in off})
     for ymd, hours in SHORT_DAYS.get(key, {}).items():
+        hours = (*hours[:2], *({pr(r): x for r, x in own.items()} for own in hours[2:]))
         trips, st, cal_dates = shorten_day(trips, st, cal, cal_dates, ymd, hours)
     transfers = None
     tx = rd("transfers.txt")
@@ -713,13 +716,42 @@ def cancel_closed_days(cal, cal_dates, dates):
     return pd.concat([x for x in (cal_dates, pd.DataFrame(rows)) if x is not None and len(x)], ignore_index=True)
 
 
+def cancel_routes(trips, cal, cal_dates, ymd, routes):
+    """Those routes taken off that date (config.ROUTES_OFF). Their trips move to services of their own, which
+    run on the same dates as before except that one, so whatever shares a service with them is untouched."""
+    lost = set(routes) - set(trips.route_id)
+    if lost:
+        print(f"::warning title=Route off::{ymd}: no route {', '.join(sorted(lost))} in the feed any more (config.ROUTES_OFF)")
+    theirs = trips.route_id.isin(routes) & trips.service_id.isin(active_services(cal, cal_dates, ymd))
+    if not theirs.any():
+        return trips, cal, cal_dates
+    tag, sids = f"~off{ymd}", set(trips.service_id[theirs])
+    trips = trips.assign(service_id=trips.service_id.where(~theirs, trips.service_id + tag))
+    def with_own(table):
+        if table is None or not len(table):
+            return table
+        rows = table[table.service_id.isin(sids)]
+        return pd.concat([table, rows.assign(service_id=rows.service_id + tag)], ignore_index=True)
+    cal, cal_dates = with_own(cal), with_own(cal_dates)
+    if cal_dates is not None and len(cal_dates):
+        cal_dates = cal_dates[~(cal_dates.service_id.isin({s + tag for s in sids}) & (cal_dates.date == ymd))]
+    stop = pd.DataFrame([{"service_id": s + tag, "date": ymd, "exception_type": "2"} for s in sorted(sids)])
+    return trips, cal, pd.concat([x for x in (cal_dates, stop) if x is not None and len(x)], ignore_index=True)
+
+
 def shorten_day(trips, st, cal, cal_dates, ymd, hours):
     """The day's service cut to the hours the agency gives (config.SHORT_DAYS): the trips that leave
-    inside them run that date as a service of its own, and the ordinary services don't."""
+    inside them run that date as a service of its own, and the ordinary services don't. hours: (first,
+    last) or (first, last, {route id: its own last})."""
     running = active_services(cal, cal_dates, ymd)
-    first, last = (int(h) * 3600 + int(m) * 60 for h, m in (x.split(":") for x in hours))
-    leaves = st.sort_values("stop_sequence").groupby("trip_id").dep.first()
-    keep = trips[trips.service_id.isin(running) & trips.trip_id.map(leaves).between(first, last)]
+    secs = lambda x: int(x.split(":")[0]) * 3600 + int(x.split(":")[1]) * 60
+    own = {r: secs(x) for r, x in (hours[2] if len(hours) > 2 else {}).items()}
+    lost = set(own) - set(trips.route_id)
+    if lost:
+        print(f"::warning title=Short day::{ymd}: no route {', '.join(sorted(lost))} in the feed any more (config.SHORT_DAYS)")
+    leaves = trips.trip_id.map(st.sort_values("stop_sequence").groupby("trip_id").dep.first())
+    last = trips.route_id.map(own).fillna(secs(hours[1]))
+    keep = trips[trips.service_id.isin(running) & (leaves >= secs(hours[0])) & (leaves <= last)]
     if not len(keep):
         return trips, st, cal_dates
     tag = f"~{ymd}"
