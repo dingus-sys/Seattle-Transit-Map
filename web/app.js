@@ -7367,7 +7367,7 @@
       if (s.span) bits.push(`${bits.length ? "" : "Runs "}${Math.round(s.span)} hours a day`);
       if (s.wkend && s.wkend === s.timed) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
       else if (s.wkend) bits.push(`${s.wkend} of ${s.timed} run weekends`);
-      else bits.push("weekdays only");
+      else if (s.timed) bits.push("weekdays only"); // (nothing to say when every timetable has run out)
       return bits.join(" · ");
     };
     const bar = total ? `<div class="bike-info-bar" role="img" aria-label="${SVC_GROUPS.flatMap(([, ks]) => ks).filter((k) => st[k] && k !== "flex").map((k) => `${KEY_NAME[k]} ${st[k].n}`).join(", ")}">${

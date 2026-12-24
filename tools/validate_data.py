@@ -111,6 +111,19 @@ def main():
                 errors.append(f"Invalid coordinate in network edge: {pt}")
                 break
 
+    # an empty or half-built network would pass every check below, which look only at what is there
+    drawn = {li for e in net_data.get("edges", []) for li in e.get("l", [])}
+    if len(net_data.get("lines", [])) < 340 or len(net_data.get("edges", [])) < 3000:
+        errors.append(f"Network too small: {len(net_data.get('lines', []))} lines, {len(net_data.get('edges', []))} edges (expected >= 340 and >= 3000)")
+    elif len(drawn) < 0.95 * len(net_data["lines"]):
+        errors.append(f"Only {len(drawn)} of {len(net_data['lines'])} lines are drawn on any street")
+    else:
+        print(f"PASS: network has {len(net_data['lines'])} lines on {len(net_data['edges'])} edges")
+    lost = [x.get("id") for x in stops + stations
+            if not all(isinstance(x.get(k), (int, float)) and math.isfinite(x[k]) for k in ("lat", "lon"))]
+    if lost:
+        errors.append(f"Stops or stations without a place ({len(lost)}): {lost[:5]}")
+
     # 5. Stop-to-route segment alignment, unresolved pattern stops, station proximity & connectivity
     region = routes_data.get("meta", {}).get("region", {"west": -123.6, "east": -121.4, "south": 46.8, "north": 48.95})
     net_lines = net_data.get("lines", [])
