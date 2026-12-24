@@ -3060,6 +3060,7 @@
     if (map && map.getSource("stations")) refreshStations();
     if (panelView === "alerts") showAlerts(true);
     else if (!selected && panelView === "home") showHome(true);
+    else if (panelView === "nearby" && lastNearbyStops) renderNearbyDepartures(lastNearbyStops, true);
     else if (selected?.type === "route" && RBY[selected.id]) fillRouteAlerts(RBY[selected.id]);
     else if (selected && stopIndex[selected.id]) fillStopAlerts(stopIndex[selected.id]);
     updatePanelToolState(panelView);
@@ -13436,7 +13437,7 @@
       // the hover highlight right now: which target, and each cross-fading slot's strength
       hoverState: () => ({ key: hoverKey, slot: hSlot, v: hAnim.map((a) => +a.v.toFixed(3)), to: hAnim.map((a) => a.to) }),
       // test fixtures: run notices through the real alert code and read back what the page would style
-      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); } },
+      alertTools: { readAlerts, wsfAlerts, isRouteSuspended, stopIsSuspended, stopState, alertScope, cancelledAt, alertActive, load: (list) => { alerts.list = list; indexAlerts(); }, refresh: onAlerts },
       snowState: () => ({ routes: [...snow.routes].sort(), all: snow.all, esn: snow.esn, filter: specialFilter, drawn: snow.drawn,
         segments: snow.drawn.reduce((n, id) => n + snow.paths.get(id).length, 0) }),
       isNightOwl, nightTrips, walkable, routeTripsToday, resolveSavedEnd, showNearbyDepartures, routeDeparturesFor: getRouteDeparturesForStop,
@@ -13599,7 +13600,8 @@
 
       let depsHTML = "";
       // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
-      if (sIds.some((id) => stopState(id) === "closed")) {
+      // (a station of several platforms stays listed: a notice for one platform leaves the others open)
+      if (!(s.stops?.length > 1) && stopState(s) === "closed") {
         depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
       } else if (list.length) {
         depsHTML = `<div class="nearby-deps">${list.map((d) => {
