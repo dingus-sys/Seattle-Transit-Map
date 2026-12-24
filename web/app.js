@@ -12642,6 +12642,13 @@
       cur = null; queuedRoute = null; showLens(null); tipHide(true); if (panelView !== "directions") focusOff(); highlightStop(null);
       setTrailHoverName(null);
     });
+    // The map can turn under us: by the user's hand, or a route fitted to the screen (north-up). In
+    // compass mode the heading has the last word, put back before the frame is drawn; follow mode
+    // leaves the map as turned, and the cone turns with it.
+    map.on("move", () => {
+      if (locateMode === "compass" && currentHeading != null) map.transform.bearing = currentHeading;
+      pointCone();
+    });
     map.on("dragstart", () => {
       if (locateMode !== "idle") {
         locateMode = "idle";
@@ -13828,44 +13835,66 @@
   let userCoords = null;
   let userMarker = null;
   let currentHeading = null;
+  let coneAngle = null; // the cone's rotation as last set, not wrapped to 0-360
   let orientationListening = false;
+
+  // The location dot stays upright on screen, so its cone turns by the heading less the map's
+  // bearing. The angle carries on from the last one by the shorter way (359 to 1 is +2, not -358),
+  // or the CSS transition would swing the cone round the whole circle.
+  function pointCone() {
+    if (!userMarker || currentHeading == null) return;
+    const el = userMarker.getElement();
+    el.classList.add("has-heading");
+    const target = currentHeading - map.getBearing();
+    coneAngle = coneAngle == null ? target : coneAngle + ((((target - coneAngle) % 360) + 540) % 360 - 180);
+    el.querySelector(".user-heading-cone").style.transform = `rotate(${coneAngle}deg)`;
+  }
+
+  // Compass mode writes the bearing to the transform itself. Every public camera call, setBearing
+  // included, begins with map.stop(): that ends the pan following the position, a zoom or a flight,
+  // and resets the gesture under the user's fingers, many times a second (Dec 23: the map stayed put
+  // as the position moved, and could not be pinched or dragged). Written here, the bearing rides
+  // along with whatever else is moving the map. No movestart is sent, as the user hasn't moved it,
+  // so hover cards and lit routes stay. map.transform is internal to MapLibre (web/page.html pins
+  // the version); tools/test_compass_follow.js fails if an upgrade takes this away.
+  function turnMap() {
+    map.transform.bearing = currentHeading;
+    map.fire("move"); // markers, popups and tiles follow at once
+    if (!map.isMoving()) map.fire("moveend"); // labels and layout settle, unless something is still moving the map
+  }
 
   function updateHeadingCone(heading) {
     if (heading == null || isNaN(heading)) return;
     currentHeading = heading;
-    if (userMarker) {
-      const el = userMarker.getElement();
-      el.classList.add("has-heading");
-      const cone = el.querySelector(".user-heading-cone");
-      if (cone) cone.style.transform = `rotate(${heading}deg)`;
-    }
-    if (locateMode === "compass" && map) {
-      map.setBearing(heading);
-    }
+    if (locateMode === "compass" && map) turnMap();
+    pointCone();
   }
 
+  // Only a compass-referenced reading is a heading: Safari's webkitCompassHeading, or an alpha
+  // marked absolute. A plain alpha counts from wherever the phone happened to start.
   function handleOrientation(e) {
-    let heading = null;
-    if (e.webkitCompassHeading != null) {
-      heading = e.webkitCompassHeading;
-    } else if (e.alpha != null) {
-      heading = (360 - e.alpha) % 360;
-    }
-    updateHeadingCone(heading);
+    if (e.webkitCompassHeading != null) updateHeadingCone(e.webkitCompassHeading);
+    else if (e.absolute && e.alpha != null) updateHeadingCone((360 - e.alpha) % 360);
   }
 
   function startOrientation() {
     if (orientationListening) return;
     orientationListening = true;
+    // Chromium sends the compass-referenced alpha only on the "absolute" event; Safari has no such
+    // event and adds webkitCompassHeading to the plain one
+    const listen = () => {
+      window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+      window.addEventListener("deviceorientation", handleOrientation, true);
+    };
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-      // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask again
-      DeviceOrientationEvent.requestPermission().then((res) => {
-        if (res === "granted" && orientationListening) window.addEventListener("deviceorientation", handleOrientation, true);
+      // iOS asks only from a tap: a refusal (or a call outside one) leaves the next tap free to ask again.
+      // true asks for the magnetometer too: without it Chromium never sends the absolute event
+      DeviceOrientationEvent.requestPermission(true).then((res) => {
+        if (res === "granted" && orientationListening) listen();
         else orientationListening = false;
       }).catch(() => { orientationListening = false; });
     } else {
-      window.addEventListener("deviceorientationabsolute", handleOrientation, true);
-      window.addEventListener("deviceorientation", handleOrientation, true);
+      listen();
     }
   }
 
@@ -13877,6 +13906,7 @@
     orientationListening = false;
     userCoords = null;
     currentHeading = null;
+    coneAngle = null;
     if (userMarker) { userMarker.remove(); userMarker = null; }
   }
 
@@ -13890,6 +13920,7 @@
       el.className = "user-marker";
       el.innerHTML = '<div class="user-heading-cone"></div><div class="user-marker-pulse"></div><div class="user-marker-dot"></div>';
       userMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
+      pointCone(); // the compass may have answered before the first fix
     } else {
       userMarker.setLngLat([lng, lat]);
     }
@@ -13961,7 +13992,7 @@
         btn.title = "Location: compass lock";
         startOrientation();
         if (currentHeading != null && map) {
-          map.setBearing(currentHeading);
+          turnMap();
         }
       } else if (locateMode === "compass") {
         locateMode = "idle";

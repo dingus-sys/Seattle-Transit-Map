@@ -108,6 +108,12 @@ node tools/test_timetable_over.js             # 12 checks: past an agency's publ
 node tools/test_audit_fixes.js                # 11 checks: one per bug the Mac audit fixed (tools/audit_fixes/), three at a time
 node tools/test_stand_in_vehicles.js          # 21 checks: a faked OneBusAway answer: only bus numbers are shown, and a
                                               #   timetable stand-in is not live or on the map (needs a LIVE_PROXY build)
+node tools/test_heading_cone.js               # 14 checks: faked compass readings: the location dot's cone is drawn at
+                                              #   heading less map bearing (follow, compass, turned map), turns the short
+                                              #   way across north, and ignores relative (non-compass) readings
+node tools/test_compass_follow.js             # 13 checks: with compass readings every 33 ms the map still follows the
+                                              #   position, pinches, drags, zooms and flies, keeps hover cards, and
+                                              #   holds the heading while a route is fitted
 node tools/test_headways.js                   # 4 checks: the page's own headway sum (holiday dates) gives the published ones
 node tools/test_offline_keep.js               # 4 checks: a street block saved while an earlier save tidies up is kept
 node tools/test_day_and_saved_trip.js         # 19 checks: "tomorrow" at a clock change; saved trips (late location, same
@@ -516,6 +522,12 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
 - MapLibre places markers and popups with `transform` on their own element. Never give that element a
   `transform`, or a transition that covers it: the pin trailed the map 200 px after a 200 px pan and its
   hover lift never showed (Dec 23). Animate a child (`.place-pin-marker > svg`).
+- Every public MapLibre camera call (`setBearing`, `jumpTo`, `easeTo`...) begins with `map.stop()`, which
+  ends any running ease and resets gesture handlers: never call one from a sensor stream. Compass mode
+  writes `map.transform.bearing` (`turnMap`; Dec 23: `setBearing` per reading left the map unable to
+  follow, pinch or drag), and a `move` listener puts the heading back when `fitBounds` turns north-up.
+- In a test, don't move the position with Playwright's `setGeolocation`: the page gets a "position
+  unavailable" error first and stops tracking. Fake `watchPosition` (see `test_compass_follow.js`).
 - The `route`/`line` filters, tags and layers read feature properties set in `geom.js`
   (`r, cat, e, zu, wm, cm, hm, sh, ws, n, g, c, s, d, h, ar`); change both sides together.
 - After a pipeline run, check the `match_shapes` line: it should match about 667 of 680 shapes.
