@@ -242,7 +242,8 @@ async function run() {
       const card = await cardBox();
       let clear = true;
       for (const p of walk(s, card)) {
-        if (p.x >= card.left && p.x <= card.right && p.y >= card.top && p.y <= card.bottom) continue; // the card covers the map here
+        // the card covers the map here, and within 8 px of it the open card keeps the pointer (app.js inTipCard)
+        if (p.x >= card.left - 8 && p.x <= card.right + 8 && p.y >= card.top - 8 && p.y <= card.bottom + 8) continue;
         await noCard();
         await page.mouse.move(p.x, p.y);
         await frame();
