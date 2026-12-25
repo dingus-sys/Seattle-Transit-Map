@@ -205,6 +205,9 @@ leave (24/28/33/5/545 at Pioneer Square); `fold_bays` draws a bus bay or a small
 land on a ramp (Dec 24: that failed the gate in Bellevue and downtown); `tools/check_parallel_copies.py` gates what is left against
 `tools/parallel_known.json`. `tidy_junctions` also draws a shallow crossing of two rail lines as one
 point (Link and the BNSF tunnel at King Street shared 57 m)),
+then `straighten_jogs` (a line that steps 6-22 m sideways at a junction, one carriageway before it and
+the other after, e.g. the D Line at NW Market St, is eased into a long slant; only where each route's
+matched path drives straight through, so real street jogs stay),
 then `clean_bikes` and `build_bikes` (the bike network, below), then `build_site`.
 - `network.json`: `{lines: [route ids], edges: [{c: [[lon,lat]...], l: [line indexes], d: [direction per line]}]}`.
   Three separate layers: surface, rail, water.
