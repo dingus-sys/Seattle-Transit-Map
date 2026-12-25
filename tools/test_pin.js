@@ -100,6 +100,10 @@ async function run() {
 
     const rest = await drawn.boundingBox();
     await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 3);
+    // Wait for the lift itself: the test browser redraws the map slowly after the shadow check hid
+    // it, and a fixed 600 ms read the pin before its first frame (9 runs in 12, Dec 24).
+    await page.waitForFunction((w) => document.querySelector('.place-pin-marker > svg').getBoundingClientRect().width >= w * 1.1,
+      rest.width, { timeout: 8000 }).catch(() => {});   // the check below reports it
     await settle();
     const lifted = await drawn.boundingBox();
     check('Hovering the pin lifts it', lifted.width >= rest.width * 1.1, `${rest.width.toFixed(1)} -> ${lifted.width.toFixed(1)} px wide`);
