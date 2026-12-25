@@ -1761,6 +1761,7 @@
       if (hovDim.ids) map.once("idle", hoverTags); // the lit route's own tags moved with the new layout
     }
     for (const id of buildZoom.keys()) if (id <= m.id) buildZoom.delete(id);
+    refreshStops();
     // the selected route's stops sit on its drawn line (which moves with the lanes as you zoom)
     if (selected && selected.type === "route" && m.selIdx === LINEIDX[selected.id]) {
       const r = RBY[selected.id];
@@ -2150,8 +2151,49 @@
         return !anyCatOn || enabledCat(r.cat);
       });
     });
+    const snap = stopSnapper();
     return { type: "FeatureCollection", features: list.map((s) => ({ type: "Feature", properties: { id: s.id, name: s.name, suspended: stopIsSuspended(s.id) ? 1 : 0 },
-      geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) };
+      geometry: { type: "Point", coordinates: (snap && snap(s)) || [s.lon, s.lat] } })) };
+  }
+  // Up close, a stop sits on the line drawn for its routes rather than at its curb position, which
+  // is beside the line (or a street over, where a one-way pair is drawn as one). A bus stop keeps
+  // its side of the street, at the line's edge. Only stops in and around the view are worked out.
+  const SNAP_STOPS_Z = 14.6; // the stop dots' own minimum zoom
+  let stopSnapIx = null, stopSnapFeats = null, stopSnapKey = "", stopSnapped = new Map();
+  function stopSnapper() {
+    stopSnapped = new Map();
+    if (!map || map.getZoom() < SNAP_STOPS_Z || !lastFeats.length) return null;
+    if (stopSnapFeats !== lastFeats) { stopSnapFeats = lastFeats; stopSnapIx = segIndex(lastFeats); }
+    const b = map.getBounds(), padX = (b.getEast() - b.getWest()) / 2, padY = (b.getNorth() - b.getSouth()) / 2;
+    const reach = Math.max(30, 13 * MPP0 / 2 ** map.getZoom());
+    return (s) => {
+      if (s.lon < b.getWest() - padX || s.lon > b.getEast() + padX || s.lat < b.getSouth() - padY || s.lat > b.getNorth() + padY) return null;
+      const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean);
+      const own = new Set(rs.map((r) => LINEIDX[r.id]));
+      const p = toM(s.lon, s.lat);
+      const hit = nearestOn(stopSnapIx, p, reach, (pr) => (pr.r >= 0 ? own.has(pr.r) : !!EDGES[pr.e] && EDGES[pr.e].l.some((i) => own.has(i))));
+      if (!hit) return null;
+      let q = hit.q;
+      const ux = p[0] - q[0], uy = p[1] - q[1], L = Math.hypot(ux, uy);
+      if (rs.some(curbStops) && L >= 3) {
+        const edge = ((hit.props.wm || 0) * (hit.props.zu || 0) * MPP0) / 2;
+        q = [q[0] + (ux / L) * edge, q[1] + (uy / L) * edge];
+      }
+      const at = toLonLat(q);
+      stopSnapped.set(s.id, at);
+      return at;
+    };
+  }
+  // after a new layout or a move: put the stop dots back on the lines
+  function refreshStops() {
+    const src = map && map.getSource("stops");
+    if (!src || !STOPS) return;
+    const z = map.getZoom(), c = map.getCenter();
+    const key = z < SNAP_STOPS_Z ? "raw" : `${z.toFixed(2)}|${c.lng.toFixed(4)}|${c.lat.toFixed(4)}`;
+    if (key === stopSnapKey && stopSnapFeats === lastFeats) return;
+    if (key === "raw" && stopSnapKey === "") return;
+    stopSnapKey = key === "raw" ? "" : key;
+    src.setData(stopsGeoJSON());
   }
   function maskGeoJSON() {
     const R = META.region;
@@ -4698,7 +4740,7 @@
     const c = rs[0] ? keyColor(dkey(rs[0])) : BASE[theme].stopStroke;
     highlightStop({
       properties: { id: s.id, c },
-      geometry: { type: "Point", coordinates: [s.lon, s.lat] }
+      geometry: { type: "Point", coordinates: stopSnapped.get(s.id) || [s.lon, s.lat] }
     });
   }
 
@@ -6671,7 +6713,7 @@
   function aboutFooterHTML() {
     const built = builtText({ month: "short", day: "numeric", year: "numeric" }), age = dataAgeDays();
     return `<footer class="about-foot">
-      <p><button type="button" class="text-btn" id="openAboutFromHome">About &amp; data${built ? ` · Updated ${esc(built)}` : ""}${age > STALE_DAYS ? " (may be out of date)" : ""}</button> · Unofficial open-data transit map.</p>
+      <p>${built ? `Updated ${esc(built)}${age > STALE_DAYS ? " (may be out of date)" : ""} · ` : ""}Unofficial open-data transit map.</p>
     </footer>`;
   }
   function showAbout() {
@@ -6876,7 +6918,6 @@
     setPanelShell("home", "");
     const opts = viewOpts();
     bindSnowCard(opts);
-    $("#openAboutFromHome")?.addEventListener("click", () => { showAbout(); openSheet("half"); }, opts);
     $("#openLayers")?.addEventListener("click", () => { panelView = "layers"; showLayers(); openSheet("half"); }, opts);
     const homeTr = $("#openThroughRoutes");
     if (homeTr) {
@@ -12968,8 +13009,10 @@
           }
         }
         const rTip = tipLive && !tipEntered && tipAnchor && !$("#tip").hidden ? $("#tip").getBoundingClientRect() : null;
-        const inTipCard = rTip && px >= Math.min(rTip.left, tipPos.tx) - 2 && px <= Math.max(rTip.right, tipPos.tx + $("#tip").offsetWidth) + 2
-          && py >= Math.min(rTip.top, tipPos.ty) - 2 && py <= Math.max(rTip.bottom, tipPos.ty + $("#tip").offsetHeight) + 2;
+        // within 8 px counts as on the card: moving off a stop sideways passes just over its card's
+        // top edge, which reads as heading away, and a line or bike lane there would take the pointer
+        const inTipCard = rTip && px >= Math.min(rTip.left, tipPos.tx) - 8 && px <= Math.max(rTip.right, tipPos.tx + $("#tip").offsetWidth) + 8
+          && py >= Math.min(rTip.top, tipPos.ty) - 8 && py <= Math.max(rTip.bottom, tipPos.ty + $("#tip").offsetHeight) + 8;
         const pastLiveCard = rTip && !tipReach && !inTipCard && prev && !headingToTip(prev, px, py)
           && !(tipLiveFeat ? pickStop(e.point)?.properties?.id === tipLiveFeat.properties.id : tagAt(e.point)?.item?.more);
         if (!rest && !pastLiveCard && inTipBridge(px, py)) {
@@ -13383,6 +13426,7 @@
     });
     map.on("zoom", onZoom);
     map.on("moveend", onMoveEnd);
+    map.on("moveend", refreshStops);
     map.on("moveend", () => { if (window.__offlineRemember) window.__offlineRemember(); }); // keep this place's street detail for offline
     // tags are placed afresh after a move: re-take the hovered route's tags once they settle
     map.on("moveend", () => { if (hovDim.ids) map.once("idle", () => { if (hovDim.ids) { hovDim.key = hovDim.key || " "; hoverTags(); } }); });
