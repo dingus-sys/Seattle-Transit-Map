@@ -38,10 +38,12 @@ async function run() {
   };
 
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    // No live data here (suite 3 fakes it): departures arriving mid-walk make a card taller and can
+    // move it from where the pointer is heading. So no service worker either, which would skip these
+    // routes, and nothing outside the site but MapLibre itself.
+    const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' });
+    await page.route(/^https:\/\/(?!cdnjs\.cloudflare\.com\/|cdn\.jsdelivr\.net\/)/, (r) => r.abort());
     if (MAPLIBRE_JS) await page.route(/maplibre-gl\.js$/, (r) => r.fulfill({ path: MAPLIBRE_JS, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } }));
-    await page.route('https://tiles.openfreemap.org/**', (r) => r.abort());
-    await page.route('https://api.pugetsound.onebusaway.org/**', (r) => r.abort());
 
     await page.goto(SITE + '/index.html', { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden === true, null, { timeout: 60000 });
@@ -203,22 +205,56 @@ async function run() {
     await page.evaluate(() => window.__map.jumpTo({ center: [-122.3365, 47.6105], zoom: 16.5 }));
     await page.waitForTimeout(800);
 
-    const stopPoint = await page.evaluate(() => {
+    const pins = await page.evaluate(() => {
       const m = window.__map;
-      const fs = m.queryRenderedFeatures({ layers: ['stops'] });
       // a bus estimated from the timetable can sit on a stop at test time and rightly take the hover
       const vp = (((m.getSource('vehicles') || {})._data || {}).features || []).map((v) => m.project(v.geometry.coordinates));
-      for (const f of fs) {
-        const p = m.project(f.geometry.coordinates);
-        if (p.x > 450 && p.x < 1100 && p.y > 150 && p.y < 650 && vp.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 30)) {
-          return { x: p.x, y: p.y, name: f.properties.name, id: f.properties.id };
-        }
-      }
-      return null;
+      return m.queryRenderedFeatures({ layers: ['stops'] })
+        .map((f) => { const p = m.project(f.geometry.coordinates); return { x: p.x, y: p.y, name: f.properties.name, id: f.properties.id }; })
+        .filter((p) => p.x > 450 && p.x < 1100 && p.y > 150 && p.y < 650 && vp.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 30));
     });
-    check('Found rendered stop pin in clear canvas area', !!stopPoint, stopPoint ? stopPoint.name : '');
+
+    // the stop named on the card, the card's text if it is something else's, null with no card
+    const cardName = () => page.evaluate(() => { const t = document.querySelector('#tip'); return t.hidden ? null : (t.querySelector('.sc-name') || t).textContent.trim(); });
+    const cardBox = () => page.evaluate(() => { const r = document.querySelector('#tip').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+    // the page handles a pointer move on its next frame
+    const frame = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const noCard = async () => {
+      await page.mouse.move(60, 400); // on the panel, off the map
+      await page.waitForFunction(() => document.querySelector('#tip').hidden, null, { timeout: 5000 });
+    };
+    // ten steps from the pin to just inside the top of its card
+    const walk = (from, card) => Array.from({ length: 10 }, (_, i) => ({
+      x: from.x + ((card.left + card.right) / 2 - from.x) * (i + 1) / 10,
+      y: from.y + (card.top + 20 - from.y) * (i + 1) / 10,
+    }));
+
+    // A route, bike lane, tag or place under the pointer rightly takes it from a stop's card. Which
+    // stop is found first depends on where the timetable's buses are, and from some the way into the
+    // card runs over such a thing (Dec 24: Pike St & 4th Ave, across the 4th Ave lines). So use the
+    // first stop whose walk, a step at a time with no card open, has nothing under it.
+    let stopPoint = null;
+    for (const s of pins) {
+      await noCard();
+      await page.mouse.move(s.x, s.y);
+      await frame();
+      if (!(await cardName())?.startsWith(s.name)) continue;
+      const card = await cardBox();
+      let clear = true;
+      for (const p of walk(s, card)) {
+        if (p.x >= card.left && p.x <= card.right && p.y >= card.top && p.y <= card.bottom) continue; // the card covers the map here
+        await noCard();
+        await page.mouse.move(p.x, p.y);
+        await frame();
+        const shown = await cardName();
+        if (shown && !shown.startsWith(s.name)) { clear = false; break; }
+      }
+      if (clear) { stopPoint = s; break; }
+    }
+    check('Found rendered stop pin with a clear way into its card', !!stopPoint, stopPoint ? stopPoint.name : `none of ${pins.length}`);
 
     if (stopPoint) {
+      await noCard();
       await page.mouse.move(stopPoint.x, stopPoint.y);
       await page.waitForTimeout(250);
 
@@ -229,23 +265,21 @@ async function run() {
       check('Hovering stop pin opens stop hover card with name and departures', stopCardOpen);
 
       // Traversal from stop pin into stop card
-      const tipBox = await page.evaluate(() => {
-        const r = document.querySelector('#tip').getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + 20, rect: r };
-      });
+      const steps = walk(stopPoint, await cardBox());
+      const tipBox = steps[steps.length - 1];
 
       let stopStayedOpen = true;
-      for (let i = 1; i <= 10; i++) {
-        const cx = stopPoint.x + (tipBox.x - stopPoint.x) * (i / 10);
-        const cy = stopPoint.y + (tipBox.y - stopPoint.y) * (i / 10);
-        await page.mouse.move(cx, cy);
+      for (const p of steps) {
+        await page.mouse.move(p.x, p.y);
         await page.waitForTimeout(20);
         if (await page.evaluate(() => document.querySelector('#tip').hidden)) {
           stopStayedOpen = false;
           break;
         }
       }
-      check('Safe bridge keeps stop card alive when moving pointer from pin into card', stopStayedOpen);
+      await frame();
+      const held = await cardName();
+      check('Safe bridge keeps stop card alive when moving pointer from pin into card', stopStayedOpen && !!held?.startsWith(stopPoint.name), held || 'no card');
 
       await page.screenshot({ path: 'shots/hover-stop-card.png' });
       const stopBounds = await page.evaluate(() => {
@@ -258,7 +292,7 @@ async function run() {
       await page.mouse.click(tipBox.x, tipBox.y);
       await page.waitForTimeout(400);
       const selectedStop = await page.evaluate(() => document.querySelector('.hero h2')?.innerText);
-      check('Clicking stop card body opens the full stop details panel', !!selectedStop, selectedStop);
+      check('Clicking stop card body opens the full stop details panel', !!selectedStop?.startsWith(stopPoint.name), selectedStop);
     }
 
     console.log('\n=== SUITE 3: LIVE TIMES MAKE THE CARD TALLER ===');

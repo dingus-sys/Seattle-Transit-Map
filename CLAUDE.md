@@ -285,6 +285,9 @@ inlines it all into one file for the artifact):
   hover path at once and flies right away. Simplified shapes and tag spacing use the
   quarter step `zs`. Native line layers are a fallback (`?noribbons`); `?noworker` tests main-page
   layout. The mesh uses its own VAO, transfers typed buffers, and releases superseded GPU buffers.
+- Stop dots sit on the drawn lines from zoom 14.6 (`stopSnapper`/`refreshStops` in `app.js`; Dec 24: at
+  their curb positions they floated beside the line). A stop snaps only to a line of its own routes, a
+  bus stop to the line's edge on its side of the street; `stops.json` keeps the real positions.
 - Hover dim (`setHoverDim`/`syncHoverDim` in `app.js`): hovering a route eases everything else
   (net mesh via `dim: netDim * hovDim.v`, tags, stops, stations, vehicles via the `o` property,
   trails, DART/Flex/Access areas) to `HOVER_DIM` 0.5 with MapLibre paint transitions; the route's
