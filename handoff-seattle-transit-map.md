@@ -87,12 +87,17 @@ None. (The user corrected nothing in this chat.)
 | PR 39 "Hover card test: pick a stop whose card the pointer can reach" | open draft, another session's | branch `claude/kind-wright-uiych1` | Not examined |
 | PR 13 "Make downtown easier to read" | open draft, older | GitHub | Not examined |
 
+**The pin shadow, as explained to the user (2026-12-25):**
+- What it looks like: a faint box-shaped shadow with straight edges along the bottom and right side of the pin, seen in an enlarged screenshot from 2026-12-23. A pin's shadow should follow its round shape.
+- Why remove it: purely cosmetic, so there is no need to unless it bothers the user. It may matter a bit more now, because the box grows with the pin on hover.
+- Likely cause (not tested): two shadows. The one inside the pin's SVG (`pin-shd`) is cut off at the image's edges, and the style sheet adds another. Dropping the inner one should leave a clean shadow.
+
 ## 11. Next steps
 1. **Next action:** Ask the user whether they want the faint pin shadow removed; do nothing until they say.
 2. If yes: branch from the latest `main`, write a failing check, fix, open a draft PR, show before and after, merge only when asked.
 
 ## 12. Open questions ⚠️
-- Remove the hard-edged shadow around the pin? (yes / leave it)
+- Remove the hard-edged shadow around the pin? (yes / leave it) Asked; the user asked why, got the explanation in section 10, and has not decided.
 
 ## 13. Re-attach checklist
 Nothing to attach.
