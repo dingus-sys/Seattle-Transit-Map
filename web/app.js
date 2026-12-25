@@ -8942,7 +8942,7 @@
     el.tabIndex = 0;
     el.setAttribute("aria-label", `${place.name} — show details`);
     const markerIcon = poiIconSVG(badge.iconKind || poiKindFromBadge(badge), 12);
-    el.innerHTML = `<svg aria-hidden="true" width="36" height="46" viewBox="0 0 24 32" fill="none"><filter id="pin-shd" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity="0.35"/></filter><path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20c0-6.627-5.373-12-12-12z" fill="${badge.bg}" filter="url(#pin-shd)"/><circle cx="12" cy="11" r="5.5" fill="#ffffff"/><foreignObject x="6" y="5" width="12" height="12"><div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;color:${badge.bg};width:12px;height:12px">${markerIcon}</div></foreignObject></svg>`;
+    el.innerHTML = `<svg aria-hidden="true" width="36" height="46" viewBox="0 0 24 32" fill="none"><path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20c0-6.627-5.373-12-12-12z" fill="${badge.bg}"/><circle cx="12" cy="11" r="5.5" fill="#ffffff"/><foreignObject x="6" y="5" width="12" height="12"><div xmlns="http://www.w3.org/1999/xhtml" style="display:flex;color:${badge.bg};width:12px;height:12px">${markerIcon}</div></foreignObject></svg>`;
     placeMarker = new maplibregl.Marker({ element: el, anchor: "bottom" })
       .setLngLat([place.lon, place.lat])
       .addTo(map);
