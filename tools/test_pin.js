@@ -64,6 +64,40 @@ async function run() {
     await settle();
 
     const drawn = page.locator('.place-pin-marker > svg');
+
+    // The pin's shadow follows its shape. A shadow drawn inside the SVG was cut off at the image's
+    // edges and left a box round the lower half (Dec 24). Over plain white, the brightness must not
+    // step across the image's left, right or bottom edge.
+    const plain = await page.addStyleTag({ content: '.maplibregl-canvas{visibility:hidden}.maplibregl-map{background:#fff!important}' });
+    const box = await drawn.boundingBox();
+    const clip = { x: Math.floor(box.x) - 4, y: Math.floor(box.y) - 4, width: Math.ceil(box.width) + 8, height: Math.ceil(box.height) + 8 };
+    const png = (await page.screenshot({ clip, scale: 'css' })).toString('base64');
+    const step = await page.evaluate(async ([png, clip, box]) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + png;
+      await img.decode();
+      const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d');
+      g.drawImage(img, 0, 0);
+      const data = g.getImageData(0, 0, img.width, img.height).data;
+      const lum = (x, y) => { const i = 4 * (y * img.width + x); return (data[i] + data[i + 1] + data[i + 2]) / 3; };
+      const left = Math.round(box.x - clip.x), right = Math.round(box.x + box.width - clip.x);
+      const top = box.y - clip.y, bottom = Math.round(top + box.height);
+      let worst = 0;
+      const jump = (a, b) => { worst = Math.max(worst, Math.abs(a - b)); };
+      // the lower sides, where the pin itself is well inside the image
+      for (let y = Math.round(top + box.height * 0.65); y < bottom - 1; y++) {
+        jump(lum(left - 1, y), lum(left, y));
+        jump(lum(right - 1, y), lum(right, y));
+      }
+      // the bottom, either side of the tip
+      for (const [from, to] of [[0.1, 0.3], [0.7, 0.9]]) {
+        for (let x = Math.round(left + box.width * from); x < left + box.width * to; x++) jump(lum(x, bottom - 1), lum(x, bottom));
+      }
+      return worst;
+    }, [png, clip, box]);
+    check("The pin's shadow has no hard edge", step <= 8, `largest step ${step.toFixed(0)} of 255`);
+    await plain.evaluate((el) => el.remove());
+
     const rest = await drawn.boundingBox();
     await page.mouse.move(rest.x + rest.width / 2, rest.y + rest.height / 3);
     await settle();
