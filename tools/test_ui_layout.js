@@ -37,9 +37,12 @@ const WIDE_FONT = '*{font-family:Verdana,"DejaVu Sans",sans-serif !important}';
       check(`${w}x${h}${font ? " wide font" : ""} home: nothing runs off the screen`, home.overflow <= 1, `${home.overflow} px`);
       check(`${w}x${h}${font ? " wide font" : ""} home: no control inside another`, home.nested === 0, String(home.nested));
       check(`${w}x${h}${font ? " wide font" : ""} home: every visible button has a name`, !home.unnamed.length, home.unnamed.slice(0, 4).join(', '));
-      if (w >= 768) {
+      {
+        await page.click('#toolLayersBtn');
         const pills = await page.evaluate(() => { const el = document.querySelector('.bike-filter-pills'); return el ? el.scrollWidth - el.clientWidth : null; });
         check(`${w}x${h}${font ? " wide font" : ""} bike key's filter pills fit`, pills !== null && pills <= 1, String(pills));
+        await page.click('#back');
+        await page.waitForTimeout(350);
       }
       // the trip planner and its date picker
       await page.evaluate(() => { const g = document.querySelector('#grabber'); if (g && document.querySelector('#panel').classList.contains('at-peek')) g.click(); });

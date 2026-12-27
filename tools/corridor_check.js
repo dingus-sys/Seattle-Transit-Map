@@ -44,7 +44,7 @@
   const input = document.querySelector('#corridorQuery'), chosen = rows().at(-1)?.dataset.route;
   input.value = 'no-such-route-987654'; input.dispatchEvent(new Event('input', { bubbles: true }));
   check('route filter has a clear empty state', rows().length === 0 && /No matching/.test(document.querySelector('#corridorList').textContent));
-  document.querySelector('#themeBtn').click(); await idle();
+  document.documentElement.setAttribute('data-theme', 'dark'); await idle();
   check('theme/refresh keeps the chooser and filter', document.querySelector('#corridorQuery')?.value === 'no-such-route-987654');
   const field = document.querySelector('#corridorQuery'); field.value = a.routeById(chosen).label; field.dispatchEvent(new Event('input', { bubbles: true }));
   check('a route beyond the old list cutoff can be found', rows().some((b) => b.dataset.route === chosen));

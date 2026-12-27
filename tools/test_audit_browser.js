@@ -165,7 +165,7 @@ async function run() {
     // ---- 15: Departures Near You with no predictions
     await page.evaluate(() => window.__atlas.showNearbyDepartures(-122.3764, 47.6760));
     await page.waitForTimeout(600);
-    const near = await page.$$eval('.nearby-card', (cards) => cards.map((c) => c.querySelectorAll('.nearby-dep-row').length));
+    const near = await page.$$eval('.nearby-card', (cards) => cards.map((c) => c.querySelectorAll('[data-route] .dep-eta').length));
     check('every nearby stop card with service shows scheduled departures', near.length >= 3 && near.filter((n) => n > 0).length >= Math.min(3, near.length), JSON.stringify(near));
 
     check('no page errors in the main run', page.errors.length === 0, page.errors.slice(0, 2).join(' | '));

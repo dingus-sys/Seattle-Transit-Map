@@ -29,12 +29,12 @@ const load = new Function('SCHED', 'ROUTES', 'LINEIDX', 'META', 'Date', `
   ${cut('  const PT_FMT = ', '  // ---- where the water')}
   ${cut('  function planNextDay(', '  // Turn a RAPTOR journey')}
   ${cut('  function periodDepartures(', '  const routeTitle = ')}
-  ${cut(hasDetails ? '  const serviceDays = ' : '  function isLateNightSpan(', '  // Filter bar:')}
+  ${cut(hasDetails ? '  const serviceDays = ' : '  function isLateNightSpan(', '  const SPECIAL_FILTERS = ')}
   ${cut('  const isPatTimepoint = ', '  const schedInstant = ')}
   ${cut('  const fmtH = ', '\n')}
   ${cut('  function getPugetSoundNow(', '  const dayLabel = ')}
   ${cut('    function routeServiceDesc(', '    let moveRaf = ')}
-  ${hasDetails ? cut('  function routeScheduleHTML(', '  function showRoute(r)') : `function routeScheduleHTML(r) {
+  ${hasDetails ? cut('  function routeScheduleHTML(', '  function showRoute(r') : `function routeScheduleHTML(r) {
     ${cut('  function showRoute(r) {', '    const tileFreqLabel = ').split('\n').slice(1).join('\n')}
     return '<span class="v">' + (freq.endsWith('<small> min</small>') ? 'Every ' : '') + freq
       + '</span><span class="v sm">' + span + '</span>';

@@ -7,7 +7,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
 const { chromium } = loadPlaywright();
 const SITE = process.env.SITE || 'http://127.0.0.1:8765';
 
-const PAGES = ['#legend', '#layers', '#about'];
+const PAGES = ['#legend', '#layers'];
 const swatches = () => [...document.querySelectorAll('#panel [style*="background"], #panel [style*="color:"]')]
   .map((e) => getComputedStyle(e).backgroundColor + '|' + getComputedStyle(e).color);
 

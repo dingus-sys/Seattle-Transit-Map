@@ -8,6 +8,7 @@ const MAPLIBRE_JS = process.env.MAPLIBRE_JS || '';
 // each entry is a way a rider makes the app read the position before tapping Locate
 const READERS = {
   'saved trip': async (page) => {
+    await click(page, '#toolSavedBtn');
     await click(page, '[data-fav-trip-plan="trip-1"]');
   },
   'plan trip to a place': async (page) => {
@@ -92,7 +93,7 @@ async function scenario(browser, name, failures) {
   });
 
   const check = (ok, what, got) => { if (!ok) failures.push(`${name}: ${what} ${JSON.stringify(got)}`); };
-  const isFirst = (g) => g.view === 'nearby' && g.zooms.some((z) => z >= 15.5) && g.markers === 1;
+  const isFirst = (g) => g.view === 'home' && g.zooms.some((z) => z >= 15.5) && g.markers === 1;
   const goHome = async () => {
     if (await view(page) !== 'home') await click(page, '#back');
     await waitView(page, 'home');
@@ -105,7 +106,7 @@ async function scenario(browser, name, failures) {
   await readPosition(page, name);
   await startLocate();
   let got = await fix(page, 47.6113, -122.3377);
-  check(isFirst(got), 'first fix did not zoom and show nearby departures', got);
+  check(isFirst(got), 'first fix did not zoom to the rider, or opened a page over the map', got);
 
   await goHome();
   got = await fix(page, 47.6150, -122.3300);

@@ -2367,7 +2367,6 @@
     try { rebuild(); } catch {}
     try { applySelectionStyle(); } catch {}
     try { if (hovDim.ids) syncHoverDim(); } catch {} // still on a line: fade the rest again
-    try { renderFilterBar(); } catch {}
     try {
       // every panel page draws some colours from the theme in script (the legend's line samples,
       // route badges), so redraw whichever is open; the trip planner keeps what was typed
@@ -2376,7 +2375,7 @@
       if (selected && panelView === selected.type) {
         if (panelView === "route" && RBY[selected.id]) showRoute(RBY[selected.id]);
         else if (panelView === "stop" && stopIndex[selected.id]) showStop(stopIndex[selected.id]);
-      } else if (panelView === "home" ? !selected : /^(layers|alerts|through-routes|legend|about|corridor|nearby)$/.test(panelView)) showHome(true);
+      } else if (panelView === "home" ? !selected : /^(layers|alerts|through-routes|legend|about|corridor|nearby|saved)$/.test(panelView)) holdFocus(() => showHome(true));
     } catch {}
     map.triggerRepaint();
   }
@@ -3178,7 +3177,7 @@
   function refreshSnowPanel() {
     const box = $("#routeSnow");
     if (box && selected?.type === "route" && RBY[selected.id]) box.innerHTML = snowRouteHTML(RBY[selected.id]);
-    else if (!selected && panelView === "home") showHome(true);
+    else if (!selected && panelView === "home") holdFocus(() => showHome(true));
   }
   // The county's layer -> route id -> its snow path. Left out: other routes' shuttles listed under a
   // route, and an old version of a piece (not "Active") that starts and ends where a current one does.
@@ -3279,7 +3278,7 @@
       if (trailHoverCat && !on("[data-bike-cat]")) setBikeLegendHover(null);
     }, 300);
     $("#snowShowNet")?.addEventListener("click", () => setSpecialFilter("snow"), opts);
-    $("#snowHide")?.addEventListener("click", () => { snow.hidden = !snow.hidden; syncSnow(); showHome(true); }, opts);
+    $("#snowHide")?.addEventListener("click", () => { snow.hidden = !snow.hidden; syncSnow(); holdFocus(() => showHome(true)); }, opts);
     for (const b of body().querySelectorAll("[data-snow-route]")) {
       const r = RBY[b.dataset.snowRoute];
       b.addEventListener("click", () => { clearTimeout(snowTimer); snowCam = null; snowLight(null); selectRoute(b.dataset.snowRoute); }, opts);
@@ -3405,11 +3404,22 @@
     if (map && map.getSource("stops")) map.getSource("stops").setData(stopsGeoJSON());
     if (map && map.getSource("stations")) refreshStations();
     if (panelView === "alerts") showAlerts(true);
-    else if (!selected && panelView === "home") showHome(true);
+    else if (!selected && panelView === "home") holdFocus(() => showHome(true));
     else if (panelView === "nearby" && lastNearbyStops) renderNearbyDepartures(lastNearbyStops, true);
     else if (selected?.type === "route" && RBY[selected.id]) fillRouteAlerts(RBY[selected.id]);
     else if (selected && stopIndex[selected.id]) fillStopAlerts(stopIndex[selected.id]);
     updatePanelToolState(panelView);
+  }
+  // a page drawn again keeps the keyboard where it was: the same button by its id, or by what it stands for
+  function holdFocus(draw) {
+    const el = document.activeElement, name = (e) => Object.entries(e.dataset).map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`).join("");
+    let sel = "";
+    if (el && el !== body() && body()?.contains(el)) {
+      const card = el.closest(".nearby-card")?.querySelector("[data-stop]"), row = el.closest("li[data-s], li[data-key]");
+      sel = el.id ? `#${CSS.escape(el.id)}` : (card ? `.nearby-card:has([data-stop="${CSS.escape(card.dataset.stop)}"]) ` : row && row !== el ? `li${name(row)} ` : "") + el.tagName.toLowerCase() + name(el);
+    }
+    draw();
+    if (sel && !body().contains(document.activeElement)) body().querySelector(sel)?.focus({ preventScroll: true });
   }
   function replacePreservingFocus(el, nextHtml, findFocusKey, restoreFocus) {
     if (!el || el.innerHTML === nextHtml) return false;
@@ -3423,6 +3433,15 @@
     if (!box) return;
     const list = distinctAlertTrips(routeAlerts(r.id));
     const nextHtml = list.length ? `<h3 class="section">Service alerts</h3><ul class="group alerts" role="list">${list.map((a) => alertHTML(a, { routes: a.routes.size > 1 })).join("")}</ul>` : "";
+    // said above the departures, read below them
+    const note = $("#routeAlertNote");
+    if (note) {
+      const text = list.length ? `<button type="button" class="alert-note press" id="routeAlertJump">${alertIcon(Math.max(...list.map((a) => a.level || 0)))}<span>${nWord(list.length, "service alert")}</span></button>` : "";
+      if (note.innerHTML !== text) {
+        note.innerHTML = text;
+        $("#routeAlertJump")?.addEventListener("click", () => box.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }));
+      }
+    }
     if (replacePreservingFocus(box, nextHtml,
       (el) => el.closest("[data-route]")?.dataset.route || el.closest(".alert")?.querySelector(".al-title")?.textContent,
       (root, key) => (root.querySelector(`[data-route="${CSS.escape(key)}"]`) || [...root.querySelectorAll(".alert")].find((a) => a.querySelector(".al-title")?.textContent === key)?.querySelector("summary, [tabindex]"))?.focus())) {
@@ -3445,9 +3464,9 @@
     const html = `<div class="alerts-view">
       <div class="view-head"><h2 class="view-title">Service alerts</h2></div>
       ${groups.length ? groups.map(([lvl, l]) => `<h2 class="section">${["Notices", "Service changes", "Disruptions"][lvl]} <span class="count">${l.length}</span></h2><ul class="group alerts" role="list">${l.map((a) => alertHTML(a)).join("")}</ul>`).join("")
-        : alerts.road.length ? "" : `<p class="hint" role="status" aria-live="polite">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
+        : alerts.road.length ? "" : `<p class="hint${alerts.got && alerts.failed ? " is-warn" : ""}" role="status" aria-live="polite">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
       ${alerts.road.length ? `<h2 class="section">Nearby highway conditions <span class="count">${alerts.road.length}</span></h2><p class="hint">WSDOT road reports in this region. Check your transit agency for route changes.</p><ul class="group alerts" role="list">${alerts.road.map((a) => alertHTML(a, { routes: false })).join("")}</ul>` : ""}
-      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint" role="status" aria-live="polite">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
+      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint is-warn" role="status" aria-live="polite">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
       <p class="hint">From the agencies' live alert feeds, checked every few minutes${wsfOn() ? ", including Washington State Ferries bulletins" : ""}. Tap a route number to see it on the map.</p></div>`;
     const existing = body().querySelector(".alerts-view");
     const open = existing ? [...existing.querySelectorAll("details[open]")].map((d) => d.closest(".alert").querySelector(".al-title").textContent) : [];
@@ -3457,7 +3476,7 @@
       resetViewAC();
       existing.outerHTML = html;
     } else setView(html);
-    setPanelShell("alerts", "Service alerts", () => { panelView = "home"; showHome(); });
+    pageShell("alerts", "Service alerts");
     for (const d of body().querySelectorAll(".alerts-view details")) if (open.includes(d.querySelector(".al-title").textContent)) d.open = true;
     if (focusAlert) {
       const match = [...body().querySelectorAll(".alerts-view .alert")].find((a) => a.querySelector(".al-title")?.textContent === focusAlert);
@@ -5247,7 +5266,7 @@
   const depMinutes = (t) => (t < 60 ? "Due now" : minsUntil(t) + " min");
   function liveStatusLineHTML(status, fallbackNote = "") {
     if (!status) return "";
-    const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt))}` : "";
+    const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt)).replace(/\s/, "\u00a0")}` : "";
     if (status.state === "offline") return `Offline · showing saved timetable`;
     if (status.state === "rate_limited") return `Live predictions paused (too many requests) · showing scheduled times${chk}`;
     if (status.state === "unavailable") return `Live predictions unavailable · showing scheduled times${chk}`;
@@ -5315,8 +5334,11 @@
     return departureListHTML(rawList, now, stopNameStr, status, opts.limit || 6);
   }
   function departureListHTML(list, now, stopNameStr, status, limit) {
+    // one route to one place: said once above, and the rows lead with the clock time
+    const toOf = (d) => d.toName || placeName(d.to);
+    const oneWay = limit >= 8 && list.length > 1 && list.every((d) => d.r === list[0].r && toOf(d) === toOf(list[0]));
     const rows = list.slice(0, limit).map((d) => {
-      const to = d.toName || placeName(d.to);
+      const to = toOf(d);
       const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
       const clock = d.clock || CLOCK.format(dt);
       const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).wallSecs / 60) * 60;
@@ -5335,10 +5357,10 @@
       const aria = `${routeTitle(d.r)} to ${to || "destination"}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${bus ? `, vehicle ${bus}` : ""}`;
       const occ = !isCancelled && d.occ != null
         ? `<span class="sc-occ vo-${OCC_CLS[d.occ]}" role="img" aria-label="${esc(OCC_TEXT[d.occ])}" title="${esc(OCC_TEXT[d.occ])}">${occMeter(d.occ)}</span>` : "<span></span>";
-      return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${bus ? ` · #${esc(bus)}` : ""}</span></span>${occ}<span class="sc-t${isLive && !d.stale ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${isLive && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}${esc(etaText)}</span></div>`;
+      return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}" title="${esc(routeTitle(d.r) + " — " + sourceText)}"${to ? ` data-to="${esc(to)}"` : ""}>${oneWay ? "" : badgeHTML(d.r)}<span class="sc-main"><span class="sc-to${oneWay ? " num" : ""}">${esc(oneWay ? clock : to)}</span><span class="sc-meta"><span class="dep-src${sourceCls}">${esc(sourceText)}</span>${oneWay ? "" : ` · <span class="num">${esc(clock)}</span>`}${bus ? ` · #${esc(bus)}` : ""}</span></span>${occ}<span class="sc-t${isLive && !d.stale ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${isLive && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}${esc(etaText)}</span></div>`;
     }).join("");
     const foot = liveStatusLineHTML(status);
-    return `<div class="sc-next">${rows}</div><div class="sc-foot" role="status" aria-live="polite" aria-atomic="true">${esc(foot)}</div>`;
+    return `${oneWay ? `<div class="sc-one">${badgeHTML(list[0].r)}<span>${esc(toOf(list[0]) || routeTitle(list[0].r))}</span></div>` : ""}<div class="sc-next${oneWay ? " is-one" : ""}">${rows}</div><div class="sc-foot" role="status" aria-live="polite" aria-atomic="true">${esc(foot)}</div>`;
   }
   // the answer arrived while the card is still up: put the real times in place
   function repaintStopDeps(key, keys, stopIds) {
@@ -5607,7 +5629,6 @@
       ? heroEta.text
       : ds?.ended ? "No timetable"
       : (!depData?.schedLoaded ? "Loading timetable…" : (ds && !ds.active ? noServiceText(ds) : "No departures right now"));
-    const heroIsLive = !!(heroEta && heroEta.isLive && !stopClosed);
 
     // past the timetable with nothing live: no departures to say where they came from
     const noTimes = !!ds?.ended && !list.length;
@@ -5624,6 +5645,8 @@
       : feedStatus.state === "loading" ? "Checking live…"
       : "Scheduled timetable";
 
+    // the headline belongs to the first bus that will come; tapping it shows that bus
+    const nextDep = stopClosed || heroEta?.suspended ? null : list.find((d) => !d.cancelled);
     let rowsHTML = "";
     if (stopClosed) {
       rowsHTML = `
@@ -5643,22 +5666,23 @@
           : d.isTp === false ? "Estimated"
           : "Scheduled";
         const srcCls = d.cancelled ? "is-cancelled" : d.isLive ? (d.stale ? "is-stale" : "is-live") : d.isTp === false ? "is-est" : "is-sched";
-        const dest = d.toName || headsignText;
+        const dest = (d.toName || headsignText).replace(/^to\s+/i, "");
+        const elsewhere = dest.toLowerCase() !== heroHeadsign.toLowerCase();
         const bus = busNumber(d.vid);
         const vidNote = d.isLive && bus ? ` · Vehicle #${bus}` : "";
-        const timePart = d.cancelled ? clock : d.t >= 3600 ? `in ${d.waitMin} min` : clock;
         const aria = `${routeTitle(r)} to ${dest}, ${srcLabel}, ${clock}${d.cancelled ? "" : `, ${d.waitMin < 1 ? "due now" : `in ${d.waitMin} min`}`}${bus ? `, vehicle ${bus}` : ""}`;
+        const isNext = d === nextDep;
+        const big = isNext ? `<span class="rd-hero-eta-val num">${esc(heroText)}</span>` : `<span class="rd-dep-time-text num">${esc(d.timeText)}</span>`;
+        const sub = isNext || d.cancelled || d.stale ? `<span class="dep-src ${srcCls}">${esc(srcLabel)}</span> · ` : `<span class="sr-only">${esc(srcLabel)} · </span>`;
         return `
-        <button type="button" class="rd-dep-row press${d.cancelled ? " is-cancelled" : ""}" data-route="${esc(r.id)}" data-vid="${esc(d.vid || "")}" data-t="${Math.round(d.t)}"
+        <button type="button" class="rd-dep-row press${isNext ? " is-next" : ""}${d.cancelled ? " is-cancelled" : ""}" data-route="${esc(r.id)}" data-vid="${esc(d.vid || "")}" data-t="${Math.round(d.t)}"
           aria-label="${esc(aria)}" title="${d.vid ? "Show this vehicle on the map" : "Show trip schedule details"}">
-          <div class="rd-dep-dest-col">
-            <span class="rd-dep-dest-name">${esc(dest)}</span>
-            <span class="rd-dep-sub"><span class="dep-src ${srcCls}">${esc(srcLabel)}</span> · <span class="num">${esc(timePart)}</span>${esc(vidNote)}</span>
-          </div>
-          <div class="rd-dep-time-col${d.isLive && !d.cancelled ? (d.stale ? " is-stale" : " is-live") : ""}${d.cancelled ? " is-cancelled" : ""}">
-            ${d.isLive && !d.cancelled && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 13)}</span>` : ""}
-            <span class="rd-dep-time-text num">${esc(d.timeText)}</span>
-          </div>
+          <span class="rd-dep-time-col${d.isLive && !d.cancelled ? (d.stale ? " is-stale" : " is-live") : ""}${d.cancelled ? " is-cancelled" : ""}">
+            ${d.isLive && !d.cancelled && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", isNext ? 15 : 11)}</span>` : ""}
+            ${big}
+          </span>
+          <span class="rd-dep-sub">${sub}<span class="num">${esc(!isNext && d.timeText === clock && !d.cancelled ? `${Math.floor(d.waitMin / 60)} h${d.waitMin % 60 ? ` ${d.waitMin % 60} min` : ""}` : clock)}</span>${isNext ? esc(vidNote) : ""}</span>
+          ${elsewhere ? `<span class="rd-dep-dest-name">${esc(dest)}</span>` : ""}
         </button>`;
       }).join("");
     } else if (ds?.ended) {
@@ -5703,7 +5727,7 @@
 
     const originLabel = stopClosed ? "Stop closed"
       : stopMoved ? "Temporary stop nearby · check alerts"
-      : hasWalk ? `Walk to boarding stop (${walkMin} min · ${walkDist} m)`
+      : hasWalk ? `Board at · ${walkMin} min walk (${walkDist} m)`
       : "Board at";
     const lastDepMeta = (!stopClosed && depData?.lastClock && list.length > 0)
       ? `<p class="rd-last-note">Last scheduled departure here today · <span class="num">${esc(depData.lastClock)}</span></p>` : "";
@@ -5711,51 +5735,22 @@
 
     return `
       <div class="route-departures-card" id="routeDepsCard">
-        <div class="rd-header-bar">
-          <h3 class="rd-section-title">Next departures</h3>
-          ${statusBadgeText ? `<span class="rd-live-tag${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled ? " is-alert" : ""}">
-            ${heroIsLive ? `<span class="pulse" aria-hidden="true"></span>` : ""}${esc(statusBadgeText)}
-          </span>` : ""}
-        </div>
-
         <div class="rd-origin-bar${stopClosed ? " is-closed" : ""}">
-          <div class="rd-origin-left">
-            <span class="rd-origin-icon">${hasWalk ? poiIconSVG("walk", 16) : poiIconSVG(stopClosed ? "alert" : "bus", 16)}</span>
-            <div class="rd-origin-text">
-              <span class="rd-origin-sub">${esc(originLabel)}</span>
-              <span class="rd-origin-name">${esc(cleanName)}${bayBadge}</span>
-            </div>
+          <div class="rd-origin-text">
+            <span class="rd-origin-sub">${esc(originLabel)}</span>
+            <span class="rd-origin-name">${esc(cleanName)}${bayBadge}</span>
           </div>
-          ${hasWalk ? `<div class="rd-origin-walk"><span class="rd-walk-min num">${walkMin} min</span><span class="rd-walk-dist num">${walkDist} m</span></div>`
-            : `<button type="button" class="rd-change-stop-btn press" id="rdChangeStopBtn">Change stop</button>`}
+          <button type="button" class="rd-change-stop-btn press" id="rdChangeStopBtn">Change stop</button>
         </div>
-
-        <div class="rd-card-body">
-          <div class="rd-route-hero">
-            <div class="rd-route-meta">
-              <span class="rd-route-badge">${badgeHTML(r, "sm")}</span>
-              <span class="rd-route-headsign">${esc(heroHeadsign)}</span>
-            </div>
-            <div class="rd-hero-eta${heroIsLive ? " is-live" : ""}${stopClosed || heroEta?.allCancelled || heroEta?.suspended ? " is-alert" : ""}">
-              ${heroIsLive ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 14)}</span>` : ""}
-              <span class="rd-hero-eta-val num">${esc(heroText)}</span>
-            </div>
-          </div>
-          ${heroEta?.note ? `<p class="rd-hero-note">${esc(heroEta.note)}</p>` : ""}
-
-          <div class="rd-dep-list" id="rdDepList">
-            ${rowsHTML}
-          </div>
-          ${lastDepMeta}
-          ${statusFoot ? `<p class="rd-status-foot">${esc(statusFoot)}</p>` : ""}
-
-          <div class="rd-footer">
-            <button type="button" class="rd-all-deps-btn press" id="rdAllDepsBtn" data-stop="${esc(stop.key || stop.id)}" title="View all routes serving this stop">
-              <span>All departures at this stop</span>
-              <svg class="rd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-        </div>
+        ${heroHeadsign.toLowerCase() !== headsignText.toLowerCase() ? `<p class="rd-to">To <span class="rd-route-headsign">${esc(heroHeadsign)}</span></p>` : ""}
+        ${nextDep ? "" : `<div class="rd-hero-eta${stopClosed || heroEta?.allCancelled || heroEta?.suspended ? " is-alert" : ""}"><span class="rd-hero-eta-val num">${esc(heroText)}</span>${statusBadgeText && !/^(Stop closed|Suspended|Cancelled)$/.test(statusBadgeText) ? `<span class="rd-live-tag">${esc(statusBadgeText)}</span>` : ""}</div>`}
+        ${heroEta?.note ? `<p class="rd-hero-note">${esc(heroEta.note)}</p>` : ""}
+        <div class="rd-dep-list" id="rdDepList">${rowsHTML}</div>
+        ${lastDepMeta}
+        ${statusFoot ? `<p class="rd-status-foot">${esc(statusFoot)}</p>` : ""}
+        <button type="button" class="rd-all-deps-btn press" id="rdAllDepsBtn" data-stop="${esc(stop.key || stop.id)}" title="View all routes serving this stop">
+          <span>All departures at this stop</span>${CHEV}
+        </button>
       </div>
     `;
   }
@@ -5774,7 +5769,7 @@
     if (chgBtn) {
       chgBtn.addEventListener("click", () => {
         const sl = $("#stoplist");
-        if (sl) { sl.scrollIntoView({ behavior: "smooth", block: "start" }); sl.querySelector("button")?.focus(); }
+        if (sl) { sl.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); sl.querySelector("button")?.focus(); }
       }, vo);
     }
   }
@@ -5822,7 +5817,12 @@
     if (!s || !box) return;
     if (selected.type === "station") return showStop(s);
     const keys = [...new Set([s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))])];
-    box.innerHTML = depRowsHTML(keys, stopIdsOf(s), { mode: "panel", limit: 8, stopObj: s }) || '<p class="hint" role="status" aria-live="polite">No upcoming departures listed right now.</p>';
+    drawStopDeps(box, stopPanelDepsHTML(s, keys, stopIdsOf(s)) || '<p class="hint" role="status" aria-live="polite">No upcoming departures listed right now.</p>');
+  }
+  function drawStopDeps(box, html) {
+    const key = (el) => { const b = el.closest("[data-route]"); return b && [b.dataset.route, b.dataset.to]; };
+    if (replacePreservingFocus(box, html, key, (root, [route, to]) => [...root.querySelectorAll("[data-route]")].find((b) => b.dataset.route === route && b.dataset.to === to)?.focus()))
+      box.querySelectorAll("[data-route]").forEach((b) => previewOnHover(b));
   }
 
   function handleRouteStopClick(stopId) {
@@ -5831,8 +5831,8 @@
     const pats = (r.patterns || []).filter((p) => p.stops && p.stops.length);
     if (!pats.length) return false;
 
-    let foundPatIdx = -1;
-    for (let i = 0; i < pats.length; i++) {
+    let foundPatIdx = pats[activeRoutePatIdx]?.stops.includes(stopId) ? activeRoutePatIdx : -1;
+    for (let i = 0; foundPatIdx === -1 && i < pats.length; i++) {
       if (pats[i].stops.includes(stopId)) {
         foundPatIdx = i;
         break;
@@ -5850,7 +5850,7 @@
     if (foundPatIdx === -1) return false;
 
     if (foundPatIdx !== activeRoutePatIdx) {
-      const tabBtns = body().querySelectorAll(".segmented button");
+      const tabBtns = body().querySelectorAll(".dir-tabs button");
       if (tabBtns[foundPatIdx]) {
         tabBtns[foundPatIdx].click();
       }
@@ -5876,6 +5876,8 @@
 
     refreshRouteDeparturesCard();
     fetchRouteStopDepartures(r, activeRouteStop);
+    const card = $("#routeDepsCardSlot"), b = body();
+    if (card && card.getBoundingClientRect().top < b.getBoundingClientRect().top) card.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
 
     return true;
   }
@@ -6061,7 +6063,7 @@
   }
   // history entries this page pushed itself: Back may only go "back" onto one of those, never off
   // to whatever site the visitor came from
-  let appPushes = 0;
+  let appPushes = history.state?.n || 0; // a page loaded again is as deep as it was
   // the tab and the history entry name the page they show ("Route 44 · To Ballard ... · Puget Sound
   // Transit Map"), so Back's long-press list and bookmarks aren't all the same title
   const BASE_TITLE = document.title;
@@ -6069,6 +6071,7 @@
     // Older pages look up the whole hash, so keep the place in the query.
     return `${search ? search + "&" : "?"}at=${h}@${s.lat.toFixed(4)},${s.lon.toFixed(4)}#${h}`;
   }
+  const calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function setHash(h, push = false, name = "", stop = null) {
     let search = location.search;
     const params = new URLSearchParams(search);
@@ -6079,11 +6082,11 @@
     const url = location.pathname + (stop ? stopLink(h, stop, search) : search + (h ? "#" + h : ""));
     document.title = name ? `${name} · ${BASE_TITLE}` : BASE_TITLE;
     try {
-      if (push) { history.pushState({ hash: h }, "", url); appPushes++; }
-      else history.replaceState({ hash: h }, "", url);
+      if (push) history.pushState({ hash: h, n: ++appPushes }, "", url);
+      else history.replaceState({ hash: h, n: appPushes }, "", url);
     } catch { /* sandboxed */ }
   }
-  function selectRoute(id, { fit = true, push = true } = {}) {
+  function selectRoute(id, { fit = true, push = true, board = null } = {}) {
     const r = RBY[id];
     if (!r) return;
     if (!SCHED) loadSchedule();
@@ -6098,7 +6101,7 @@
     rebuild();
     applySelectionStyle();
     showRouteStops(r);
-    showRoute(r);
+    showRoute(r, board);
     renderLive();
     announce(`Route selected: ${routeTitle(r)}`);
     if (r.cat === "dart") highlightDartArea(id);
@@ -6185,18 +6188,30 @@
       const btn = $("#toolAlertsBtn");
       if (btn) btn.setAttribute("aria-label", !alerts.list.length ? "Alerts" : nDis ? `Alerts: ${nWord(nDis, "disruption")}, ${alerts.list.length - nDis} other` : `Alerts: ${nWord(alerts.list.length, "notice")}`);
     }
-    for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {
+    for (const btn of document.querySelectorAll("[data-tool]")) {
       const act = btn.dataset.tool === view;
       btn.classList.toggle("is-active", act);
       btn.setAttribute("aria-current", act ? "page" : "false");
     }
   }
-  function setPanelShell(view, title = "", onBack = null) {
+  // back: what the back button returns to ("Map", "Routes"...); the close button appears only when that
+  // isn't the map already
+  // pages with a plain heading show it in the top bar; a route, stop or place has its own heading below
+  const BAR_TITLE = new Set(["directions", "layers", "alerts", "saved", "about", "nearby"]);
+  function pickTheme(v) {
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+    store.set("theme", v);
+  }
+  function setPanelShell(view, title = "", onBack = null, back = "Map") {
     panelView = view;
     const p = $("#panel");
     if (p) p.dataset.view = view;
     const isHome = view === "home";
     const isDir = view === "directions";
+    if (!isDir && !$("#dirPanel")?.hidden) { // the planner is left, also by the browser's Back: nothing of its form stays open
+      if (mapPickField) cancelMapPick(true);
+      if (!$("#dirCustomPicker")?.hidden) closeCustomDatePicker();
+    }
     const hh = $("#homeHead"), th = $("#taskHead"), dp = $("#dirPanel");
     if (hh) hh.hidden = !isHome;
     if (th) th.hidden = isHome;
@@ -6206,12 +6221,74 @@
     if (closeEl) closeEl.hidden = !isDir;
     if (lbl) lbl.textContent = title || (isDir ? "Trip planner" : "");
     onTaskBack = typeof onBack === "function" ? onBack : null;
-    if (homeBtn) homeBtn.hidden = isHome || isDir || (!appPushes && !location.hash);
+    const backLbl = $("#taskBackLabel");
+    if (backLbl) backLbl.textContent = back;
+    if (backEl) backEl.setAttribute("aria-label", back === "Map" ? "Back to map" : back === "Back" ? "Back" : `Back to ${back.toLowerCase()}`);
+    if (homeBtn) homeBtn.hidden = isHome || isDir || back === "Map";
+    if (th) {
+      th.classList.toggle("show-title", BAR_TITLE.has(view));
+      th.classList.toggle("bar-title", BAR_TITLE.has(view));
+    }
+    const acts = $("#taskHeadActions");
+    if (acts) acts.innerHTML = "";
     updatePanelToolState(view);
+  }
+  // Save and Share sit in the page's top bar, the same place on every route and stop
+  function pageActionsHTML(kind, id, fav) {
+    const word = kind === "route" ? "route" : "stop";
+    return `<button type="button" class="icon-btn fav-btn press${fav ? " is-fav" : ""}" id="${word}FavBtn" data-fav-${word}="${esc(id)}" aria-pressed="${fav}" title="${fav ? "Saved" : "Save"}" aria-label="${fav ? "Remove from saved" : `Save ${word}`}">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="sr-only">${fav ? "Saved" : "Save"}</span>
+      </button>
+      <button type="button" class="icon-btn share-btn press" id="${word}ShareBtn" title="Share" aria-label="Share ${word} link">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+      </button>`;
+  }
+  function showFavState(b, isNow, word) {
+    if (!b) return;
+    b.classList.toggle("is-fav", isNow);
+    b.setAttribute("aria-pressed", String(isNow));
+    b.title = isNow ? "Saved" : "Save";
+    b.querySelector("span").textContent = isNow ? "Saved" : "Save";
+    b.setAttribute("aria-label", isNow ? "Remove from saved" : `Save ${word}`);
+  }
+  // Layers, alerts and About open over whatever was up; back goes there (a planned trip, a route, a stop)
+  let pageBack = null, pageOpener = "";
+  const toMap = () => {
+    const opener = pageOpener;
+    pageOpener = "";
+    pageBack = null; panelView = "home";
+    selected || corridorRoutes.length || location.hash ? clearSelection({ push: false }) : showHome();
+    openSheet("peek");
+    if (opener && !document.activeElement?.closest("button, input, a")?.offsetParent) document.getElementById(opener)?.focus({ preventScroll: true });
+  };
+  function rememberPage() {
+    const from = panelView;
+    if (from === "directions") { cancelMapPick(true); pageBack = { label: "Trip", go: () => renderTripPlanView() }; }
+    else if (from === "route" && selected?.type === "route") { const id = selected.id; pageBack = { label: "Route", go: () => { setHash("route-" + id, false, routeTitle(RBY[id])); showRoute(RBY[id]); } }; }
+    else if (from === "stop" && selected && stopIndex[selected.id]) { const s = stopIndex[selected.id], h = (s.kind === "stop" ? "stop-" : "station-") + s.id; pageBack = { label: "Stop", go: () => { setHash(h, false, s.name, s); showStop(s); } }; }
+    else if (from === "nearby" && lastNearbyStops) pageBack = { label: "Near me", go: () => renderNearbyDepartures(lastNearbyStops) };
+    else if (from === "saved") pageBack = { label: "Saved", go: () => showSaved() };
+    else if (!/^(layers|alerts|about|through-routes|legend)$/.test(from)) pageBack = null;
+  }
+  const pageShell = (view, title) => {
+    const b = pageBack;
+    setPanelShell(view, title, b ? () => { pageBack = null; b.go(); } : toMap, b ? b.label : "Map");
+  };
+  function openPage(show) {
+    const ae = document.activeElement;
+    if (ae?.id && ae.matches("button") && !ae.closest(".task-head")) { pageOpener = ae.id; ae.blur(); }
+    rememberPage();
+    // Clear the previous link so reloading won't reopen that page.
+    if (location.hash) setHash("", false);
+    show();
+    openSheet("half");
+    focusPanelHeading();
   }
   function closeAllToHome({ hash = "" } = {}) {
     if (typeof cancelMapPick === "function") cancelMapPick();
-    if (panelView === "directions") closeTripPlanner();
+    if (panelView === "directions" || pageBack?.label === "Trip") closeTripPlanner();
+    pageBack = null;
     selected = null; activeRouteStop = null; activeRouteObj = null;
     panelView = "home"; corridorRoutes = [];
     setHash(hash);
@@ -6470,7 +6547,7 @@
           <span>Trip from here</span>
         </button>
       </div>
-      <span class="dir-label" style="font-size:var(--fs-caption2);opacity:0.85">Open in a maps app</span>
+      <span class="dir-label dir-label-sub">Or open in</span>
       <div class="dir-btns">
         <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
@@ -6639,18 +6716,11 @@
       <span class="freq-pill headway" title="Frequency for ${esc(w.dayName)}"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 1 0 8 8A8 8 0 0 0 8 0zm.5 4.5v3.25l2.5 1.5-.75 1.25-3.25-2V4.5z"/></svg>${esc(headwayText)}</span>
       ${spanText ? `<span class="freq-pill span" title="${esc(w.dayName)} hours of service">${spanIcon}${esc(spanText)}</span>` : ""}
       ${runsPill}
+      <span class="freq-pill" id="liveChip" hidden>${poiIconSVG("bus", 13)} <span class="n num"></span></span>
       ${peakText ? `<span class="freq-pill peak" title="Morning peak frequency"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.251.068a.5.5 0 0 1 .227.58L9.677 6.5H13a.5.5 0 0 1 .364.843l-8 8.5a.5.5 0 0 1-.842-.49L6.323 9.5H3a.5.5 0 0 1-.364-.843l8-8.5a.5.5 0 0 1 .615-.089z"/></svg>${esc(peakText)}</span>` : ""}
     </div>`;
   }
 
-  // Filter bar: one chip per kind of service + special filters (Night Owl, Snow)
-  const FILTERS = [
-    { key: "Trains", label: "Trains", color: () => LINE[theme].link },
-    { key: "Buses", label: "Buses", color: () => LINE[theme].frequent },
-    { key: "On the water", label: "Ferries", color: () => LINE[theme].wsf },
-    { key: "Trails", label: "Bike network", color: () => theme === "dark" ? "#2dd4bf" : "#059669" },
-    { key: "On demand", label: "On demand", color: () => FLEX[theme] },
-  ];
   const SPECIAL_FILTERS = [
     { key: "favs", label: "Saved routes", color: () => "#ffcc00" },
     { key: "nightowl", label: "Night Owl", color: () => "#5e5ce6" },
@@ -6658,9 +6728,9 @@
   ];
   const filterMemory = {};
 
-  // Any row that scrolls sideways (filter chips, bike pills, calendar presets) fades on the side
+  // Any row that scrolls sideways (bike pills, calendar presets) fades on the side
   // where more is hidden, so nothing looks sliced off at the panel edge.
-  const FADE_ROWS = ".filter-bar, .bike-filter-pills, .cal-presets, .cal-quick-times";
+  const FADE_ROWS = ".bike-filter-pills, .cal-presets, .cal-quick-times";
   function fadeEdges(el) {
     el.classList.toggle("more-left", el.scrollLeft > 4);
     el.classList.toggle("more-right", el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
@@ -6674,79 +6744,82 @@
     new MutationObserver(schedule).observe(document.querySelector("aside") || document.body, { childList: true, subtree: true });
     schedule();
   }
-  function renderFilterBar() {
-    const bar = $("#filterBar");
-    if (!bar) return;
-    const chips = FILTERS.map((f) => {
-      const grp = LAYER_GROUPS.find((g) => g.title === f.key);
-      const on = grp.items.some((l) => enabled.has(l.key));
-      return `<button type="button" class="fchip${on ? " on" : ""}" data-f="${esc(f.key)}" aria-pressed="${on}"><span class="dot" style="background:${f.color()}"></span>${esc(f.label)}</button>`;
-    });
-    const specials = SPECIAL_FILTERS.map((f) => {
-      const on = specialFilter === f.key;
-      return `<button type="button" class="fchip${on ? " on" : ""}" data-f="${esc(f.key)}" data-special="1" aria-pressed="${on}"><span class="dot" style="background:${f.color()}"></span>${esc(f.label)}</button>`;
-    });
-    bar.innerHTML = chips.concat(specials).join("");
-    for (const b of bar.querySelectorAll(".fchip")) b.addEventListener("click", () => {
-      if (b.dataset.special) {
-        const k = b.dataset.f;
-        const hadFocus = document.activeElement === b;
-        setSpecialFilter(specialFilter === k ? null : k);
-        if (hadFocus) bar.querySelector(`.fchip[data-f="${CSS.escape(k)}"]`)?.focus();
-        return;
-      }
-      const grp = LAYER_GROUPS.find((g) => g.title === b.dataset.f);
-      const onNow = grp.items.filter((l) => enabled.has(l.key)).map((l) => l.key);
-      if (onNow.length) {
-        filterMemory[grp.title] = onNow;
-        onNow.forEach((k) => enabled.delete(k));
+  // The map key on the home panel: what each line means, and its switch. A heading turns its whole
+  // group off and back on to what it was; a row turns off one kind of service.
+  const KEY_GROUPS = [["Trains", ["link", "rail", "streetcar", "monorail"]], ["Buses", ["rapid", "frequent", "local", "peak"]],
+    ["Water and bikes", ["water", "trails"]], ["On demand", ["dart", "flex"]]];
+  let keyAccess = false; // the Access area is off for most riders: it has a row here once it has been on
+  const keyKeys = (title) => {
+    keyAccess ||= enabled.has("access");
+    return [...KEY_GROUPS.find(([t]) => t === title)[1], ...(title === "On demand" && keyAccess ? ["access"] : [])];
+  };
+  const EYE_OFF = `<svg class="key-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3 3.7M6.3 6.6A16.5 16.5 0 0 0 2.5 12s3.5 7 9.5 7a9.6 9.6 0 0 0 4.2-1"/><path d="M9.9 10a3 3 0 0 0 4.2 4.2"/></svg>`;
+  function mapKeyHTML() {
+    const row = (key) => {
+      const l = LAYERS.find((x) => x.key === key), on = enabled.has(key);
+      return `<li><button type="button" class="key-item press${on ? "" : " off"}" data-f="${key}" aria-pressed="${on}" title="${on ? "Hide" : "Show"} ${esc(KEY_NAME[key])}"><span class="sw">${key === "trails" ? bikeSwatch("trail") : swatch(l) + keySymbol(key)}</span><span class="key-name">${esc(KEY_NAME[key])}</span>${EYE_OFF}</button></li>`;
+    };
+    return `<section class="map-key" aria-labelledby="mapKeyTitle">
+      <div class="map-key-head"><h2 id="mapKeyTitle">Map key</h2><span class="map-key-hint">Tap to show or hide</span></div>
+      <div class="key-cols">${KEY_GROUPS.map(([title]) => {
+        const keys = keyKeys(title), on = keys.some((k) => enabled.has(k));
+        return `<div class="key-col"><button type="button" class="key-group press${on ? " on" : ""}" data-f="${esc(title)}" aria-pressed="${on}" title="${on ? "Hide" : "Show"} all: ${esc(title)}">${esc(title)}${EYE_OFF}</button><ul class="key-grid" role="list">${keys.map(row).join("")}</ul></div>`;
+      }).join("")}</div>
+      <button type="button" class="map-key-more press" id="openLayers">Bike lane types, symbols and display<svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </section>`;
+  }
+  function bindMapKey(opts) {
+    for (const b of body().querySelectorAll(".key-group, .key-item")) b.addEventListener("click", () => {
+      const f = b.dataset.f;
+      if (b.classList.contains("key-item")) {
+        if (enabled.has(f)) enabled.delete(f); else enabled.add(f);
       } else {
-        const back = filterMemory[grp.title] || grp.items.filter((l) => l.on).map((l) => l.key);
-        (back.length ? back : grp.items.map((l) => l.key)).forEach((k) => enabled.add(k));
+        const keys = keyKeys(f), onNow = keys.filter((k) => enabled.has(k));
+        if (onNow.length) {
+          filterMemory[f] = onNow;
+          onNow.forEach((k) => enabled.delete(k));
+        } else (filterMemory[f] || keys.filter((k) => LAYERS.find((l) => l.key === k).on)).forEach((k) => enabled.add(k));
       }
-      const nextOn = grp.items.some((l) => enabled.has(l.key));
-      b.classList.toggle("on", nextOn);
-      b.setAttribute("aria-pressed", String(nextOn));
       store.set("layers4", [...enabled]);
       applyLayerToggles();
       renderLive();
-      if (!selected && panelView === "home") showHome(true);
-    });
+      const hadFocus = document.activeElement === b;
+      showHome(true);
+      if (hadFocus) body().querySelector(`.map-key [data-f="${CSS.escape(f)}"]`)?.focus({ preventScroll: true });
+    }, opts);
+    $("#openLayers")?.addEventListener("click", () => { showLayers(); openSheet("half"); }, opts);
+  }
+  // Night Owl, Snow and Saved: the map with only those routes
+  const onlyChipsHTML = () => `<div class="only-chips" role="group" aria-label="Show only">${SPECIAL_FILTERS.map((f) => {
+    const on = specialFilter === f.key;
+    return `<button type="button" class="fchip${on ? " on" : ""}" data-f="${esc(f.key)}" aria-pressed="${on}"><span class="dot" style="background:${f.color()}"></span>${esc(f.label)}</button>`;
+  }).join("")}</div>`;
+  const allRoutesBtn = `<button type="button" class="text-btn only-clear press" id="onlyClear">Show all routes again</button>`;
+  function bindOnly(opts) {
+    for (const b of body().querySelectorAll(".only-chips .fchip")) b.addEventListener("click", () => {
+      const k = b.dataset.f;
+      if (specialFilter === k) { setSpecialFilter(null); return; }
+      specialFilter = k;
+      if (pageBack?.label === "Trip") closeTripPlanner(); else toMap(); // the list of those routes is the home page while the map is narrowed to them
+      openSheet("half");
+      setSpecialFilter(k);
+      focusPanelHeading();
+    }, opts);
+    $("#onlyClear")?.addEventListener("click", () => { setSpecialFilter(null); focusPanelHeading(); }, opts);
   }
 
   function setSpecialFilter(k) {
     specialFilter = k;
-    renderFilterBar();
     refreshStations();
     rebuild();
     applyLayerToggles();
     renderLive();
-    showHome(true);
+    if (panelView === "home" ? !selected : panelView === "layers") holdFocus(() => showHome(true));
   }
 
   // Home is deliberately small: what's moving, what the lines mean, and one way in to the
   // full set of switches ("Layers"). Everything advanced lives on the Layers page.
   let panelView = "home", corridorRoutes = [];
-  // the service types in the Guide, in the order a rider meets them
-  // Explore's Layers icon: three stacked sheets, the top one outlined, the two under it solid,
-  // drawn in the panel's accent (18 px, like the other Explore icons)
-  const LAYERS_ICON = `<svg class="layers-ic" viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M10 2.4 17.3 6.3 10 10.2 2.7 6.3Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="m2.9 9.9 7.1 3.8 7.1-3.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m2.9 13.5 7.1 3.8 7.1-3.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/></svg>`;
-  const SERVICE_TYPES = [
-    ["link", "Sound Transit light rail: the 1, 2 and T Lines"],
-    ["rail", "Sounder commuter trains and Amtrak Cascades intercity trains"],
-    ["streetcar", "Seattle Streetcar: First Hill and South Lake Union lines"],
-    ["monorail", "Seattle Center Monorail, Westlake Center to Seattle Center"],
-    ["rapid", "Bus rapid transit: frequent all-day buses with fewer stops"],
-    ["frequent", "Buses every 15 minutes or better most of the day"],
-    ["local", "Buses every 20 to 60 minutes through the day"],
-    ["peak", "Weekday rush-hour trips only (dashed line)"],
-    ["water", "Washington State Ferries across Puget Sound, King County Water Taxi and Kitsap Fast Ferries (dashed line)"],
-    ["dart", "Dial-a-Ride: a bus that can leave its route on request inside the dashed area"],
-    ["flex", "Metro Flex: on-demand rides anywhere inside the zone, booked by app or phone"],
-  ];
   const KEY_NAME = {
     link: "Link light rail", rail: "Sounder & Amtrak", streetcar: "Streetcar", monorail: "Monorail",
     rapid: "RapidRide & Swift", frequent: "Frequent bus", local: "All-day bus", peak: "Rush-hour bus",
@@ -6806,63 +6879,72 @@
       if (seq === savedTripSeq && panelView === from && tripSerial === serial && typed() === text) openTripPlanner({ orig, dest });
     });
   }
+  const CHEV = `<svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function savedItems() {
+    const favs = getFavs();
+    return { trips: favs.trips || [],
+      routes: (favs.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder),
+      stops: [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))] };
+  }
+  const savedStopRow = (s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}"><span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span><span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span>${CHEV}</button></li>`;
+  const savedRouteRow = (r) => `<li><button type="button" class="row route-row" data-route="${esc(r.id)}">${badgeHTML(r)}<span class="txt"><span class="name">${esc(routeTitle(r))}</span><span class="desc">${esc(r.name)}</span></span><span class="hw num">${esc(freqText(r))}</span>${CHEV}</button></li>`;
+  function showSaved(quiet) {
+    const { trips, routes, stops } = savedItems();
+    const on = specialFilter === "favs";
+    const part = (title, rows) => rows.length ? `<h3 class="section">${title}</h3><ul class="group" role="list">${rows.join("")}</ul>` : "";
+    const html = `<div class="saved-view">
+      <div class="view-head"><h2 class="view-title">Saved</h2></div>
+      ${trips.length + routes.length + stops.length ? "" : `<p class="hint">Nothing saved yet. Open a route or stop, or plan a trip, and tap the star to keep it here.</p>`}
+      ${part("Stops", stops.map(savedStopRow))}${part("Routes", routes.map(savedRouteRow))}${part("Trips", trips.map(renderFavTripRow))}
+      ${routes.length || on ? `<label class="row only-row"><span class="txt"><span class="name">Show only saved routes on the map</span></span><span class="switch"><input type="checkbox" id="toggleFavFilter" ${on ? "checked" : ""}><span class="track"><span class="knob"></span></span></span></label>` : ""}
+    </div>`;
+    const existing = body().querySelector(".saved-view");
+    if (quiet && existing) { resetViewAC(); existing.outerHTML = html; } else setView(html);
+    setPanelShell("saved", "Saved", toMap);
+    bindFavListEvents();
+    $("#toggleFavFilter")?.addEventListener("change", (e) => {
+      specialFilter = e.target.checked ? "favs" : null;
+      refreshStations();
+      rebuild();
+      applyLayerToggles();
+      renderLive();
+    }, viewOpts());
+  }
   function bindFavListEvents() {
+    const opts = viewOpts();
     for (const b of body().querySelectorAll("[data-route]")) {
-      b.addEventListener("click", () => selectRoute(b.dataset.route));
+      b.addEventListener("click", () => selectRoute(b.dataset.route), opts);
       previewOnHover(b);
     }
     for (const b of body().querySelectorAll("[data-stop]")) {
-      b.addEventListener("click", () => selectStop(b.dataset.stop));
+      b.addEventListener("click", () => selectStop(b.dataset.stop), opts);
     }
     for (const b of body().querySelectorAll("[data-fav-trip-plan]")) {
       b.addEventListener("click", () => {
         const id = b.dataset.favTripPlan;
         const trip = (getFavs().trips || []).find((t) => t.id === id);
         if (trip) openSavedTrip(trip);
-      });
+      }, opts);
     }
     for (const b of body().querySelectorAll("[data-del-trip]")) {
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         const hadFocus = document.activeElement === b;
-        const dels = [...body().querySelectorAll("[data-del-trip]")];
-        const idx = dels.indexOf(b);
+        const idx = [...body().querySelectorAll("[data-del-trip]")].indexOf(b);
         removeFavTrip(b.dataset.delTrip);
         showHome(true);
         if (hadFocus) {
           const next = body().querySelectorAll("[data-del-trip]");
-          (next[Math.min(idx, next.length - 1)] || $("#clearFavFilter") || $("#openLayers"))?.focus();
+          (next[Math.min(idx, next.length - 1)] || (panelView === "home" ? $("#openLayers") : $("#back")))?.focus();
         }
-      });
+      }, opts);
     }
-    $("#toggleFavFilter")?.addEventListener("click", (e) => {
-      const hadFocus = document.activeElement === e.currentTarget;
-      specialFilter = specialFilter === "favs" ? null : "favs";
-      renderFilterBar();
-      refreshStations();
-      rebuild();
-      applyLayerToggles();
-      renderLive();
-      showHome(true);
-      if (hadFocus) ($("#toggleFavFilter") || $("#clearFavFilter"))?.focus();
-    });
-    $("#clearFavFilter")?.addEventListener("click", (e) => {
-      const hadFocus = document.activeElement === e.currentTarget;
-      specialFilter = null;
-      renderFilterBar();
-      refreshStations();
-      rebuild();
-      applyLayerToggles();
-      renderLive();
-      showHome(true);
-      if (hadFocus) ($("#toggleFavFilter") || $("#openLayers"))?.focus();
-    });
   }
   // Compact 1-line link at foot of Home pointing to full About view (attribution, data freshness & privacy).
   function aboutFooterHTML() {
-    const built = builtText({ month: "short", day: "numeric", year: "numeric" }), age = dataAgeDays();
+    const built = builtText({ month: "short", day: "numeric" }), age = dataAgeDays();
     return `<footer class="about-foot">
-      <p>${built ? `Updated ${esc(built)}${age > STALE_DAYS ? " (may be out of date)" : ""} · ` : ""}Unofficial open-data transit map.</p>
+      <p>Unofficial map${built ? ` · Timetables from ${esc(built)}${age > STALE_DAYS ? " (may be out of date)" : ""}` : ""} · <button type="button" class="link-btn" id="openAbout">About</button> · <button type="button" class="link-btn" id="homeTheme">${document.documentElement.getAttribute("data-dark") === "1" ? "Light" : "Dark"} mode</button></p>
     </footer>`;
   }
   function showAbout() {
@@ -6870,28 +6952,22 @@
     const built = builtText(), age = dataAgeDays();
     const staleWarn = age != null && age > STALE_DAYS;
     const html = `<div class="about-view">
-      <div class="hero">
-        <span class="hero-icon-badge is-accent" aria-hidden="true">${poiIconSVG("legend", 20)}</span>
-        <div><h2>About Puget Sound Transit Map</h2><p>Independent open-data transit explorer</p></div>
-      </div>
+      <h2 class="view-title">About this map</h2>
+      <p class="hint">Independent and unofficial. Not affiliated with Sound Transit, King County Metro, Community Transit, Pierce Transit, WSDOT, Washington State Ferries or any other agency.</p>
       ${staleWarn ? `<div class="stop-susp-banner is-moved"><span class="susp-icon">${poiIconSVG("alert", 16)}</span><div><strong>Timetable data may be out of date</strong><p>Last built ${esc(built)}. Verify critical departures directly with your agency.</p></div></div>` : ""}
-      <div class="home-empty-card">
-        <h2>Independent, unofficial project</h2>
-        <p>Not affiliated with Sound Transit, King County Metro, Community Transit, Pierce Transit, WSDOT / Washington State Ferries, or any public transit operator.</p>
-      </div>
       <h3 class="section">Data &amp; freshness</h3>
       <ul class="group" role="list">
         <li class="row"><span class="icon tint">${poiIconSVG("clock", 18)}</span><span class="txt"><span class="name">Published schedules</span><span class="desc">${built ? `Updated ${esc(built)} (${age} day${age === 1 ? "" : "s"} ago)` : "Regional GTFS bundles"}</span></span></li>
         <li class="row"><span class="icon tint">${poiIconSVG("bus", 18)}</span><span class="txt"><span class="name">Agencies included</span><span class="desc">${esc(feedText())}</span></span></li>
-        <li class="row"><span class="icon tint">${poiIconSVG("map", 18)}</span><span class="txt"><span class="name">Map, trails &amp; addresses</span><span class="desc">King County GIS, SDOT, OpenFreeMap, OpenMapTiles &amp; Photon (OSM)</span></span></li>
+        <li class="row"><span class="icon tint">${poiIconSVG("map", 18)}</span><span class="txt"><span class="name">Map, trails &amp; addresses</span><span class="desc">King County GIS (DART areas, trails), SDOT (Seattle bike network), King County Metro (Flex zones), OpenStreetMap contributors via OpenFreeMap, OpenMapTiles and Photon</span></span></li>
       </ul>
       <h3 class="section">Privacy &amp; licence</h3>
-      <div class="home-empty-card">
+      <div class="about-privacy">
         <p>${window.ATLAS_COUNTED ? "No accounts or cookies. Cloudflare counts visits to this site without cookies; the stops, trips and places you look at are not sent to it." : "No accounts, cookies, or tracking."} Favorites and display settings stay in your browser. Your GPS location is requested only when you tap Locate or Use my location. Map code is MIT-licensed; transit schedules belong to each agency. <a href="https://github.com/dingus-sys/Seattle-Transit-Map" target="_blank" rel="noopener">Source on GitHub</a></p>
       </div>
     </div>`;
     setView(html);
-    setPanelShell("about", "About", () => { panelView = "home"; showHome(); });
+    pageShell("about", "About this map");
   }
   function showHome(quiet) {
     if (panelView === "directions") return renderTripPlanView();
@@ -6902,29 +6978,7 @@
     if (panelView === "about") return showAbout();
     if (panelView === "corridor") return showCorridor(null, quiet);
     if (panelView === "nearby") return lastNearbyStops && renderNearbyDepartures(lastNearbyStops);
-
-    if (specialFilter === "favs") {
-      const favs = getFavs();
-      const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
-      const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
-      const favTrips = (favs.trips || []);
-      const totalSaved = favRoutes.length + favStops.length + favTrips.length;
-      const html = `<div class="home-view">
-        <div class="hero">
-          <span class="hero-icon-badge is-fav" aria-hidden="true">${poiIconSVG("star", 20)}</span>
-          <div><h2>Saved routes, stops &amp; trips</h2><p>${totalSaved} saved item${totalSaved === 1 ? "" : "s"}</p></div>
-        </div>
-        <p class="hint">The map and vehicle tracking are currently filtered to <b>only show your saved routes</b>.</p>
-        <button type="button" class="fchip on" id="clearFavFilter" style="margin: 0 0 14px 0; background: var(--panel-sub); color: var(--ink);">${poiIconSVG("close", 13)} Show all transit routes on map</button>
-        ${favRoutes.length ? `<h3 class="section">${favRoutes.length} saved transit route${favRoutes.length > 1 ? "s" : ""}</h3>${routeRows(favRoutes)}` : `<p class="hint">No transit routes saved yet. Tap <b>Favorite</b> on any route to pin it here.</p>`}
-        ${favTrips.length ? `<h3 class="section" style="margin-top:16px">${favTrips.length} saved trip${favTrips.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favTrips.map(renderFavTripRow).join("")}</ul>` : ""}
-        ${favStops.length ? `<h3 class="section" style="margin-top:16px">${favStops.length} saved stop${favStops.length > 1 ? "s" : ""}</h3><ul class="group" role="list">${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}"><span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span><span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>` : ""}
-      </div>`;
-      setView(html);
-      setPanelShell("home", "");
-      bindFavListEvents();
-      return;
-    }
+    if (panelView === "saved") return showSaved(quiet);
 
     if (specialFilter === "nightowl") {
       const owlRoutes = ROUTES.filter((r) => isNightOwl(r) && LINEIDX[r.id] != null).sort(tagOrder);
@@ -6934,6 +6988,7 @@
           <span class="hero-icon-badge is-night" aria-hidden="true">${poiIconSVG("night", 20)}</span>
           <div><h2>Night Owl Network</h2><p>Service from midnight to 5:00 AM</p></div>
         </div>
+        ${allRoutesBtn}
         <p class="hint">Routes with a trip running between midnight and 5:00 AM on the timetable${NIGHT ? "" : " (loading the timetable…)"}.</p>
         ${allNightRoutes.length ? `<h3 class="section">${allNightRoutes.length} all-night route${allNightRoutes.length > 1 ? "s" : ""}</h3>${routeRows(allNightRoutes)}` : ""}
         ${fewNightRoutes.length ? `<h3 class="section">${fewNightRoutes.length} with a few overnight trips</h3>${routeRows(fewNightRoutes)}` : ""}
@@ -6941,6 +6996,7 @@
       </div>`;
       setView(html);
       setPanelShell("home", "");
+      bindOnly(viewOpts());
       for (const b of body().querySelectorAll("[data-route]")) {
         b.addEventListener("click", () => selectRoute(b.dataset.route));
         previewOnHover(b);
@@ -6955,6 +7011,7 @@
           <span class="hero-icon-badge is-snow" aria-hidden="true">${poiIconSVG("snow", 20)}</span>
           <div><h2>Winter Snow Network</h2><p>Emergency Snow Network (ESN)</p></div>
         </div>
+        ${allRoutesBtn}
         ${snowCardHTML({ hide: false })}
         <p class="hint">Designated arterial routes operating during severe winter storms. Avoids steep hill grades and unplowed neighborhood streets.</p>
         <p class="hint">Dashed lines show where routes go on their snow routes.</p>
@@ -6964,6 +7021,7 @@
       setView(html);
       setPanelShell("home", "");
       bindSnowCard(viewOpts());
+      bindOnly(viewOpts());
       for (const b of body().querySelectorAll("[data-route]")) {
         b.addEventListener("click", () => selectRoute(b.dataset.route));
         previewOnHover(b);
@@ -6971,95 +7029,18 @@
       return;
     }
 
-    const shown = LAYERS.filter((l) => enabled.has(l.key)).length;
-    const nTransit = alerts.list.length, nRoad = alerts.road.length, nAl = nTransit + nRoad;
-    const worst = Math.max(alerts.list[0]?.level || 0, alerts.road[0]?.level || 0);
-    const nStop = alerts.list.filter((a) => a.level === 2).length, nChg = alerts.list.filter((a) => a.level === 1).length, nNotice = nTransit - nStop - nChg;
-    const alertRow = !LIVE ? "" : `<li><button class="row nav-row" id="openAlerts" type="button">
-        <span class="icon al-row-ic">${alertIcon(nAl ? worst : 0)}</span>
-        <span class="txt"><span class="name">Service alerts${nTransit ? `<span class="count">${alertCount().n}</span>` : ""}</span><span class="desc">${!alerts.got ? "Checking…" : !nAl ? alerts.failed ? "Some feeds unavailable" : "None right now"
-          : [nStop ? nWord(nStop, "disruption") : "", nChg ? nWord(nChg, "change") : "", nNotice ? nWord(nNotice, "notice") : "", nRoad ? nWord(nRoad, "road report") : ""].filter(Boolean).join(" · ")}</span></span>
-        <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button></li>`;
-    const keys = LAYERS.filter((l) => KEY_NAME[l.key] && enabled.has(l.key));
-    const live = enabled.has("live");
-
-    const favs = getFavs();
-    const favRoutes = (favs.routes || []).map((id) => RBY[id]).filter(Boolean);
-    const favStops = [...new Set((favs.stops || []).map((id) => stopIndex[id]).filter(Boolean))];
-    const favTrips = (favs.trips || []);
-    const hasFavs = favRoutes.length > 0 || favStops.length > 0 || favTrips.length > 0;
-    const favSectionHTML = hasFavs ? `
-      <div class="fav-header-wrap">
-        <h2 class="section fav-header">Saved <span class="fav-sub">${nWord(favRoutes.length + favStops.length + favTrips.length, "item")}</span></h2>
-        <button type="button" class="fav-filter-toggle${specialFilter === "favs" ? " active" : ""}" id="toggleFavFilter" aria-pressed="${specialFilter === "favs"}">
-          ${specialFilter === "favs" ? "Showing saved only" : "Filter map to saved"}
-        </button>
-      </div>
-      <ul class="group" role="list">
-        ${favTrips.map(renderFavTripRow).join("")}
-        ${favRoutes.map((r) => `<li><button type="button" class="row route-row" data-route="${esc(r.id)}">
-          ${badgeHTML(r)}
-          <span class="txt"><span class="name">${esc(routeTitle(r))}</span><span class="desc">${esc(r.name)}</span></span>
-          <span class="hw num">${esc(freqText(r))}</span>
-          <svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button></li>`).join("")}
-        ${favStops.map((s) => `<li><button type="button" class="row" data-stop="${esc(s.key || s.id)}">
-          <span class="icon"><span class="stop-glyph" aria-hidden="true"></span></span>
-          <span class="txt"><span class="name">${esc(s.name)}</span><span class="desc">${s.kind === "stop" ? `Bus stop ${s.code ? "#" + s.code : ""}` : "Station"} · ${nWord((s.routes || []).length, "route")}</span></span>
-          <svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button></li>`).join("")}
-      </ul>`
-      : `<div class="home-empty-card">
-          <h2>Saved routes, stops &amp; trips</h2>
-          <p>Tap Save on any route, stop, or planned trip to check next departures here in one tap.</p>
-        </div>`;
-
-    const throughRoutePreview = [RBY["metro-1"], RBY["metro-14"]].filter(Boolean);
-    const throughRoutesHomeHTML = `<li><button type="button" class="row nav-row" id="openThroughRoutes">
-          <span class="icon">${poiIconSVG("transfer", 18)}</span>
-          <span class="txt"><span class="name">Stay on board through Downtown</span><span class="desc">Buses that continue as another route</span></span>
-          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button></li>`;
-
-    const nonTrailKeys = keys.filter((l) => l.key !== "trails");
-    const hasTrails = enabled.has("trails");
-    const bikeLegendHTML = hasTrails ? bikeLegendCardHTML() : "";
-    const offlineBanner = typeof navigator !== "undefined" && navigator.onLine === false
-      ? `<p class="stop-susp-banner is-moved" id="offlineHomeBanner"><strong>Offline</strong> — showing cached map and published timetables.</p>` : "";
-
+    // up to three saved things, stops first: they are what a rider opens the map for
+    const saved = savedItems(), nSaved = saved.stops.length + saved.routes.length + saved.trips.length;
+    const savedRows = [...saved.stops.map(savedStopRow), ...saved.routes.map(savedRouteRow), ...saved.trips.map(renderFavTripRow)].slice(0, 3);
     const html = `<div class="home-view">
-      ${offlineBanner}
+      ${typeof navigator !== "undefined" && navigator.onLine === false
+        ? `<p class="stop-susp-banner is-moved" id="offlineHomeBanner"><strong>Offline</strong> — showing cached map and published timetables.</p>` : ""}
       ${snowCardHTML()}
-      ${favSectionHTML}
-      <h3 class="section">Explore</h3>
-      <ul class="group" role="list">
-        <li><button class="row nav-row" id="openLayers" type="button">
-          <span class="icon">${LAYERS_ICON}</span>
-          <span class="txt"><span class="name">Layers</span><span class="desc">${shown} of ${LAYERS.length} shown${isDefaultLayers() ? "" : " · customized"}</span></span>
-          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button></li>
-        <li><button class="row nav-row" id="openLegendGuide" type="button">
-          <span class="icon">${poiIconSVG("legend", 18)}</span>
-          <span class="txt"><span class="name">Transit guide &amp; legend</span><span class="desc">Service levels, bus runs &amp; symbols</span></span>
-          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button></li>
-        ${throughRoutesHomeHTML}
-        ${alertRow}
-      </ul>
-      ${nonTrailKeys.length ? `<div class="svc-key-card">
-        <div class="svc-key-head"><h2 class="section">On the map</h2>
-          <button type="button" class="bike-info-btn" id="svcInfoBtn" aria-label="What each kind of line means, and how many routes it has" aria-expanded="false" aria-controls="svcInfo">i</button></div>
-        <div class="bike-info svc-info" id="svcInfo" role="dialog" aria-label="Service types" hidden>${svcInfoHTML()}</div>
-        <ul class="key-grid" role="list">${nonTrailKeys.map((l) =>
-        `<li><span class="sw">${swatch(l)}${keySymbol(l.key)}</span><span>${esc(KEY_NAME[l.key])}</span></li>`).join("")}</ul></div>` : ""}
-      ${bikeLegendHTML}
-      ${!keys.length ? `<p class="hint">Every layer is off. Turn some on in Layers.</p>` : `<p class="hint">Tap any line or stop on the map for next departures.</p>`}
+      ${nSaved ? `<div class="map-key-head"><h2>Saved</h2>${nSaved > savedRows.length ? `<button type="button" class="text-btn" id="openSaved">All ${nSaved}</button>` : ""}</div><ul class="group home-saved" role="list">${savedRows.join("")}</ul>` : ""}
+      ${mapKeyHTML()}
       ${aboutFooterHTML()}
     </div>`;
     const existing = body().querySelector(".home-view");
-    // a quiet refresh (new alerts, a filter) keeps an open "i" card open, pinned or not
-    const openInfo = existing ? [...existing.querySelectorAll(".bike-info:not([hidden])")].map((e) => [e.id, e.dataset.pinned === "1"]) : [];
     if (quiet && existing) {
       resetViewAC();
       existing.outerHTML = html;
@@ -7067,43 +7048,23 @@
     setPanelShell("home", "");
     const opts = viewOpts();
     bindSnowCard(opts);
-    $("#openLayers")?.addEventListener("click", () => { panelView = "layers"; showLayers(); openSheet("half"); }, opts);
-    const homeTr = $("#openThroughRoutes");
-    if (homeTr) {
-      homeTr.addEventListener("click", () => { panelView = "through-routes"; showThroughRoutesGuide(); openSheet("half"); }, opts);
-      homeTr.addEventListener("mouseenter", () => {
-        if (panelView === "home") {
-          setNetDim(0.35);
-          focusRoutes(throughRoutePreview, false, { glow: true, widthScale: 1.58 });
-        }
-      }, opts);
-      homeTr.addEventListener("mouseleave", () => {
-        if (panelView === "home") {
-          setNetDim(1);
-          focusOff();
-        }
-      }, opts);
-    }
-    $("#openLegendGuide")?.addEventListener("click", () => { panelView = "legend"; showLegendGuide(); openSheet("half"); }, opts);
-    const oa = $("#openAlerts");
-    if (oa) oa.addEventListener("click", () => { panelView = "alerts"; showAlerts(); openSheet("half"); }, opts);
+    bindMapKey(opts);
     bindFavListEvents();
-    // the keys' "i" (transit and bikes): hovering it (or its card) shows what each kind means; a click keeps it open
-    for (const [ib, info] of [["#svcInfoBtn", "#svcInfo"], ["#bikeInfoBtn", "#bikeInfo"]].map(([a, b]) => [body().querySelector(a), body().querySelector(b)])) {
-      if (!ib || !info) continue;
-      let pinned = false, t = 0;
-      const show = (on) => { clearTimeout(t); info.hidden = !on; info.dataset.pinned = on && pinned ? "1" : ""; ib.setAttribute("aria-expanded", on ? "true" : "false"); ib.classList.toggle("on", on); };
-      const was = quiet && openInfo.find(([id]) => id === info.id);
-      if (was) { pinned = was[1]; show(true); }
-      const later = () => { clearTimeout(t); if (!pinned) t = setTimeout(() => show(false), 220); };
-      ib.addEventListener("click", (e) => { e.stopPropagation(); pinned = !(pinned && !info.hidden); show(pinned); }, opts);
-      for (const el of [ib, info]) {
-        el.addEventListener("mouseenter", () => { clearTimeout(t); if (info.hidden) show(true); }, opts);
-        el.addEventListener("mouseleave", later, opts);
-      }
-      info.querySelector(".bike-info-x").addEventListener("click", (e) => { e.stopPropagation(); pinned = false; show(false); ib.focus(); }, opts);
-      info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); pinned = false; show(false); ib.focus(); } }, opts);
-      ib.addEventListener("keydown", (e) => { if (e.key === "Escape" && !info.hidden) { e.stopPropagation(); pinned = false; show(false); } }, opts);
+    $("#openSaved")?.addEventListener("click", () => openPage(showSaved), opts);
+    $("#openAbout")?.addEventListener("click", () => openPage(showAbout), opts);
+    $("#homeTheme")?.addEventListener("click", () => {
+      const want = document.documentElement.getAttribute("data-dark") === "1" ? "light" : "dark";
+      pickTheme(window.matchMedia(`(prefers-color-scheme: ${want})`).matches ? "" : want); // the same as the device: follow it again
+    }, opts);
+  }
+  // the bike key on the Layers page: each kind filters the map to it, hovering previews it
+  function bindBikeKey(opts) {
+    const ib = $("#bikeInfoBtn"), info = $("#bikeInfo");
+    if (ib && info) {
+      const show = (on) => { info.hidden = !on; ib.setAttribute("aria-expanded", String(on)); bikeInfoOpen = on; };
+      show(bikeInfoOpen);
+      ib.addEventListener("click", () => show(info.hidden), opts);
+      info.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); show(false); ib.focus(); } }, opts);
     }
     body().querySelectorAll(".bike-filter-pill, .bike-legend-row").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -7111,14 +7072,15 @@
         bikeFacilityFilter = (bikeFacilityFilter === cat && cat !== null) ? null : cat;
         const hadFocus = document.activeElement === btn;
         applyLayerToggles();
-        showHome(true);
+        showLayers(true);
         // the key is drawn again: keep the keyboard on the control that was pressed
         if (hadFocus) body().querySelector(`[data-bike-cat="${CSS.escape(btn.dataset.bikeCat || "")}"]${btn.classList.contains("bike-filter-pill") ? ".bike-filter-pill" : ".bike-legend-row"}`)?.focus();
       }, opts);
-      btn.addEventListener("mouseenter", () => { if (panelView === "home") setBikeLegendHover(btn.dataset.bikeCat || "all"); }, opts);
-      btn.addEventListener("mouseleave", () => { if (panelView === "home") setBikeLegendHover(null); }, opts);
+      btn.addEventListener("mouseenter", () => { if (panelView === "layers") setBikeLegendHover(btn.dataset.bikeCat || "all"); }, opts);
+      btn.addEventListener("mouseleave", () => { if (panelView === "layers") setBikeLegendHover(null); }, opts);
     });
   }
+  let bikeInfoOpen = false;
 
   function showThroughRoutesGuide(quiet) {
     panelView = "through-routes";
@@ -7162,11 +7124,10 @@
       </div>`;
     setView(html);
     setPanelShell("through-routes", "Stay on board", () => {
-      panelView = "home";
       setNetDim(1);
       focusOff();
-      showHome();
-    });
+      showLegendGuide();
+    }, "Symbols");
     const vo = viewOpts();
 
     let previewTimer = 0;
@@ -7269,140 +7230,14 @@
     });
   }
 
-  function showLegendGuide(quiet) {
-    panelView = "legend";
-    const busBlue = LINE[theme].local;
-    const peakColor = LINE[theme].peak;
-    const rapidRed = LINE[theme].rapidride;
-    const freqColor = LINE[theme].frequent;
-
-    const html = `${backBtn}
-      <div class="legend-guide-view">
-        <div class="hero">
-          <span class="hero-icon-badge guide-hero-ic is-accent" aria-hidden="true">${poiIconSVG("legend", 20)}</span>
-          <div>
-            <h2>Transit guide & legend</h2>
-            <p>Service types, service levels and the symbols on the map</p>
-          </div>
-        </div>
-
-        <div class="legend-card">
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Service types</h3>
-            ${SERVICE_TYPES.map(([key, desc]) => `<div class="legend-row svc-row">
-              <span class="svc-key">${swatch({ key })}${keySymbol(key)}</span>
-              <div><strong>${esc(KEY_NAME[key])}</strong><br><span class="muted">${esc(desc)}</span></div>
-            </div>`).join("")}
-            <p class="legend-note">The round marker riding a line is a vehicle: its symbol says train, streetcar, bus or boat, and its point shows which way it is heading. Solid markers are live GPS positions; slightly faded ones are where the timetable puts a trip right now.</p>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Frequent bus service</h3>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${freqColor};height:5px"></span>
-              <div><strong>Frequent bus route</strong><br><span class="muted">Runs every 10–15 minutes or better, all day every day</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${rapidRed};height:5px"></span>
-              <div><strong>RapidRide &amp; Swift</strong><br><span class="muted">High-frequency bus rapid transit (Lines A–H &amp; Swift Blue, Green, Orange)</span></div>
-            </div>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">All-day service (every 20–60 min)</h3>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${busBlue};height:4px"></span>
-              <div><strong>Main route</strong><br><span class="muted">Standard all-day service most of the day</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch dashed" style="color:${peakColor};height:3px"></span>
-              <div><strong>Certain trips or peak only</strong><br><span class="muted">Runs during commute rush hours or select scheduled trips</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${freqColor};height:3px"></span>
-              <div><strong>Infrequent section of frequent route</strong><br><span class="muted">Outlying branch with reduced off-peak frequency</span></div>
-            </div>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Special & on-demand service</h3>
-            <div class="legend-row">
-              <span class="legend-swatch dashed" style="color:${peakColor};height:3px"></span>
-              <div><strong>Peak-only bus</strong><br><span class="muted">Weekday commute hours only</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:repeating-linear-gradient(45deg, ${LINE[theme].dart}, ${LINE[theme].dart} 4px, transparent 4px, transparent 8px);height:14px;border-radius:4px"></span>
-              <div><strong>DART / Metro Flex service</strong><br><span class="muted">Request pick-up/drop-off anywhere within the service zone</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch dashed" style="color:${LINE[theme].wsf};height:4px"></span>
-              <div><strong>Ferries & Water Taxi</strong><br><span class="muted">WSF across Puget Sound, King County Water Taxi &amp; Kitsap Fast Ferries</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${LINE[theme].streetcar};height:4px"></span>
-              <div><strong>Seattle Streetcar</strong><br><span class="muted">First Hill (FH) & South Lake Union (SL) lines</span></div>
-            </div>
-            <div class="legend-row">
-              <span class="legend-swatch" style="background:${LINE[theme].monorail};height:4px"></span>
-              <div><strong>Seattle Center Monorail</strong><br><span class="muted">Westlake Center to Seattle Center</span></div>
-            </div>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Bus runs & badge types</h3>
-            <div class="legend-row">
-              <div class="legend-badge-sample">
-                <span class="badge" style="background:${busBlue};color:${lum(busBlue) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">128</span></span>
-                <span class="badge" style="background:${freqColor};color:${lum(freqColor) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">44</span></span>
-              </div>
-              <div><strong>Route numbers</strong><br><span class="muted">Each route&rsquo;s number in its service type&rsquo;s color; its card says which days it runs</span></div>
-            </div>
-
-            <div class="legend-row">
-              <div class="legend-badge-sample">
-                <span class="badge suspended" style="background:${busBlue};color:${lum(busBlue) > 0.206 ? "#1d1d1f" : "#ffffff"}"><span class="bt">111</span></span>
-              </div>
-              <div><strong>Suspended service</strong><br><span class="muted">Line through badge or red stop circle indicates closed/suspended service</span></div>
-            </div>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Through-routes (stay on board)</h3>
-            <div class="legend-row">
-              <span class="legend-inline-icon">${poiIconSVG("transfer", 18)}</span>
-              <div><strong>Direct downtown transfers</strong><br><span class="muted">Paired routes that continue through Downtown Seattle without a transfer or second fare</span></div>
-            </div>
-            <button type="button" class="legend-nav-btn press" id="legendOpenThrough">View all 6 through-route pairs ➔</button>
-          </div>
-
-          <div class="legend-section">
-            <h3 class="legend-sec-title">Connections & points of interest</h3>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("star", 18)}</span> <div><strong>Point of interest</strong> · Sights, waterfront, Space Needle</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("school", 18)}</span> <div><strong>College / University</strong> · UW, Seattle U, SPU, SCC, Bellevue College</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("hospital", 18)}</span> <div><strong>Hospital / Medical center</strong> · Harborview, Swedish, Children's, UWMC</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("stadium", 18)}</span> <div><strong>Stadium / Arena</strong> · Lumen Field, T-Mobile Park, Climate Pledge</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("library", 18)}</span> <div><strong>Public library</strong> · Seattle Central Library & regional branches</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("park", 18)}</span> <div><strong>Park / Green space</strong> · Discovery Park, Green Lake, Seward Park</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("ferry_terminal", 18)}</span> <div><strong>Ferry terminal</strong> · Colman Dock Pier 52, Bainbridge, Bremerton, Kingston, Pier 50</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("transit_center", 18)}</span> <div><strong>Transit center & transfer hub</strong> · Bellevue TC, Mountlake Terrace, Federal Way</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("station", 18)}</span> <div><strong>Rail station</strong> · Link Light Rail 1, 2 &amp; T Lines, Sounder &amp; Amtrak</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("pr", 18)}</span> <div><strong>Park & Ride</strong> · Commuter parking garages & lots (Northgate, Eastgate)</div></div>
-            <div class="legend-row"><span class="legend-inline-icon">${poiIconSVG("bike", 18)}</span> <div><strong>Bike facilities</strong> · SDOT, county trails &amp; OSM: bike lanes, greenways, sharrows &amp; multi-use trails (the "i" in the bike key explains each)</div></div>
-          </div>
-        </div>
-      </div>`;
-    setView(html);
-    setPanelShell("legend", "Transit guide & legend", () => {
-      panelView = "home";
-      showHome();
-    });
-    const vo = viewOpts();
-    $("#legendOpenThrough")?.addEventListener("click", () => {
-      panelView = "through-routes";
-      showThroughRoutesGuide();
-    }, vo);
+  const LAYER_TABS = [["layers", "Layers"], ["symbols", "Symbols"], ["display", "Display"]];
+  let layersTab = "layers";
+  const showLegendGuide = (quiet) => showLayers(quiet, "symbols");
+  const layersHead = () => `<h2 class="view-title">Map key and layers</h2>${isDefaultLayers() ? "" : `<button class="text-btn" id="resetLayers" type="button">Reset</button>`}`;
+  function redrawLayersHead() {
+    body().querySelector(".view-head").innerHTML = layersHead();
+    bindReset();
   }
-  const layersHead = () => `<h2 class="view-title">Layers</h2>${isDefaultLayers() ? "" : `<button class="text-btn" id="resetLayers" type="button">Reset</button>`}`;
   function bindReset() {
     const b = $("#resetLayers");
     if (!b) return;
@@ -7418,47 +7253,101 @@
       showLayers(true);
     }, viewOpts());
   }
-  function showLayers(quiet) {
-    const parts = [`<div class="view-head">${layersHead()}</div>`];
-    for (const grp of LAYER_GROUPS) {
-      parts.push(`<h2 class="section">${esc(grp.title)}</h2><ul class="group" role="list">`);
-      for (const l of grp.items) {
-        const count = l.cats.length ? ROUTES.filter((r) => l.cats.includes(r.cat) && LINEIDX[r.id] != null).length : null;
-        const on = enabled.has(l.key);
-        parts.push(`<li class="row layer${on ? "" : " off"}" data-key="${l.key}">
-          <span class="icon">${swatch(l)}</span>
-          <span class="txt"><span class="name">${esc(l.name)}${count ? `<span class="count">${count}</span>` : ""}</span><span class="desc"${l.key === "live" ? ' id="liveDesc"' : ""}>${esc(l.key === "live" ? liveStatusText() : l.desc)}</span></span>
-          <label class="switch"><input type="checkbox" id="lyr-${l.key}" ${on ? "checked" : ""} aria-label="Show ${esc(l.name)}"><span class="track"><span class="knob"></span></span></label>
-        </li>`);
-      }
-      parts.push(`</ul>`);
-    }
-    parts.push(`<h2 class="section">Display</h2><ul class="group settings" role="list">${SETTING_ROWS.map((r) => {
-      const cur = settingValue(r.key);
-      return `<li data-s="${r.key}"><span class="sname" id="s-${r.key}">${esc(r.name)}</span><div class="segmented" role="radiogroup" aria-labelledby="s-${r.key}">${r.opts.map(([v, t]) =>
-        `<button type="button" role="radio" data-v="${v}" aria-checked="${v === cur}" aria-selected="${v === cur}">${esc(t)}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div></li>`;
-    }).join("")}</ul>`);
-    parts.push(`<p class="hint">Streets are drawn as service lines: one green line for all the frequent buses on a street, one blue line for the all-day buses, and so on, with the route numbers on tags.</p>
-      <p class="credits">Routes and schedules from the agencies' open GTFS feeds (${esc(feedText())}). DART areas and regional trails from King County GIS and regional open data; Seattle bike network from SDOT GIS; Metro Flex zones from King County Metro. Base map © OpenStreetMap contributors via OpenFreeMap.</p>`);
+  // every kind of line and area: what it is, how it runs, and its switch
+  function layersTabHTML() {
+    return LAYER_GROUPS.map((grp) => `<h2 class="section">${esc(grp.title)}</h2><ul class="group" role="list">${grp.items.map((l) => {
+      const st = svcStats(l.key), on = enabled.has(l.key), facts = svcFacts(l.key, st, /\bmin\b/.test(l.desc));
+      return `<li class="row layer${on ? "" : " off"}" data-key="${l.key}">
+          <span class="icon">${swatch(l)}${keySymbol(l.key)}</span>
+          <span class="txt"><span class="name">${esc(KEY_NAME[l.key] || l.name)}${st ? `<span class="count">${st.n}</span>` : ""}</span><span class="desc"${l.key === "live" ? ' id="liveDesc"' : ""}>${esc(l.key === "live" ? liveStatusText() : l.desc)}</span>${facts ? `<span class="desc svc-facts">${esc(facts)}</span>` : ""}</span>
+          <label class="switch"><input type="checkbox" id="lyr-${l.key}" ${on ? "checked" : ""} aria-label="Show ${esc(KEY_NAME[l.key] || l.name)}"><span class="track"><span class="knob"></span></span></label>
+        </li>`;
+    }).join("")}</ul>${grp.title === "Trails" && enabled.has("trails") ? bikeLegendCardHTML() : ""}`).join("")
+      + `<h2 class="section">Show only</h2>${onlyChipsHTML()}`;
+  }
+  const PLACE_KEY = [["station", "Rail station"], ["transit_center", "Transit center"], ["ferry_terminal", "Ferry terminal"], ["pr", "Park and ride"],
+    ["school", "College"], ["hospital", "Hospital"], ["stadium", "Stadium"], ["library", "Library"], ["park", "Park"], ["star", "Sight"]];
+  function symbolsTabHTML() {
+    const P = LINE[theme], ink = (c) => (lum(c) > 0.206 ? "#1d1d1f" : "#ffffff");
+    const badge = (c, t, cls = "") => `<span class="badge ${cls}" style="background:${c};color:${ink(c)}"><span class="bt">${t}</span></span>`;
+    const line = (c, h, cls = "") => `<span class="legend-swatch ${cls}" style="${cls ? "color" : "background"}:${c};height:${h}px"></span>`;
+    const row = (pic, name, text) => `<div class="legend-row"><span class="legend-pic">${pic}</span><div><strong>${name}</strong><span class="muted">${text}</span></div></div>`;
+    return `<div class="legend-guide-view">
+      <h2 class="section">Lines</h2><div class="legend-card">
+        ${row(line(P.local, 9), "Wide band", "Several routes share the street. Point at it to pick one out, or tap it for the list.")}
+        ${row(line(P.peak, 3, "dashed"), "Dashed line", "Rush-hour and part-day buses, and boats.")}
+        ${row(line(P.frequent, 3), "Thin stretch", "A branch of a frequent route that has fewer buses.")}
+        ${row(`<span class="legend-area" style="border-color:${P.dart}"></span>`, "Dashed area", "Where a Dial-a-Ride bus can leave its route on request.")}
+        ${row(`<svg viewBox="0 0 34 14" width="34" height="14" aria-hidden="true"><path d="M2 7H32" stroke="${P.frequent}" stroke-width="7" stroke-linecap="round"/><path d="m14 3.500 4.500 3.500-4.500 3.500" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`.replace("3.500 4.500 3.500-4.500 3.500", "3.5 4.5 3.5-4.5 3.5"), "Chevron", "One-way street for those buses, in the direction it points.")}
+      </div>
+      <h2 class="section">Tags</h2><div class="legend-card">
+        ${row(badge(P.local, "128") + badge(P.frequent, "44"), "Route number", "In the color of its kind of service. +3 means three more routes share the line.")}
+        ${row(badge(P.local, "111", "suspended"), "Struck through", "The route is not running now.")}
+        ${row(`<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="#fff" stroke="#d70015" stroke-width="3"/></svg>`, "Red stop circle", "The stop is closed.")}
+      </div>
+      <h2 class="section">Vehicles</h2><div class="legend-card">
+        ${row(keySymbol("local"), "On the move", "The point shows which way it is heading; the picture says bus, train, streetcar or boat.")}
+        ${row(`<span class="legend-faded">${keySymbol("local")}</span>`, "Faded", "Placed by the timetable, because no live position has arrived.")}
+      </div>
+      <h2 class="section">Places</h2><div class="legend-card legend-places">
+        ${PLACE_KEY.map(([k, name]) => `<div class="legend-row"><span class="legend-inline-icon">${poiIconSVG(k, 18)}</span><span>${name}</span></div>`).join("")}
+      </div>
+      <ul class="group" role="list"><li><button type="button" class="row nav-row" id="openThroughRoutes">
+        <span class="icon">${poiIconSVG("transfer", 18)}</span>
+        <span class="txt"><span class="name">Stay on board through downtown</span><span class="desc">Buses that continue as another route</span></span>${CHEV}
+      </button></li></ul>
+      ${svcSummaryHTML()}
+    </div>`;
+  }
+  const displayTabHTML = () => `<ul class="group settings" role="list">${SETTING_ROWS.map((r) => {
+    const cur = settingValue(r.key);
+    return `<li data-s="${r.key}"><span class="sname" id="s-${r.key}">${esc(r.name)}</span><div class="segmented" role="radiogroup" aria-labelledby="s-${r.key}">${r.opts.map(([v, t]) =>
+      `<button type="button" role="radio" data-v="${v}" aria-checked="${v === cur}" tabindex="${v === cur ? 0 : -1}">${esc(t)}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div></li>`;
+  }).join("")}</ul>`;
+  function showLayers(quiet, tab = quiet ? layersTab : "layers") {
+    layersTab = tab;
+    const html = `<div class="view-head">${layersHead()}</div>
+      <div class="segmented page-tabs" role="tablist" aria-label="Map key and layers">${LAYER_TABS.map(([k, t]) =>
+        `<button type="button" role="tab" id="ltab-${k}" data-tab="${k}" aria-controls="layersTabPanel" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${t}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
+      <div role="tabpanel" id="layersTabPanel" aria-labelledby="ltab-${tab}">${tab === "symbols" ? symbolsTabHTML() : tab === "display" ? displayTabHTML() : layersTabHTML()}</div>`;
     const existing = body().querySelector(".layers-view");
     if (quiet && existing) {
       resetViewAC();
-      existing.innerHTML = parts.join("");
-    } else setView(`<div class="layers-view">${parts.join("")}</div>`);
-    setPanelShell("layers", "Map layers", () => { panelView = "home"; showHome(); });
+      existing.innerHTML = html;
+    } else setView(`<div class="layers-view">${html}</div>`);
+    pageShell("layers", "Map key and layers");
     const vo = viewOpts();
     bindReset();
+    const tabs = [...body().querySelectorAll(".page-tabs button")];
+    placeThumb(body().querySelector(".page-tabs"), LAYER_TABS.findIndex(([k]) => k === tab), false);
+    const openTab = (k) => { showLayers(true, k); body().scrollTop = 0; $(`#ltab-${k}`)?.focus({ preventScroll: true }); };
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => openTab(t.dataset.tab), vo);
+      t.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); openTab(tabs[(i + step + tabs.length) % tabs.length].dataset.tab); }
+      }, vo);
+    });
+    if (tab === "layers") { bindLayerRows(vo); bindBikeKey(vo); bindOnly(vo); }
+    else if (tab === "display") bindDisplay(vo);
+    else bindSymbols(vo);
+  }
+  function bindSymbols(vo) {
+    const pair = [RBY["metro-1"], RBY["metro-14"]].filter(Boolean), tr = $("#openThroughRoutes");
+    tr.addEventListener("click", () => { showThroughRoutesGuide(); openSheet("half"); }, vo);
+    tr.addEventListener("mouseenter", () => { setNetDim(0.35); focusRoutes(pair, false, { glow: true, widthScale: 1.58 }); }, vo);
+    tr.addEventListener("mouseleave", () => { if (panelView === "layers") { setNetDim(selected?.type === "route" ? 0.38 : 1); focusOff(); } }, vo);
+  }
+  function bindDisplay(vo) {
     for (const li of body().querySelectorAll(".settings > li")) {
       const seg = li.querySelector(".segmented"), key = li.dataset.s;
       const buttons = [...seg.querySelectorAll("button")];
       placeThumb(seg, Math.max(0, buttons.findIndex((b) => b.dataset.v === settingValue(key))), false);
       buttons.forEach((b, i) => b.addEventListener("click", () => {
-        buttons.forEach((x) => { x.setAttribute("aria-checked", String(x === b)); x.setAttribute("aria-selected", String(x === b)); });
+        buttons.forEach((x) => { x.setAttribute("aria-checked", String(x === b)); x.tabIndex = x === b ? 0 : -1; });
         placeThumb(seg, i, true);
         if (key === "theme") {
-          if (b.dataset.v) document.documentElement.setAttribute("data-theme", b.dataset.v);
-          else document.documentElement.removeAttribute("data-theme");
-          store.set("theme", b.dataset.v);
+          pickTheme(b.dataset.v);
           return;
         }
         settings[key] = b.dataset.v;
@@ -7466,10 +7355,19 @@
         rebuild();
         restyleStops();
         renderLive();
-        body().querySelector(".view-head").innerHTML = layersHead();
-        bindReset();
+        redrawLayersHead();
       }, vo));
+      seg.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], i = buttons.indexOf(e.target);
+        if (!step || i < 0) return;
+        e.preventDefault();
+        const b = buttons[(i + step + buttons.length) % buttons.length];
+        b.focus();
+        b.click();
+      }, vo);
     }
+  }
+  function bindLayerRows(vo) {
     for (const li of body().querySelectorAll(".layer")) {
       const input = li.querySelector("input");
       const toggle = (v) => {
@@ -7479,8 +7377,12 @@
         input.checked = v;
         store.set("layers4", [...enabled]);
         applyLayerToggles();
-        body().querySelector(".view-head").innerHTML = layersHead();
-        bindReset();
+        if (key === "live") updateLiveHud();
+        if (key === "trails") { // its kinds come and go with it
+          const hadFocus = document.activeElement === input;
+          showLayers(true);
+          if (hadFocus) $("#lyr-trails")?.focus({ preventScroll: true });
+        } else redrawLayersHead();
       };
       input.addEventListener("change", () => toggle(input.checked), vo);
       li.addEventListener("click", (e) => { if (!e.target.closest(".switch")) toggle(!input.checked); }, vo);
@@ -7516,15 +7418,11 @@
         ${F.desc ? `<p class="bike-info-fam-desc">${esc(F.desc)}</p>` : ""}
         <ul role="list">${ks.map((d) => `<li class="bike-info-kind"><span class="sw">${bikeSwatch(d.k)}</span><span class="txt"><span class="nm"><b>${esc(d.name)}</b>${sh && sh.kind[d.k] ? `<span class="bike-info-pct">${pct(sh.kind[d.k])} · ${sh.mi[d.k] >= 10 ? Math.round(sh.mi[d.k]) : sh.mi[d.k].toFixed(1)} mi</span>` : ""}</span><span class="ds">${esc(d.desc)}</span></span></li>`).join("")}</ul></li>`;
     }).join("");
-    return `<div class="bike-info-head"><b>What each kind of bike line means</b><button type="button" class="bike-info-x" aria-label="Close">×</button></div>
-      ${sum}${bar}<ul class="bike-info-list" role="list">${groups}</ul>
+    return `${sum}${bar}<ul class="bike-info-list" role="list">${groups}</ul>
       <p class="bike-info-src">Shares by length of SDOT's own bike map (its Existing Bike Facilities and Multi-use Trails${sh && sh.fetched ? `, downloaded ${esc(sh.fetched)}` : ""}). Gravel trails are outside Seattle, from county data.</p>`;
   }
-  // The transit key's "i": what each kind of line means, how many routes of it are on the map
-  // and how they run (midday weekday headway, hours a day, weekends), all from the timetables,
-  // then how to read the drawing itself. Counts are of the routes on the map (LINES).
-  const SVC_GROUPS = [["Trains", ["link", "rail", "streetcar", "monorail"]], ["Buses", ["rapid", "frequent", "local", "peak"]],
-    ["On the water", ["water"]], ["On demand", ["dart", "flex"]]];
+  // Each kind of service in numbers: routes on the map (LINES), and how they run (midday weekday
+  // headway, hours a day, weekends), all from the timetables.
   function svcStats(key) {
     const item = LAYERS.find((l) => l.key === key);
     if (key === "flex") { const n = (AREAS && AREAS.flex && AREAS.flex.features || []).length; return n ? { n, unit: n === 1 ? "zone" : "zones" } : null; }
@@ -7540,47 +7438,28 @@
     const rail = ["link", "rail", "streetcar", "monorail"].includes(key);
     return { n: rs.length, unit: rail ? (rs.length === 1 ? "line" : "lines") : rs.length === 1 ? "route" : "routes", mid, span, wkend, timed: timed.length };
   }
-  function svcInfoHTML() {
+  // how a kind of service runs, in one line
+  function svcFacts(k, s, saysHowOften) {
+    if (!s || k === "flex") return "";
+    const bits = [];
+    if (!saysHowOften && s.mid != null && s.mid < 60) bits.push(`Every ${Math.round(s.mid)} min midday`);
+    if (s.span) bits.push(`${Math.round(s.span)} hours a day`);
+    if (!s.wkend && s.timed) bits.push("weekdays only"); // (nothing to say when every timetable has run out)
+    else if (s.wkend < s.timed) bits.push(`${s.wkend} of ${s.timed} on weekends`);
+    return bits.join(" · ");
+  }
+  function svcSummaryHTML() {
     const P = LINE[theme];
     const color = { link: P.link1, rail: P.sounder, streetcar: P.streetcar, monorail: P.monorail, rapid: P.rapidride, frequent: P.frequent,
-      local: P.local, peak: P.peak, water: P.wsf, dart: P.dart, flex: FLEX[theme] };
-    const desc = Object.fromEntries(SERVICE_TYPES);
-    const st = Object.fromEntries(SVC_GROUPS.flatMap(([, ks]) => ks).map((k) => [k, svcStats(k)]));
-    const n = (ks) => ks.reduce((a, k) => a + ((st[k] && k !== "flex" && st[k].n) || 0), 0);
-    const total = n(["link", "rail", "streetcar", "monorail", "rapid", "frequent", "local", "peak", "water", "dart"]);
-    const often = n(["link", "streetcar", "monorail", "rapid", "frequent"]);
-    const facts = (k) => {
-      const s = st[k];
-      if (!s || k === "flex") return "";
-      const bits = [];
-      if (s.mid != null && s.mid < 60) bits.push(`Midday about every ${Math.round(s.mid)} min`);
-      if (s.span) bits.push(`${bits.length ? "" : "Runs "}${Math.round(s.span)} hours a day`);
-      if (s.wkend && s.wkend === s.timed) bits.push(s.n > 1 ? "all run weekends" : "runs weekends");
-      else if (s.wkend) bits.push(`${s.wkend} of ${s.timed} run weekends`);
-      else if (s.timed) bits.push("weekdays only"); // (nothing to say when every timetable has run out)
-      return bits.join(" · ");
-    };
-    const bar = total ? `<div class="bike-info-bar" role="img" aria-label="${SVC_GROUPS.flatMap(([, ks]) => ks).filter((k) => st[k] && k !== "flex").map((k) => `${KEY_NAME[k]} ${st[k].n}`).join(", ")}">${
-      SVC_GROUPS.flatMap(([, ks]) => ks).filter((k) => st[k] && k !== "flex").map((k) => `<span style="flex:${st[k].n};background:${color[k]}" title="${esc(KEY_NAME[k])}: ${st[k].n}"></span>`).join("")}</div>` : "";
-    const groups = SVC_GROUPS.map(([name, ks]) => {
-      ks = ks.filter((k) => st[k]);
-      if (!ks.length) return "";
-      return `<li class="bike-info-fam"><div class="bike-info-fam-head"><b>${esc(name)}</b></div>
-        <ul role="list">${ks.map((k) => `<li class="bike-info-kind svc-info-kind"><span class="sw">${swatch({ key: k })}${keySymbol(k)}</span><span class="txt"><span class="nm"><b>${esc(KEY_NAME[k])}</b><span class="bike-info-pct">${st[k].n} ${st[k].unit}</span></span><span class="ds">${esc(desc[k] || "")}</span>${facts(k) ? `<span class="ds svc-facts">${esc(facts(k))}</span>` : ""}</span></li>`).join("")}</ul></li>`;
-    }).join("");
-    const how = [
-      ["Wider bands", "More routes share that street. Point at a band to pick out each route; tap it to choose one."],
-      ["Dashed lines", "Rush-hour and part-day buses, boats, and the areas a Dial-a-Ride bus can leave its route in."],
-      ["Route numbers", "Tags along each line; \u201c+3\u201d means three more routes share it."],
-      ["Small chevrons", "The street is one way for those buses, in the direction they point."],
-      ["Markers with a point", "Trains, buses and boats, pointing the way they are heading. Solid ones are live GPS; slightly faded ones are where the timetable puts a trip."],
-    ];
-    return `<div class="bike-info-head"><b>What each kind of line means</b><button type="button" class="bike-info-x" aria-label="Close">×</button></div>
-      ${total ? `<p class="bike-info-sum"><b>${nWord(total, "route")}</b> ${total === 1 ? "is" : "are"} on the map. <b>${often}</b> of them come every 15 minutes or better most of the day; ${st.local ? `<b>${st.local.n}</b> run all day, less often; ` : ""}${st.peak ? `<b>${st.peak.n}</b> run only at rush hour or a few times a day.` : ""}</p>` : ""}
-      ${bar}<ul class="bike-info-list" role="list">${groups}
-        <li class="bike-info-fam"><div class="bike-info-fam-head"><b>Reading the map</b></div>
-          <ul role="list" class="svc-how">${how.map(([a, b]) => `<li><b>${esc(a)}</b> ${esc(b)}</li>`).join("")}</ul></li></ul>
-      <p class="bike-info-src">From the agencies' timetables${builtText() ? `, updated ${esc(builtText())}` : ""}. Midday is 9 AM to 3 PM on a weekday, in the busier direction; hours are first to last trip.</p>`;
+      local: P.local, peak: P.peak, water: P.wsf, dart: P.dart };
+    const st = Object.fromEntries(Object.keys(color).map((k) => [k, svcStats(k)])), ks = Object.keys(color).filter((k) => st[k]);
+    const n = (keys) => keys.reduce((a, k) => a + (st[k] ? st[k].n : 0), 0);
+    const total = n(ks), often = n(["link", "streetcar", "monorail", "rapid", "frequent"]);
+    if (!total) return "";
+    return `<h2 class="section">The network in numbers</h2>
+      <p class="hint"><b>${nWord(total, "route")}</b> on the map. <b>${often}</b> come every 15 minutes or better most of the day; ${st.local ? `<b>${st.local.n}</b> run all day, less often; ` : ""}${st.peak ? `<b>${st.peak.n}</b> run only at rush hour or a few times a day.` : ""}</p>
+      <div class="bike-info-bar" role="img" aria-label="${ks.map((k) => `${KEY_NAME[k]} ${st[k].n}`).join(", ")}">${ks.map((k) => `<span style="flex:${st[k].n};background:${color[k]}" title="${esc(KEY_NAME[k])}: ${st[k].n}"></span>`).join("")}</div>
+      <p class="hint">From the agencies' timetables${builtText() ? `, updated ${esc(builtText())}` : ""}. Midday is 9 AM to 3 PM on a weekday, in the busier direction.</p>`;
   }
   function bikeLegendCardHTML() {
     const sh = bikeShares(), f = bikeFacilityFilter;
@@ -7600,14 +7479,14 @@
         <div class="bike-legend-head">
           <h3 class="bike-legend-title">Bike network & trails</h3>
           <span class="bike-legend-src muted">SDOT, county trails &amp; OSM</span>
-          <button type="button" class="bike-info-btn" id="bikeInfoBtn" aria-label="What each kind means, and how much of the network it is" aria-expanded="false" aria-controls="bikeInfo">i</button>
-        </div>
-        <div class="bike-info" id="bikeInfo" role="dialog" aria-label="Bike facility kinds" hidden>${bikeInfoHTML(sh)}</div>
+          </div>
         <div class="bike-filter-pills" role="group" aria-label="Filter bike facilities">
           ${pill("", "All kinds")}${pill("fam:sep", "Separated")}${pill("fam:paint", "Painted lanes")}${pill("fam:shared", "Shared streets")}
         </div>
         <ul class="bike-legend-list" role="list">${rows}
         </ul>
+        <button type="button" class="text-btn bike-info-btn" id="bikeInfoBtn" aria-expanded="false" aria-controls="bikeInfo">What each kind means</button>
+        <div class="bike-info" id="bikeInfo" role="region" aria-label="What each kind of bike line means" hidden>${bikeInfoHTML(sh)}</div>
       </div>`;
   }
   // a key swatch for a kind of bike line: its color and dashes on a white casing, like the map's
@@ -8136,8 +8015,24 @@
       ${w?.ended ? "" : `<p class="foot">Typical wait in the busier direction, from the published schedule for ${esc(dayLabel())}.</p>`}`;
   }
 
-  function showRoute(r) {
+  // board = { stop, to }: the stop a rider came from and where that departure was headed, so its
+  // route opens on that direction and that stop. A page drawn again keeps what was chosen on it.
+  function showRoute(r, board = null) {
     const pats = (r.patterns || []).filter((p) => p.stops && p.stops.length);
+    const start = { pat: 0, stop: null };
+    if (board && stopIndex[board.stop]) {
+      const here = stopIndex[board.stop], ids = new Set(stopIdsOf(here));
+      // the stops on both sides of a street share one page, so a route's own stop can be the one across from it
+      const near = (id) => (stopIndex[id] ? distMeters(here.lat, here.lon, stopIndex[id].lat, stopIndex[id].lon) : Infinity);
+      const at = (p) => p.stops.find((id) => ids.has(id))
+        || p.stops.reduce((best, id) => (near(id) < (best ? near(best) : 120) ? id : best), null);
+      const to = (board.to || "").replace(/^to\s+/i, "").toLowerCase();
+      const hits = pats.map((p, i) => i).filter((i) => at(pats[i]));
+      const heads = hits.filter((i) => to && (pats[i].headsign || "").toLowerCase().includes(to));
+      // at the last stop of one direction the bus to catch goes the other way
+      const pick = heads[0] ?? hits.find((i) => at(pats[i]) !== pats[i].stops.at(-1)) ?? hits[0];
+      if (pick != null) Object.assign(start, { pat: pick, stop: stopIndex[at(pats[pick])] || null });
+    } else if (!board && activeRouteObj === r && pats[activeRoutePatIdx]) Object.assign(start, { pat: activeRoutePatIdx, stop: activeRouteStop });
     const color = keyColor(dkey(r));
     const fav = isFav("route", r.id);
     const steepHill = STEEP_HILLS.find((h) => h.routes.includes(r.short) || h.routes.includes(r.label) || h.routes.includes(r.id) || (r.short === "G" && h.id === "hill-madison"));
@@ -8166,49 +8061,36 @@
       </div>` : "";
     const isSusp = isRouteSuspended(r);
     const suspBanner = isSusp ? `<div class="route-susp-banner"><span class="susp-icon">${poiIconSVG("alert", 16)}</span><span><strong>Route temporarily suspended:</strong> Trips on this route are currently not operating due to an active service disruption or seasonal suspension.</span></div>` : "";
-    const initialHead = (pats[0]?.headsign || r.name || "").replace(/^to\s+/i, "");
     let html = `${suspBanner}
-      <div class="hero">${badgeHTML(r, "xl")}<div><h2>${esc(routeTitle(r))}${initialHead ? ` · To ${esc(initialHead)}` : ""}</h2><p>${esc(r.name)}</p><div class="hero-agency">${esc(r.agency)}${CAT_NAME[r.cat] ? ` · ${esc(CAT_NAME[r.cat])}` : ""}</div></div></div>
-      <div class="card-actions">
-        <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="routeFavBtn" data-fav-route="${esc(r.id)}" aria-label="${fav ? "Remove from saved" : "Save route"}">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-          <span>${fav ? "Saved" : "Save"}</span>
-        </button>
-        <button type="button" class="action-btn share-btn press" id="routeShareBtn" aria-label="Share route link">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-          <span>Share</span>
-        </button>
-      </div>
+      <div class="hero">${badgeHTML(r, "xl")}<div><h2>${esc(routeTitle(r))}</h2>${r.name.includes(routeTitle(r)) ? "" : `<p>${esc(r.name)}</p>`}<div class="hero-agency">${esc(r.agency)}${CAT_NAME[r.cat] ? ` · ${esc(CAT_NAME[r.cat])}` : ""}</div></div></div>
+      ${pats.length ? `<div class="segmented dir-tabs" role="tablist" aria-label="Direction">${pats.map((p, i) =>
+        `<button role="tab" type="button" id="dirTab-${i}" aria-controls="stoplistPanel" aria-selected="${i === start.pat}" tabindex="${i === start.pat ? 0 : -1}" data-i="${i}"><span>To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</span></button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>` : ""}
+      <div id="routeAlertNote"></div>
       <div id="routeSnow">${snowRouteHTML(r)}</div>
       ${onSnowRouting(r) ? "" : snowBanner}
-      ${routeBadgesHTML(r)}
-      ${throughRouteHTML}
-      <div id="routeAlerts"></div>
       <div id="routeDepsCardSlot"></div>
       ${r.id.startsWith("wsf-") ? showFerryInfo([...new Set(pats.flatMap((p) => p.stops).filter((id) => /^wsf-\d+$/.test(id)).map((id) => +id.slice(4)))]) : ""}
+      <div id="routeAlerts"></div>
+      <h3 class="section">Service</h3>
+      ${routeBadgesHTML(r)}
+      ${throughRouteHTML}
       <details class="route-schedule-details">${routeScheduleHTML(r)}</details>
       ${hillNotice}`;
     if (pats.length) {
-      html += `<h3 class="section">Stops</h3><div class="segmented" role="tablist" aria-label="Direction">${pats.map((p, i) =>
-        `<button role="tab" type="button" id="dirTab-${i}" aria-controls="stoplistPanel" aria-selected="${i === 0}" data-i="${i}">To ${esc((p.headsign || "terminal").replace(/^to\s+/i, ""))}</button>`).join("")}<span class="seg-thumb" aria-hidden="true"></span></div>
-        <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-0"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.206 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
+      html += `<h3 class="section">Stops</h3>
+        <div role="tabpanel" id="stoplistPanel" aria-labelledby="dirTab-${start.pat}"><ol class="group stoplist" id="stoplist" style="--line-c:${color};--line-fg:${lum(color) > 0.206 ? "#1d1d1f" : "#ffffff"}"></ol></div>`;
     }
     if (/^https?:\/\//i.test(r.url || "")) html += `<a class="link-out press" href="${esc(r.url)}" target="_blank" rel="noopener">Official schedule and alerts${poiIconSVG("external", 12)}</a>`;
     setView(html);
-    setPanelShell("route", `${routeTitle(r)}${initialHead ? ` · To ${initialHead}` : ""}`, () => {
+    setPanelShell("route", routeTitle(r), () => {
       if (corridorRoutes.length) { showCorridor(null); return; }
       if (appPushes > 0 && window.history.state?.hash) history.back();
       else clearSelection({ push: false });
-    });
+    }, backLabel());
+    $("#taskHeadActions").innerHTML = pageActionsHTML("route", r.id, fav);
     const vo = viewOpts();
     $("#routeFavBtn")?.addEventListener("click", () => {
-      const isNow = toggleFav("route", r.id);
-      const b = $("#routeFavBtn");
-      if (b) {
-        b.classList.toggle("is-fav", isNow);
-        b.querySelector("span").textContent = isNow ? "Saved" : "Save";
-        b.setAttribute("aria-label", isNow ? "Remove from saved" : "Save route");
-      }
+      showFavState($("#routeFavBtn"), toggleFav("route", r.id), "route");
     }, vo);
     $("#routeShareBtn")?.addEventListener("click", () => {
       shareTarget({
@@ -8221,15 +8103,6 @@
     document.getElementById("routeDepsCardSlot")?.addEventListener("click", (e) => {
       const b = e.target.closest(".rd-dep-row");
       if (b) showDepartureBus(b.dataset.route, b.dataset.vid, +b.dataset.t || 0);
-    }, vo);
-    $("#routeViewDepsBtn")?.addEventListener("click", () => {
-      const card = document.getElementById("routeDepsCard");
-      if (card) {
-        card.scrollIntoView({ behavior: "smooth", block: "center" });
-        card.classList.remove("deps-pulse");
-        void card.offsetWidth;
-        card.classList.add("deps-pulse");
-      }
     }, vo);
     body().querySelectorAll(".through-route-card [data-tr-route]").forEach((b) => {
       const p = RBY[b.dataset.trRoute];
@@ -8257,7 +8130,7 @@
     });
 
     activeRouteObj = r;
-    activeRoutePatIdx = 0;
+    activeRoutePatIdx = start.pat;
     const pickDefaultRouteStop = (patIdx) => {
       const pat = pats[patIdx];
       if (!pat || !pat.stops || !pat.stops.length) return null;
@@ -8274,16 +8147,11 @@
       const s0 = pat.stops[0];
       return stopIndex[s0] || { id: s0, key: s0, name: STOPNAMES[s0] || s0 };
     };
-    activeRouteStop = pickDefaultRouteStop(0);
+    activeRouteStop = start.stop || pickDefaultRouteStop(start.pat);
 
     const renderStops = (i, userSwitch = false) => {
       activeRoutePatIdx = i;
       const p = pats[i];
-      const newHead = (p.headsign || r.name || "").replace(/^to\s+/i, "");
-      const heroH2 = body().querySelector(".hero h2");
-      if (heroH2) heroH2.textContent = `${routeTitle(r)}${newHead ? ` · To ${newHead}` : ""}`;
-      const thTitle = $("#taskHeadTitle");
-      if (thTitle && selected?.type === "route" && selected.id === r.id) thTitle.textContent = `${routeTitle(r)}${newHead ? ` · To ${newHead}` : ""}`;
       if (!p.stops.includes(activeRouteStop?.id)) {
         const curName = activeRouteStop?.name?.trim().toLowerCase();
         const sameStreetStop = curName && p.stops.map((sid) => stopIndex[sid]).find((s) => s && s.name?.trim().toLowerCase() === curName && distMeters(s.lat, s.lon, activeRouteStop.lat || s.lat, activeRouteStop.lon || s.lon) < 180);
@@ -8316,8 +8184,8 @@
           handleRouteStopClick(b.dataset.sid || b.dataset.stop);
         }, viewOpts());
       }
-      const tabs = [...body().querySelectorAll(".segmented button")];
-      tabs.forEach((t) => t.setAttribute("aria-selected", String(+t.dataset.i === i)));
+      const tabs = [...body().querySelectorAll(".dir-tabs button")];
+      tabs.forEach((t) => { const on = +t.dataset.i === i; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; });
       const tabPanel = document.getElementById("stoplistPanel");
       if (tabPanel) tabPanel.setAttribute("aria-labelledby", `dirTab-${i}`);
       const thumb = body().querySelector(".seg-thumb");
@@ -8330,8 +8198,17 @@
       }
     };
     if (pats.length) {
-      renderStops(0, false);
-      for (const t of body().querySelectorAll(".segmented button")) t.addEventListener("click", () => renderStops(+t.dataset.i, true), viewOpts());
+      renderStops(start.pat, false);
+      const tabs = [...body().querySelectorAll(".dir-tabs button")];
+      tabs.forEach((t, i) => {
+        t.addEventListener("click", () => renderStops(+t.dataset.i, true), vo);
+        t.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          e.preventDefault();
+          const next = tabs[(i + 1) % tabs.length]; // there are never more than two
+          next.click(); next.focus();
+        }, vo);
+      });
     } else {
       refreshRouteDeparturesCard();
       if (activeRouteStop) fetchRouteStopDepartures(r, activeRouteStop);
@@ -8344,6 +8221,9 @@
   function routeRows(rs) {
     return `<ul class="group" role="list">${rs.map((r) => `<li><button type="button" class="row route-row" data-route="${esc(r.id)}">${badgeHTML(r)}<span class="txt"><span class="name">${esc(routeTitle(r))}</span><span class="desc">${esc(r.name)}</span></span><span class="hw">${esc(freqText(r))}</span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>`;
   }
+  // the back button names where it goes: the street's list of routes, the page before, or the map
+  const cameByLink = !appPushes && /^#(route|stop|station)-/.test(location.hash); // (a reload isn't a link)
+  const backLabel = () => corridorRoutes.length ? "Routes" : appPushes > (cameByLink ? 0 : 1) ? "Back" : "Map";
   function showCorridor(routes = null, quiet = false) {
     if (routes) corridorRoutes = [...new Set(routes.map((r) => r.id))];
     if (quiet && body().querySelector(".corridor-picker")) { $("#corridorQuery")?._rerender?.(); return; }
@@ -8360,17 +8240,16 @@
     const query = routes ? "" : $("#corridorQuery")?.value || "";
     const rs = corridorRoutes.map((id) => RBY[id]).filter(Boolean).sort((a, b) =>
       a.label.localeCompare(b.label, undefined, { numeric: true }) || tagOrder(a, b));
-    setView(`<div class="corridor-picker"><h2 class="view-title">Choose a route</h2>
-      <p class="hint">${nWord(rs.length, "route")} here. Choose a route to follow its full path.</p>
+    setView(`<div class="corridor-picker"><h2 class="view-title">${nWord(rs.length, "route")} on this street</h2>
       <label class="corridor-filter"><span class="sr-only">Filter routes here</span><input id="corridorQuery" type="search" placeholder="Route number or destination" autocomplete="off"></label>
       <p class="corridor-count" id="corridorCount" aria-live="polite"></p><div id="corridorList"></div></div>`);
-    setPanelShell("corridor", "Choose a route", () => { focusOff(); clearSelection({ push: false }); });
+    setPanelShell("corridor", nWord(rs.length, "route"), () => { focusOff(); clearSelection({ push: false }); });
     const input = $("#corridorQuery"); input.value = query;
     const vo = viewOpts();
     const render = () => {
       const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const matching = rs.filter((r) => words.every((w) => `${r.label} ${routeTitle(r)} ${r.name} ${r.agency || ""}`.toLowerCase().includes(w)));
-      $("#corridorCount").textContent = words.length ? `${matching.length} of ${rs.length} routes` : "All routes here";
+      $("#corridorCount").textContent = words.length ? `${matching.length} of ${rs.length} routes` : "";
       $("#corridorList").innerHTML = matching.length ? routeRows(matching) : '<p class="hint">No matching routes.</p>';
       for (const b of $("#corridorList").querySelectorAll("[data-route]")) {
         b.addEventListener("click", () => { focusOff(); selectRoute(b.dataset.route, { fit: true }); }, vo); previewOnHover(b);
@@ -8380,9 +8259,10 @@
     input.addEventListener("input", () => { focusOff(); render(); }, vo); render();
     if (!quiet) openSheet("half");
   }
-  function stopPanelDepsHTML(s, keys, stopIds) {
+  // `near` (the Near me list): only the grouped lines, soonest first, and no horizon
+  function stopPanelDepsHTML(s, keys, stopIds, near = 0) {
     const isMulti = s.kind !== "stop" || (s.stops && s.stops.length > 1) || (s.routes && s.routes.length > 1);
-    if (!isMulti) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
+    if (!isMulti && !near) return depRowsHTML(keys, stopIds, { mode: "panel", limit: 8, stopObj: s });
     const now = pacificNow();
     const stopClosed = stopIsSuspended(s);
     if (stopClosed) return `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
@@ -8390,7 +8270,8 @@
     const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
     const status = liveStopStatus(openIds);
     const live = liveDepartures(openIds, 36) || [];
-    const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms) || [];
+    const sched = nextDepartures(keys, 45, near ? undefined : 7200, now, closedPlatforms) || [];
+    if (near && !live.length && !sched.length) return "";
     if (!live.length && !sched.length) {
       if (!SCHED && !live.length) return "";
       const over = stopTimetableOver(stopIds);
@@ -8406,26 +8287,30 @@
       const arr = groups.get(gKey).items;
       if (arr.length < 3) arr.push(d);
     }
-    const sortedGroups = [...groups.values()].sort((a, b) => tagOrder(a.r, b.r) || a.dest.localeCompare(b.dest));
+    const sortedGroups = near ? [...groups.values()].slice(0, near) : [...groups.values()].sort((a, b) => tagOrder(a.r, b.r) || a.dest.localeCompare(b.dest));
     // One group uses the plain list, including the later timetable trips.
-    if (sortedGroups.length === 1) return departureListHTML(merged, now, s.name, status, 8);
+    if (sortedGroups.length === 1 && !near) return departureListHTML(merged, now, s.name, status, 8);
+    // one line for each route and direction: the next departure large, the two after it beside it
     const groupsHTML = sortedGroups.map((g) => {
-      const rows = g.items.map((d) => {
+      const items = g.items.map((d) => {
         const dt = d.atMs ? new Date(d.atMs) : schedInstant(now, d.absSec ?? (now.secs + d.t));
-        const clock = d.clock || CLOCK.format(dt);
         const secsDay = d.secsOfDay != null ? d.secsOfDay : Math.round(pacificAt(dt).wallSecs / 60) * 60;
         const isCancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay, dt.getTime()));
         const isLive = !!d.live && !d.reverted && !isCancelled;
         const isEst = !isLive && !isCancelled && d.isTp === false;
-        const sourceText = isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin} min old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled";
-        const sourceCls = isCancelled ? "is-cancelled" : isLive ? (d.stale ? "is-stale" : "is-live") : isEst ? "is-est" : "is-sched";
-        const etaText = isCancelled ? "Cancelled" : depMinutes(d.t);
-        const bus = busNumber(d.vid);
-        const aria = `${routeTitle(d.r)}${g.dest ? ` to ${g.dest}` : ""}, ${sourceText}${isCancelled ? "" : `, ${clock} (${etaText})`}${bus ? `, vehicle ${bus}` : ""}`;
-        return `<div class="sc-row press${isCancelled ? " is-cancelled" : ""}" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(aria)}">${badgeHTML(d.r)}<span class="sc-main"><span class="sc-to">${esc(g.dest || routeTitle(d.r))}</span><span class="sc-meta"><span class="dep-src ${sourceCls}">${esc(sourceText)}</span> · <span class="num">${esc(clock)}</span>${bus ? ` · #${esc(bus)}` : ""}</span></span><span></span><span class="sc-t${isLive && !d.stale ? " is-live" : ""}${isCancelled ? " is-cancelled" : ""} num">${isLive && !d.stale ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}${esc(etaText)}</span></div>`;
-      }).join("");
-      return `<div class="dep-group"><div class="dep-group-head">${badgeHTML(g.r, "sm")}<span>${esc(g.dest ? `${routeTitle(g.r)} · To ${g.dest}` : routeTitle(g.r))}</span></div><div class="sc-next">${rows}</div></div>`;
+        return { clock: d.clock || CLOCK.format(dt), isCancelled, fresh: isLive && !d.stale, eta: isCancelled ? "Cancelled" : depMinutes(d.t), bus: busNumber(d.vid),
+          source: isCancelled ? "Cancelled" : (isLive && d.stale) ? `Live (${d.ageMin} min old)` : isLive ? "Live prediction" : isEst ? "Estimated" : "Scheduled",
+          cls: isCancelled ? "is-cancelled" : isLive ? (d.stale ? "is-stale" : "is-live") : isEst ? "is-est" : "is-sched" };
+      });
+      const lead = items.find((x) => !x.isCancelled) || items[0];
+      const say = (x) => `${x.source}${x.isCancelled ? ` ${x.clock}` : `, ${x.clock} (${x.eta})`}${x.bus ? `, vehicle ${x.bus}` : ""}`;
+      const cell = (x) => `<span class="sc-row dep-${x === lead ? "next" : "later"}${x.isCancelled ? " is-cancelled" : ""}${x.fresh ? " is-live" : ""}" title="${esc(say(x))}">${x === lead && x.fresh ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 12)}</span>` : ""}<span class="dep-eta num">${esc(x.isCancelled && x !== lead ? x.clock : x.eta)}</span></span>`;
+      return `<button type="button" class="dep-group press" data-route="${esc(g.r.id)}" data-to="${esc(g.dest)}" aria-label="${esc(`${routeTitle(g.r)}${g.dest ? ` to ${g.dest}` : ""}: ${items.map(say).join("; ")}`)}">
+        ${badgeHTML(g.r)}<span class="dep-group-head">${esc(g.dest || routeTitle(g.r))}</span>${cell(lead)}
+        <span class="dep-meta"><span class="dep-src ${lead.cls}">${esc(lead.source)}</span> · <span class="num">${esc(lead.clock)}</span>${lead.bus ? ` · #${esc(lead.bus)}` : ""}</span>
+        ${items.length > 1 ? `<span class="dep-laters">${items.filter((x) => x !== lead).map(cell).join("")}</span>` : ""}</button>`;
     }).join("");
+    if (near) return groupsHTML + (groups.size > near ? `<div class="sc-foot">${nWord(groups.size - near, "more route")} at this stop</div>` : "");
     return `${groupsHTML}<div class="sc-foot">${esc(liveStatusLineHTML(status))}</div>`;
   }
   function stopPanelRouteIds(s) {
@@ -8489,24 +8374,16 @@
         panelView = "home";
         clearSelection({ push: false });
       }
-    });
-    let html = `<div class="hero stop-hero press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Highlight stop on map">${glyphHtml}<div><h2>${esc(cleanName)}${bayBadge}</h2><p>${esc(kind)}</p></div></div>
-      ${elevatorHTML}
-      <div class="card-actions">
-        <button type="button" class="action-btn fav-btn press${fav ? " is-fav" : ""}" id="stopFavBtn" data-fav-stop="${esc(s.id)}" aria-label="${fav ? "Remove from saved" : "Save stop"}">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-          <span>${fav ? "Saved" : "Save"}</span>
-        </button>
-        <button type="button" class="action-btn share-btn press" id="stopShareBtn" aria-label="Share stop link">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-          <span>Share</span>
-        </button>
-      </div>
+    }, backLabel());
+    $("#taskHeadActions").innerHTML = pageActionsHTML("stop", s.id, fav);
+    let html = `<div class="hero stop-hero press" data-stop="${esc(s.id)}" role="button" tabindex="0" title="Show on the map">${glyphHtml}<div><h2>${esc(cleanName)}${bayBadge}</h2><p>${esc(kind)}</p></div></div>
       ${suspBanner}
       <div id="stopAlerts"></div>${showFerryInfo(ferryTerminalIds(s))}
       <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps" aria-live="polite">${stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`}</div>
+      ${elevatorHTML}
       ${directionsHTML(s.lat, s.lon, s.name)}
-      <h3 class="section">${rs.length} route${rs.length === 1 ? "" : "s"} stop here</h3>${routeRows(rs)}`;
+      ${rs.length > 1 ? `<details class="stop-routes"><summary><span class="section">${rs.length} routes stop here</span><span class="sc-badges" aria-hidden="true">${rs.slice(0, 12).map((r) => badgeHTML(r)).join("")}${rs.length > 12 ? `<span class="sc-more">+${rs.length - 12}</span>` : ""}</span></summary>${routeRows(rs)}</details>`
+        : `<h3 class="section">${rs.length} route${rs.length === 1 ? " stops" : "s stop"} here</h3>${routeRows(rs)}`}`;
     if (s.kind !== "stop") {
       const near = nearbyStops(s, 250);
       const transfers = [...new Set(near.flatMap((x) => x.routes))].filter((id) => !routeIds.has(id)).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
@@ -8515,13 +8392,7 @@
     setView(html);
     const vo = viewOpts();
     $("#stopFavBtn")?.addEventListener("click", () => {
-      const isNow = toggleFav("stop", s.id);
-      const b = $("#stopFavBtn");
-      if (b) {
-        b.classList.toggle("is-fav", isNow);
-        b.querySelector("span").textContent = isNow ? "Saved" : "Save";
-        b.setAttribute("aria-label", isNow ? "Remove from saved" : "Save stop");
-      }
+      showFavState($("#stopFavBtn"), toggleFav("stop", s.id), "stop");
     }, vo);
     $("#stopShareBtn")?.addEventListener("click", () => {
       shareTarget({
@@ -8530,8 +8401,15 @@
         url: `${location.origin}${location.pathname}${stopLink("stop-" + s.id, s)}`
       });
     }, vo);
+    // the departures are drawn again as the timetable and the live answers arrive, so their box listens for them
+    const deps = $("#stopPanelDeps");
+    const openDep = (e) => { const b = e.target.closest("[data-route]"); if (b) selectRoute(b.dataset.route, { board: { stop: s.id, to: b.dataset.to } }); return b; };
+    deps.addEventListener("click", openDep, vo);
+    deps.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.matches("button")) { if (openDep(e)) e.preventDefault(); } }, vo);
+    deps.querySelectorAll("[data-route]").forEach((b) => previewOnHover(b));
     const bindStopsAndRoutes = (root = body()) => {
       for (const b of root.querySelectorAll("[data-route]")) {
+        if (deps.contains(b)) continue;
         b.addEventListener("click", () => selectRoute(b.dataset.route), vo);
         b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } }, vo);
         previewOnHover(b);
@@ -8554,8 +8432,7 @@
       if (sReq !== stopDepReqSeq || (selected?.type !== "stop" && selected?.type !== "station") || selected.id !== sId) return;
       const box = $("#stopPanelDeps");
       if (box) {
-        box.innerHTML = stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`;
-        bindStopsAndRoutes(box);
+        drawStopDeps(box, stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`);
       }
     });
     fillStopAlerts(s);
@@ -9179,6 +9056,8 @@
 
   function setupSearch() {
     const input = $("#q"), box = $("#results");
+    comboBox(box, [input]);
+    for (const el of [input, box]) el.addEventListener("focusout", (e) => { if (e.relatedTarget && e.relatedTarget !== input && !box.contains(e.relatedTarget)) { searchGen++; box.hidden = true; } });
 
     const rowHTML = (it, i, attr = "data-i") => {
       const isAct = attr === "data-i" && i === activeSearchIdx;
@@ -9265,7 +9144,7 @@
       input.blur();
       if (it.kind === "route") selectRoute(it.id);
       else if (it.kind === "guide") {
-        panelView = it.view;
+        pageBack = null;
         if (it.view === "legend") showLegendGuide();
         else if (it.view === "through-routes") showThroughRoutesGuide();
         openSheet("half");
@@ -9315,6 +9194,7 @@
     input.addEventListener("input", onSearchInput);
     input.addEventListener("focus", () => {
       openSheet("full");
+      if (input.dataset.quiet) return; // Escape just put the list away
       onSearchInput();
     });
     input.addEventListener("keydown", (e) => {
@@ -9328,7 +9208,7 @@
         box.querySelectorAll(".result[data-i]").forEach((el, i) => {
           const on = i === activeSearchIdx;
           el.classList.toggle("active", on);
-          if (on) el.setAttribute("aria-current", "true");
+          if (on) { el.setAttribute("aria-current", "true"); el.scrollIntoView({ block: "nearest" }); announce(el.textContent.replace(/\s+/g, " ").trim()); }
           else el.removeAttribute("aria-current");
         });
       } else if (e.key === "Enter") {
@@ -9356,6 +9236,8 @@
         searchGen++;
         if (!box.hidden) {
           box.hidden = true;
+          currentSearchResults = [];
+          activeSearchIdx = -1;
           e.preventDefault();
         } else {
           input.blur();
@@ -9482,7 +9364,7 @@
       if (!head || !isNarrow()) return;
       const hr = head.getBoundingClientRect(), pr = picker.getBoundingClientRect();
       if (pr.top < hr.top || pr.bottom > hr.bottom) {
-        try { picker.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { picker.scrollIntoView(true); }
+        try { picker.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" }); } catch (e) { picker.scrollIntoView(true); }
       }
     });
   }
@@ -11431,17 +11313,13 @@
       hideDirSuggestionsBox();
     }
     if (!dirOrigin || !dirDest) {
+      const trips = savedItems().trips;
       const html = `<div class="home-view">
-        <div class="planner-summary-card">
-          <div class="planner-summary-title">
-            <span>${poiIconSVG("map", 17)} Plan a transit trip</span>
-          </div>
-          ${dirOrigin ? `<p class="planner-sub" style="margin-bottom:6px"><strong>From:</strong> ${esc(dirOrigin.isLocation ? "Your location" : dirOrigin.name)}</p>` : ""}
-          ${dirDest ? `<p class="planner-sub" style="margin-bottom:6px"><strong>To:</strong> ${esc(dirDest.isLocation ? "Your location" : dirDest.name)}</p>` : ""}
-          <p class="planner-sub">${!dirOrigin ? "Choose a starting point in From above, or pick any spot on the map." : "Choose a destination in To above, or pick any spot on the map."}</p>
-        </div>
+        <p class="hint">${!dirOrigin ? "Choose where you're starting: type a place, use your location, or pick a spot on the map." : "Choose where you're going: type a place or pick a spot on the map."}</p>
+        ${trips.length ? `<h3 class="section">Saved trips</h3><ul class="group" role="list">${trips.map(renderFavTripRow).join("")}</ul>` : ""}
       </div>`;
       setView(html);
+      bindFavListEvents();
       return;
     }
 
@@ -11462,7 +11340,6 @@
         <div class="planner-summary-card" role="status">
           <div class="planner-summary-title">
             <span>No transit routes found</span>
-            <button class="planner-reverse-btn press" id="planEditBtn" type="button">Edit trip</button>
           </div>
           <p class="planner-sub">${lastPlanTooSoon && !lastPlanNoStops
             ? "No trip can get there by that time from now. Choose a later arrival time, or leave now to see the next trips."
@@ -11472,11 +11349,6 @@
         </div>
       </div>`;
       setView(html);
-      $("#planEditBtn")?.addEventListener("click", () => {
-        const dp = $("#dirPanel");
-        if (dp) { dp.classList.remove("is-collapsed"); }
-        $("#dirOrig")?.focus();
-      }, viewOpts());
       return;
     }
 
@@ -11532,23 +11404,13 @@
         descHtml = `${it.legs.length - 1} transfer${it.legs.length > 2 ? "s" : ""} · ${stops} total stops · ${modes.join(" + ")}`;
       }
 
+      const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "";
+      const gone = soonest && (soonest.type === "cancelled" || soonest.text === "Already left");
+      const what = !soonest || it.type === "walk" ? "" : `${soonest.routeLabel || vw}${gone ? "" : " leaves"} `;
       const soonestPillHtml = soonest ? `<span class="trip-soonest-pill${soonest.isLive ? " is-live" : ""}">
-        <span class="soonest-dot" aria-hidden="true"></span>
-        <span class="soonest-text">${esc(soonest.text)}${soonest.clock ? ` · ${esc(soonestClock(soonest))}` : ""}</span>
+        ${soonest.isLive ? `<span class="rd-live-waves" aria-hidden="true">${poiIconSVG("signal", 11)}</span>` : ""}
+        <span class="soonest-text">${esc(what)}<b>${esc(soonest.text)}</b>${soonest.clock ? ` · ${esc(soonestClock(soonest))}` : ""}</span>
       </span>` : "";
-
-      const vw = soonest && soonest.vehWord ? soonest.vehWord.charAt(0).toUpperCase() + soonest.vehWord.slice(1) : "It";
-      const footLabel = it.type === "walk"
-        ? "Walking departure:"
-        : `${esc(vw)}${(it.type === "transfer" || it.type === "multi") && soonest && soonest.routeLabel ? ` (${esc(soonest.routeLabel)})` : ""} ${soonest?.type === "cancelled" || soonest?.text === "Already left" ? "departure" : "leaves"}:`;
-      const footVal = it.type === "walk"
-        ? (soonest && soonest.text === "Leave by" ? `<b>Leave by ${esc(soonest.clock)}</b>` : `<b>Walk anytime</b>`)
-        : (soonest ? `<b>${esc(soonest.text)}</b>${soonest.clock ? ` (${esc(soonestClock(soonest))})` : ""}` : "");
-      const soonestFootHtml = soonest ? `<div class="trip-soonest-foot">
-        <span class="soonest-icon" aria-hidden="true">${poiIconSVG(soonest.isLive ? "live" : soonest.type === "walk" ? "walk" : "clock", 14)}</span>
-        <span class="soonest-foot-label">${footLabel}</span>
-        <span class="soonest-foot-val">${footVal}</span>
-      </div>` : "";
 
       const cardTitle = it.type === "walk" ? "Walk only" : (it.type === "direct" ? it.route.label : it.type === "multi" ? it.legs.map((leg) => leg.route.label).join(" to ") : `${it.r1.label} to ${it.r2.label}`);
       // "Leaving now": the card's big number is the trip itself (leave to arrive), so say so, and say
@@ -11577,16 +11439,14 @@
           <div class="trip-card-headline">
             <span class="trip-time" title="From leaving to arriving">${duration} min<span class="trip-time-unit"> trip</span></span>
             ${it.arrivalSec != null && it.type !== "walk" ? `<span class="trip-arrive">${esc(tripClock(it.planningTime, departSec))} → ${esc(tripClock(it.planningTime, it.arrivalSec))}${thereIn != null ? ` · there in ${thereIn} min` : ""}</span>` : ""}
-            ${soonestPillHtml}
           </div>
           ${!missed && !timesOf(grp).missed && (grp.tags || []).length ? `<span class="trip-tags">${(grp.tags.length >= 3 ? ["Best"] : grp.tags).map((t) => `<span class="trip-tag"${t === "Best" ? ' title="Fastest, fewest transfers and least walking"' : ""}>${esc(t)}</span>`).join("")}</span>` : ""}
         </div>
-        <div class="trip-ribbon">${badgeHtml}</div>
+        <div class="trip-ribbon">${badgeHtml}${soonestPillHtml}</div>
         ${missed ? `<div class="trip-desc"><b>${missedText}</b></div>` : ""}
         <div class="trip-desc">${descHtml}</div>
         </button>
         ${runsHtml}
-        ${soonestFootHtml}
       </div>`;
     }).join("");
 
@@ -11746,25 +11606,16 @@
     const isSaved = isFavTrip(dirOrigin, dirDest);
     const html = `
     <div class="home-view">
-      <div class="planner-summary-card">
-        <div class="planner-summary-title">
-          <span class="num">${curTimes.duration} min · ${currentItineraries.length} option${currentItineraries.length > 1 ? "s" : ""}</span>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <button class="planner-reverse-btn press" id="planEditBtn" type="button">Edit trip</button>
-            <button class="planner-fav-btn press${isSaved ? " is-fav" : ""}" id="planFavBtn" type="button" aria-pressed="${isSaved}">${poiIconSVG("star", 13)} ${isSaved ? "Saved" : "Save trip"}</button>
-          </div>
-        </div>
-        <p class="planner-sub">From ${esc(origTitle)} to ${esc(destTitle)} · ${esc(plannerTimeLabel(cur.planningTime))} (Seattle time)</p>
-      </div>
-      <h3 class="section">Trip options</h3>
+      <div class="map-key-head planner-head"><h2>${nWord(currentItineraries.length, "option")} <span class="muted">${esc(plannerTimeLabel(cur.planningTime))}, Seattle time</span></h2>
+        <button class="planner-fav-btn press${isSaved ? " is-fav" : ""}" id="planFavBtn" type="button" aria-pressed="${isSaved}">${poiIconSVG("star", 13)} ${isSaved ? "Saved" : "Save trip"}</button></div>
       ${cardsHtml}
-      <h3 class="section" style="margin-top:16px">Step-by-step</h3>
+      <h3 class="section">Steps</h3>
       <div class="planner-summary-card">
         ${curTimes.missed ? `<p class="planner-sub"><strong>${missedText}</strong></p>` : ""}
         ${stepsHtml}
       </div>
-      <div class="dir-actions" style="margin-top:14px">
-        <span class="dir-label" style="font-size:var(--fs-caption2)">Open in maps app</span>
+      <div class="dir-actions">
+        <span class="dir-label dir-label-sub">Open this trip in</span>
         <div class="dir-btns">
           <a class="dir-btn apple press" href="${appleUrl}" target="_blank" rel="noopener">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></svg>
@@ -11780,13 +11631,6 @@
 
     setView(html);
     setPanelShell("directions", "Trip planner", closeTripPlanner);
-    $("#planEditBtn")?.addEventListener("click", () => {
-      syncDirTimeControls();
-      updateDirInputs();
-      openSheet("full");
-      const target = $("#dirOrig") || $("#dirDest");
-      target?.focus();
-    });
     $("#planFavBtn")?.addEventListener("click", () => {
       const hadFocus = document.activeElement?.id === "planFavBtn";
       toggleFavTrip(dirOrigin, dirDest, cur);
@@ -11911,14 +11755,12 @@
     dirActiveField = f;
     hideDirSuggestionsBox();
     const banner = $("#dirPickBanner"), txt = $("#dirPickText");
-    const msg = f === "orig" ? "Tap anywhere on the map to set From (starting point)" : "Tap anywhere on the map to set To (destination)";
+    const msg = f === "orig" ? "Tap the map to choose where you start" : "Tap the map to choose where you're going";
     if (txt) txt.textContent = msg;
-    announce(msg);
+    announce(`${msg}, or move the map with the arrow keys and press Enter to take its middle`);
+    map.getCanvas().focus({ preventScroll: true });
     if (banner) banner.hidden = false;
-    $("#dirOrigPick")?.classList.toggle("is-active", f === "orig");
-    $("#dirDestPick")?.classList.toggle("is-active", f === "dest");
-    $("#dirOrigPick")?.setAttribute("aria-pressed", String(f === "orig"));
-    $("#dirDestPick")?.setAttribute("aria-pressed", String(f === "dest"));
+    $("#dirPanel").classList.add("is-picking"); // the sheet shrinks to the instruction and Cancel
     try { map.getCanvas().style.cursor = "crosshair"; } catch {}
     if (isNarrow()) openSheet("peek");
   }
@@ -11928,13 +11770,10 @@
     const banner = $("#dirPickBanner");
     const hadFocusInside = !!(banner && document.activeElement && banner.contains(document.activeElement));
     if (banner) banner.hidden = true;
-    $("#dirOrigPick")?.classList.remove("is-active");
-    $("#dirDestPick")?.classList.remove("is-active");
-    $("#dirOrigPick")?.setAttribute("aria-pressed", "false");
-    $("#dirDestPick")?.setAttribute("aria-pressed", "false");
+    $("#dirPanel").classList.remove("is-picking");
     try { map.getCanvas().style.cursor = ""; } catch {}
     if (!silent && was && isNarrow() && panelView === "directions") openSheet("half");
-    if (hadFocusInside && was) (was === "dest" ? $("#dirDestPick") : $("#dirOrigPick"))?.focus();
+    if (hadFocusInside && was) (was === "dest" ? $("#dirDest") : $("#dirOrig"))?.focus();
   }
 
   function openTripPlanner({ orig = null, dest = null }) {
@@ -12016,7 +11855,7 @@
     if (typeof clearPlaceMarker === "function") clearPlaceMarker();
     focusOff();
     setPanelShell("home", "");
-    showHome();
+    toMap();
   }
 
   // "Your current location" fills whichever end of the trip is being edited (the start by default)
@@ -12069,7 +11908,7 @@
       name: `Map location (${lngLat.lat.toFixed(4)}, ${lngLat.lng.toFixed(4)})`,
     };
     const target = mapPickField || dirActiveField;
-    if (target === "orig" || (!dirOrigin && dirDest)) {
+    if (target ? target === "orig" : !dirOrigin && dirDest) {
       dirOrigin = pt;
       showToast("From set from map");
     } else {
@@ -12213,6 +12052,26 @@
   let currentDirSuggestions = [];
   let activeDirSugIdx = -1;
 
+  // a list of suggestions under a text box: the box says whether it is open and which one the arrows are on
+  function comboBox(box, inputs) {
+    for (const inp of inputs) for (const [k, v] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-controls", box.id], ["aria-expanded", "false"]]) inp.setAttribute(k, v);
+    box.setAttribute("role", "listbox");
+    new MutationObserver(() => {
+      let on = "";
+      box.querySelectorAll(".result").forEach((el, i) => {
+        const act = el.classList.contains("active");
+        el.id = `${box.id}-${i}`;
+        el.setAttribute("role", "option");
+        el.setAttribute("aria-selected", String(act));
+        if (act) on = el.id;
+      });
+      for (const inp of inputs) {
+        const open = !box.hidden && (inputs.length === 1 || inp === document.activeElement);
+        inp.setAttribute("aria-expanded", String(open));
+        if (open && on) inp.setAttribute("aria-activedescendant", on); else inp.removeAttribute("aria-activedescendant");
+      }
+    }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  }
   function showDirSuggestionsBox() {
     const box = $("#dirSuggestions");
     if (box) box.hidden = false;
@@ -12282,7 +12141,8 @@
     dirEnterFor = null;
     const box = $("#dirSuggestions");
     if (!box) return;
-    const q = (query || "").trim();
+    const held = dirActiveField === "dest" ? dirDest : dirOrigin, words = (query || "").trim();
+    const q = held && words === (held.isLocation ? "Your location" : held.name) ? "" : words;
 
     const items = [];
 
@@ -12424,14 +12284,6 @@
     $("#dirClose")?.addEventListener("click", closeTripPlanner);
     $("#dirSwap")?.addEventListener("click", swapDirections);
     $("#dirOrigLoc")?.addEventListener("click", () => setOriginToCurrentLocation("orig"));
-    $("#dirOrigPick")?.addEventListener("click", () => {
-      if (mapPickField === "orig") cancelMapPick();
-      else startMapPick("orig");
-    });
-    $("#dirDestPick")?.addEventListener("click", () => {
-      if (mapPickField === "dest") cancelMapPick();
-      else startMapPick("dest");
-    });
     $("#dirPickCancel")?.addEventListener("click", () => cancelMapPick());
     for (const button of document.querySelectorAll("[data-plan-time]")) {
       button.addEventListener("click", () => {
@@ -12514,6 +12366,7 @@
       input.addEventListener("focus", () => {
         dirActiveField = field;
         openSheet("full");
+        input.select(); // typing replaces the place that is there
         renderDirSuggestions(input.value);
       });
       input.addEventListener("blur", () => {
@@ -12569,6 +12422,7 @@
     bindDirFieldInput($("#dirDest"), "dest", "#dirDestClear");
 
     const dirSugBox = $("#dirSuggestions");
+    if (dirSugBox) comboBox(dirSugBox, [$("#dirOrig"), $("#dirDest")]);
     dirSugBox?.addEventListener("click", (e) => {
       const b = e.target.closest("[data-sug-idx]");
       if (!b) return;
@@ -12642,7 +12496,23 @@
   let bikeFacilityFilter = null;
   const TRAIL_CAT_LAYERS = Object.fromEntries(Object.entries(BIKE_FILTERS).map(([key, ks]) => [key, [...ks.map(bikeLayerOf), "trail-labels"]]));
   const BIKE_HL_LAYERS = ["bike-hl-glow", "bike-hl-case", "bike-hl"];
+  // what the map is narrowed to, on the map itself, with one tap to clear it
+  function updateOnlyPill() {
+    const pill = $("#onlyPill");
+    if (!pill) return;
+    const f = SPECIAL_FILTERS.find((x) => x.key === specialFilter), fam = bikeFacilityFilter && enabled.has("trails");
+    const kind = fam && (bikeFacilityFilter.startsWith("fam:") ? BIKE_FAMS.find((F) => "fam:" + F.f === bikeFacilityFilter)?.name : BIKE_BY[bikeFacilityFilter]?.name);
+    const text = f ? `Only ${f.key === "favs" ? "saved" : f.label} routes`.replace(/ routes routes$/i, " routes") : kind ? `Bike lines: ${kind}` : "";
+    pill.hidden = !text;
+    $("#onlyPillText").textContent = text;
+    pill.setAttribute("aria-label", `${text}. Clear`);
+  }
   function applyLayerToggles() {
+    updateOnlyPill();
+    const hudToggle = $("#hudLiveToggle");
+    if (hudToggle) hudToggle.checked = enabled.has("live");
+    const favToggle = $("#toggleFavFilter");
+    if (favToggle) favToggle.checked = specialFilter === "favs";
     if (!map) return;
     const dartOn = enabled.has("dart") && specialFilter !== "snow";
     ["dart-fill", "dart-line", "dart-hl-fill", "dart-hl-casing", "dart-hl-line"].forEach((id) => {
@@ -12665,7 +12535,6 @@
     vis("live", ["veh-dir", "veh-icon", "veh-label"]);
     if (enabled.has("live")) startLive(); else stopLive();
     if (map.getSource("stations")) refreshStations();
-    renderFilterBar();
     rebuild();
   }
 
@@ -13451,7 +13320,7 @@
     map.on("click", (e) => {
       tipHide(true);
       closePopup(); showLens(null);
-      if (mapPickField || dirActiveField) {
+      if (panelView === "directions" && (mapPickField || dirActiveField)) {
         handleMapClickForDirections(e.lngLat);
         return;
       }
@@ -13589,20 +13458,21 @@
       el.click();
     });
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && mapPickField && panelView === "directions" && e.target === map.getCanvas()) { e.preventDefault(); handleMapClickForDirections(map.getCenter()); return; }
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (!$("#dirCustomPicker")?.hidden) { closeCustomDatePicker(); e.preventDefault(); return; }
       if (mapPickField) { cancelMapPick(); e.preventDefault(); return; }
       const rBox = $("#results");
-      if (rBox && !rBox.hidden) { rBox.hidden = true; $("#q")?.focus(); e.preventDefault(); return; }
+      if (rBox && !rBox.hidden) { const q = $("#q"); rBox.hidden = true; q.dataset.quiet = "1"; q.focus(); delete q.dataset.quiet; e.preventDefault(); return; }
       const dsBox = $("#dirSuggestions");
       if (dsBox && !dsBox.hidden) { hideDirSuggestionsBox(); e.preventDefault(); return; }
       if (e.target.closest("input, textarea, select")) return;
       if (!$("#tip").hidden && tipLive) { tipHide(true); focusOff(); return; }
       if (popup) closePopup(true);
+      // the trip planner closes as a whole: fields, trip line and pins with it
+      else if (panelView === "directions") closeTripPlanner();
       else if (selected) clearSelection();
       else if (trailHlCat != null) setTrailSelection(null);
-      // the trip planner closes as a whole: fields, trip line and pins with it
-      else if (!$("#dirPanel").hidden) closeTripPlanner();
       else if (panelView !== "home") closeAllToHome();
     });
   }
@@ -13821,7 +13691,6 @@
   // to fade 60 ms after the pointer left the line, so it could never be reached (Nov 28).
   let tipReach = null, tipRest = 0;
   const tipPos = { x: 0, y: 0, tx: 0, ty: 0, on: false };
-  const calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function clearTipLive() {
     clearTimeout(tipRestore); clearTimeout(tipRest);
     tipLive = false; tipLiveFeat = null; tipGroup = null; tipBaseRoutes = null; tipClick = null;
@@ -14181,13 +14050,13 @@
 
   // keyboard focus in a sideways-scrolling row of chips: bring the chip into view, clear of the fades
   document.addEventListener("focusin", (e) => {
-    const chip = e.target.closest && e.target.closest(".filter-bar > *, .bike-filter-pills > *, .cal-presets > *, .cal-quick-times > *");
+    const chip = e.target.closest && e.target.closest(".bike-filter-pills > *, .cal-presets > *, .cal-quick-times > *");
     if (chip && chip.matches(":focus-visible")) chip.scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm() ? "auto" : "smooth" });
   });
 
   function setupOfflineNotice() {
     const refreshActiveView = () => {
-      if (panelView === "home" && !selected) showHome(true);
+      if (panelView === "home" && !selected) holdFocus(() => showHome(true));
       else if (selected?.type === "route" && activeRouteObj && typeof refreshRouteDeparturesCard === "function") {
         refreshRouteDeparturesCard(activeRouteObj, true);
       } else if (selected?.type === "stop" && stopIndex[selected.id]) {
@@ -14195,8 +14064,7 @@
         const box = $("#stopPanelDeps");
         if (box) {
           const keys = [...new Set([s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))])];
-          const stopIds = stopIdsOf(s);
-          box.innerHTML = stopPanelDepsHTML(s, keys, stopIds) || box.innerHTML;
+          drawStopDeps(box, stopPanelDepsHTML(s, keys, stopIdsOf(s)) || box.innerHTML);
         }
       }
     };
@@ -14454,8 +14322,30 @@
 
   // ---------------------------------------------------------------- page chrome
   // ---------------------------------------------------------------- nearby departures & live hud
-  function showNearbyDepartures(lng, lat) {
+  // Near me asks for the position once. Without one (refused, off, or none in time) it lists the stops
+  // around the middle of the map, and says so.
+  let nearSeq = 0, nearFrom = "you";
+  function openNearby(centre = false) {
+    const seq = ++nearSeq, c = map.getCenter();
+    lastNearbyStops = null;
+    if (centre) return showNearbyDepartures(c.lng, c.lat, "map");
+    if (userCoords) return showNearbyDepartures(userCoords.lng, userCoords.lat);
+    if (!navigator.geolocation) return showNearbyDepartures(c.lng, c.lat, "off");
+    setView(`<div class="view-head"><h2 class="view-title">Near me</h2></div><p class="hint" role="status">Finding your location…</p><button type="button" class="text-btn" id="nearCentre">Use the middle of the map instead</button>`);
+    setPanelShell("nearby", nearTitle(), toMap);
+    $("#nearCentre").addEventListener("click", () => openNearby(true), viewOpts());
+    const done = (lng, lat, from) => { if (seq === nearSeq && panelView === "nearby") showNearbyDepartures(lng, lat, from); };
+    navigator.geolocation.getCurrentPosition((pos) => done(pos.coords.longitude, pos.coords.latitude, "you"),
+      () => { const m = map.getCenter(); done(m.lng, m.lat, "off"); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+  }
+  const nearTitle = () => (nearFrom === "you" ? "Near me" : "Near map center");
+  const nearHeadHTML = () => `<div class="view-head"><h2 class="view-title">${nearTitle()}</h2></div>
+      ${nearFrom === "off" ? `<p class="hint" role="status">Your location isn't available, so these are the stops around the middle of the map.</p>` : ""}`;
+  const nearFootHTML = () => `<button type="button" class="text-btn near-switch" id="nearSwitch">${nearFrom === "you" ? "Use the middle of the map instead" : "Use my location"}</button>`;
+  const bindNear = () => $("#nearSwitch")?.addEventListener("click", () => openNearby(nearFrom === "you"), viewOpts());
+  function showNearbyDepartures(lng, lat, from = "you") {
     panelView = "nearby";
+    nearFrom = from;
     if (!STOPS) return;
     const allStops = [...(STOPS.stations || []), ...(STOPS.stops || []).filter((s) => !s.ext)];
     if (!allStops.length) return;
@@ -14469,18 +14359,26 @@
       return { s, dist };
     }).filter((x) => x.dist <= 1200).sort((a, b) => a.dist - b.dist);
 
-    const topStops = candidateStops.slice(0, 6);
+    // the nearest stops that each add a route or a direction: the next stop along the same line says nothing new
+    const seen = new Set(), topStops = [];
+    for (const x of candidateStops.slice(0, 40)) {
+      const keys = [x.s.key, ...(x.s.stops || []).map((id) => stopIndex[id]?.key)].filter(Boolean);
+      const lines = (nextDepartures(keys, 12) || []).map((d) => `${d.r.id}|${d.toName || placeName(d.to)}`);
+      if (lines.length && lines.every((k) => seen.has(k))) continue;
+      lines.forEach((k) => seen.add(k));
+      if (topStops.push(x) === 6) break;
+    }
     if (!topStops.length) {
-      setPanelShell("nearby", "Departures near you", () => { closeAllToHome(); openSheet("peek"); });
-      setView(`<div class="hero"><span class="stop-glyph big" aria-hidden="true"></span><div><h2>Departures near you</h2><p>No stops within 1.2 km</p></div></div>
-        <p class="hint">You may be outside the Seattle regional transit network. Pan to Seattle, Bellevue, Tacoma, or Everett to view routes.</p>`);
+      setPanelShell("nearby", nearTitle(), toMap);
+      setView(`${nearHeadHTML()}<p class="hint">No stops within 1.2 km. ${from === "you" ? "This map covers Bellingham to Olympia." : "Move the map to a city or town and try again."}</p>${nearFootHTML()}`);
+      bindNear();
       openSheet("half");
       return;
     }
 
-    const stopIds = topStops.flatMap((x) => stopIdsOf(x.s));
+    const stopIds = topStops.flatMap((x) => stopIdsOf(x.s)), seq = nearSeq;
     ensureDepartures(stopIds, () => {
-      if (panelView === "nearby") renderNearbyDepartures(topStops, true);
+      if (panelView === "nearby" && seq === nearSeq) renderNearbyDepartures(topStops, true);
     });
     renderNearbyDepartures(topStops);
     openSheet("half");
@@ -14495,34 +14393,13 @@
       const rs = (s.routes || []).map((id) => RBY[id]).filter(Boolean).sort(tagOrder);
       const keys = [s.key, ...((s.stops || []).map((sid) => stopIndex[sid] && stopIndex[sid].key).filter(Boolean))];
       const sIds = stopIdsOf(s);
-      const closedPlatforms = closedPlatformsOf(s);
-      const live = liveDepartures(sIds.filter((id) => !closedPlatforms.has(id)), 3);
-      const sched = nextDepartures(keys, 3, undefined, undefined, closedPlatforms);
-      const list = (live && live.length) ? live : (sched && sched.length) ? sched : [];
-
       const bayMatch = s.name.match(/\bBay\s+([A-Z0-9]+)\b/i);
       const bayBadge = bayMatch ? `<span class="bay-pill">Bay ${esc(bayMatch[1])}</span>` : "";
       const cleanName = s.name.replace(/\s*-\s*Bay\s+[A-Z0-9]+/i, "").trim();
 
-      let depsHTML = "";
-      // no bus stops at a closed stop, whatever the timetable or the live feed lists for it
-      // (a station counts as closed only when every platform is; one closed platform drops out above)
-      if (stopState(s) === "closed") {
-        depsHTML = `<div class="sc-closed-note">Stop temporarily closed — check alerts before boarding.</div>`;
-      } else if (list.length) {
-        depsHTML = `<div class="nearby-deps">${list.map((d) => {
-          const to = d.live ? d.toName : d.toName || placeName(d.to);
-          const dot = d.live ? `<span class="sc-live" aria-hidden="true"></span>` : "";
-          // a trip the agency has cancelled, by its live feed or by a notice, gets no countdown
-          const secsDay = d.secsOfDay != null ? d.secsOfDay : d.atMs ? Math.round(pacificAt(new Date(d.atMs)).wallSecs / 60) * 60 : null;
-          const cancelled = !!d.cancelled || (!d.live && !!cancelledAt(d.r, s.name, secsDay, d.atMs));
-          const tText = cancelled ? "Cancelled" : d.t < 60 ? "Due now" : `${minsUntil(d.t)} min`;
-          return `<div class="nearby-dep-row press" data-route="${esc(d.r.id)}" role="button" tabindex="0" aria-label="${esc(routeTitle(d.r))}${to ? ` to ${esc(to)}` : ""}, ${esc(tText)}" title="Highlight route ${esc(shortLabel(d.r))}">
-            ${badgeHTML(d.r)}
-            <span class="nearby-headsign">${esc(to)}</span>
-            <span class="nearby-time${d.live && !cancelled ? " live" : ""}">${cancelled ? "" : dot}${esc(tText)}</span>
-          </div>`;
-        }).join("")}</div>`;
+      let depsHTML = stopPanelDepsHTML(s, keys, sIds, 4);
+      if (depsHTML) {
+        depsHTML = `<div class="nearby-deps">${depsHTML}</div>`;
       } else {
         depsHTML = `<div class="sc-badges">${rs.slice(0, 6).map((r) => `<span class="press" data-route="${esc(r.id)}" style="cursor:pointer" role="button" tabindex="0" aria-label="Show ${esc(routeTitle(r))} on the map" title="Highlight ${esc(shortLabel(r))}">${badgeHTML(r)}</span>`).join("")}</div>`;
       }
@@ -14530,33 +14407,29 @@
       return `<div class="nearby-card">
         <div class="nearby-card-head">
           <span class="nearby-stop-name press" data-stop="${esc(s.id)}" role="button" tabindex="0" aria-label="${esc(cleanName)}${bayBadge ? ` Bay ${esc(bayMatch[1])}` : ""} — show departures" title="Highlight stop on map">${esc(cleanName)}${bayBadge}</span>
-          <span class="nearby-dist">${poiIconSVG("walk", 13)} ${walkMin} min · ${m} m</span>
+          <span class="nearby-dist">${poiIconSVG("walk", 13)} ${walkMin} min</span>
         </div>
         ${depsHTML}
       </div>`;
     }).join("");
 
-    const ae = quiet && body().contains(document.activeElement) ? document.activeElement : null;
-    const focusSel = ae?.dataset?.stop ? `[data-stop="${CSS.escape(ae.dataset.stop)}"]`
-      : ae?.dataset?.route ? `[data-route="${CSS.escape(ae.dataset.route)}"]` : null;
-    setPanelShell("nearby", "Departures near you", () => { closeAllToHome(); openSheet("peek"); });
-    const html = `<div class="hero">
-        <span class="stop-glyph big" aria-hidden="true"></span>
-        <div><h2>Departures near you</h2><p>Closest transit stops</p></div>
-      </div>
+    setPanelShell("nearby", nearTitle(), toMap);
+    const top = quiet ? body().scrollTop : 0;
+    const draw = () => setView(`${nearHeadHTML()}
       <div class="nearby-list">${cards}</div>
-      <p class="foot">Live countdowns update automatically from agency tracking when available.</p>`;
-
-    setView(html);
-    if (focusSel) body().querySelector(focusSel)?.focus({ preventScroll: true });
+      ${nearFootHTML()}`);
+    if (quiet) holdFocus(draw); else draw();
+    if (top) body().scrollTop = top;
+    bindNear();
     for (const el of body().querySelectorAll("[data-stop]")) {
       el.addEventListener("click", () => selectStop(el.dataset.stop));
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
       previewStopOnHover(el);
     }
     for (const el of body().querySelectorAll("[data-route]")) {
-      el.addEventListener("click", () => selectRoute(el.dataset.route));
-      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
+      const stop = el.closest(".nearby-card").querySelector("[data-stop]").dataset.stop;
+      el.addEventListener("click", () => selectRoute(el.dataset.route, { board: { stop, to: el.dataset.to } }));
+      if (el.tagName !== "BUTTON") el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
       previewOnHover(el);
     }
   }
@@ -14609,9 +14482,12 @@
       }
     }
     const statOn = $("#statOnTime"), statDl = $("#statDelayed"), statLt = $("#statLate");
-    if (statOn) statOn.textContent = onTime ? `${onTime} on schedule (< 3 min)` : "Fleet active (< 3 min)";
-    if (statDl) statDl.textContent = delayed ? `${delayed} delayed (3–7 min)` : "0 delayed (3–7 min)";
-    if (statLt) statLt.textContent = late ? `${late} late (> 7 min)` : "0 major delay (> 7 min)";
+    const none = !(onTime + delayed + late);
+    const est = live.estCount || 0, note = $("#statEst");
+    if (statOn) statOn.textContent = none ? "No delay reports right now" : `${onTime} on time (under 3 min late)`;
+    for (const [el, text] of [[statDl, `${delayed} running 3 to 7 min late`], [statLt, `${late} more than 7 min late`]]) if (el) { el.textContent = text; el.parentElement.hidden = none; }
+    if (statOn) statOn.parentElement.querySelector(".stat-dot").hidden = none;
+    if (note) { note.hidden = !est; note.textContent = `${nWord(est, "vehicle")} in view placed by the timetable, drawn faded`; }
   }
 
   function updateLiveHud() {
@@ -14631,11 +14507,11 @@
     $("#liveHud")?.classList.toggle("est", mode === "est" || (liveCount === 0 && estCount > 0));
 
     if (mode === "est" || (liveCount === 0 && estCount > 0)) {
-      txt.textContent = count ? `${count} on timetable` : "Vehicles from timetable";
+      txt.textContent = count ? `${nWord(count, "vehicle")}, by timetable` : "No vehicles in view";
     } else if (liveCount > 0 && estCount > 0) {
-      txt.textContent = `${liveCount} live · ${estCount} estimated`;
+      txt.textContent = `${nWord(liveCount, "live vehicle")}`;
     } else if (liveCount > 0) {
-      txt.textContent = `${nWord(liveCount, "vehicle")} live`;
+      txt.textContent = nWord(liveCount, "live vehicle");
     } else {
       txt.textContent = "Live vehicles";
     }
@@ -14746,10 +14622,6 @@
         }
       }
     }
-
-    if (isInitial && panelView !== "nearby") {
-      showNearbyDepartures(lng, lat);
-    }
   }
 
   function setupLocate() {
@@ -14795,7 +14667,6 @@
         } else if (userCoords && map) {
           btn.classList.remove("locating");
           map.flyTo({ center: [userCoords.lng, userCoords.lat], zoom: Math.max(map.getZoom(), 15.5), duration: 800, essential: true });
-          showNearbyDepartures(userCoords.lng, userCoords.lat);
         }
       } else if (locateMode === "follow") {
         locateMode = "compass";
@@ -14825,49 +14696,34 @@
     setupSheet();
     $("#back")?.addEventListener("click", () => { if (onTaskBack) onTaskBack(); });
     $("#taskHomeBtn")?.addEventListener("click", closeAllToHome);
-    for (const btn of document.querySelectorAll("#panelToolsBar [data-tool]")) {
+    for (const btn of document.querySelectorAll("[data-tool]")) {
       btn.addEventListener("click", () => {
         const t = btn.dataset.tool;
-        // Clear the previous link so reloading won't reopen that page.
-        if (location.hash) setHash("", false);
-        if (t === "layers") { showLayers(); openSheet("half"); }
-        else if (t === "alerts") { showAlerts(); openSheet("half"); }
-        else if (t === "legend") { showLegendGuide(); openSheet("half"); }
-        else if (t === "about") { showAbout(); openSheet("half"); }
+        if (!map && t !== "saved") return; // still loading
+        if (t === "layers" && panelView === "layers") { (onTaskBack || toMap)(); return; }
+        openPage({ layers: () => showLayers(), alerts: () => showAlerts(), saved: () => showSaved(), nearby: () => openNearby() }[t]);
       });
     }
+    $("#onlyPill")?.addEventListener("click", () => {
+      if (specialFilter) setSpecialFilter(null);
+      else { bikeFacilityFilter = null; applyLayerToggles(); if (panelView === "layers") showLayers(true); }
+      $("#map canvas")?.focus({ preventScroll: true });
+    });
+    body().addEventListener("scroll", () => {
+      if (!BAR_TITLE.has(panelView)) $("#taskHead").classList.toggle("show-title", body().scrollTop > 48);
+    }, { passive: true });
     $("#zoomIn").addEventListener("click", () => map && map.zoomIn({ duration: 350 }));
     $("#zoomOut").addEventListener("click", () => map && map.zoomOut({ duration: 350 }));
     setupLocate();
     setupLiveHud();
     setupTripPlanner();
-    const tb = $("#themeBtn");
-    const label = () => {
-      const t = document.documentElement.getAttribute("data-theme") || "";
-      tb.setAttribute("aria-label", t ? `Appearance: ${t}. Change appearance` : "Appearance: automatic. Change appearance");
-      tb.title = t ? `Appearance: ${t}` : "Appearance: automatic";
-    };
+    // appearance is chosen under Layers, Display; "Auto" follows the device
     const saved = store.get("theme", "");
     if (saved && !document.documentElement.getAttribute("data-theme")) document.documentElement.setAttribute("data-theme", saved);
-    label();
-    tb.addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme") || "";
-      let next;
-      if (!cur) {
-        next = mq.matches ? "light" : "dark";
-      } else if (cur === (mq.matches ? "light" : "dark")) {
-        next = mq.matches ? "dark" : "light";
-      } else {
-        next = "";
-      }
-      if (next) document.documentElement.setAttribute("data-theme", next); else document.documentElement.removeAttribute("data-theme");
-      store.set("theme", next);
-      label();
-    });
-    mq.addEventListener("change", () => { label(); applyTheme(); });
-    new MutationObserver(() => { label(); applyTheme(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    mq.addEventListener("change", () => applyTheme());
+    new MutationObserver(() => applyTheme()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     window.addEventListener("hashchange", applyHash);
-    window.addEventListener("popstate", () => { if (appPushes > 0) appPushes--; applyHash(true); });
+    window.addEventListener("popstate", (e) => { appPushes = e.state?.n || 0; applyHash(true); });
     let warmPromise = null;
     // What a visit leaves behind for the next one without a network (the service worker serves it):
     // - the data, as one complete set named by window.ATLAS_DATA (build_site.py). The set is

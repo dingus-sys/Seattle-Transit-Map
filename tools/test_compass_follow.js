@@ -78,6 +78,8 @@ const START = [-122.335, 47.61];
     let { ctx, page } = await open(false);
     await compass(page);
 
+    await page.click('#toolNearBtn');
+    await page.waitForSelector('.nearby-card [data-route]', { timeout: 15000 });
     let want = [-122.335, 47.62];
     await page.evaluate((p) => window.__fix(p), want);
     let c = await eventually(page, at(want));
@@ -92,6 +94,7 @@ const START = [-122.335, 47.61];
     await eventually(page, (k) => facing(k, 90));
     await still(page);
     const lit = () => page.evaluate(() => window.__atlas.hoverState().key);
+    await page.mouse.move(640, 400); // off whatever row the pointer was left on
     await page.locator('.nearby-card [data-route]').first().hover();
     const before = await lit();
     await page.waitForTimeout(1500);

@@ -64,7 +64,7 @@ async function run() {
     await page.mouse.move(pt.x - 30, pt.y - 30);
     await page.mouse.move(pt.x, pt.y, { steps: 5 });
     await page.waitForTimeout(600);
-    await page.evaluate(() => document.querySelector('#themeBtn').click());
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
     await page.waitForTimeout(1200);
     const themed = await state();
     await page.mouse.move(200, 45, { steps: 4 });

@@ -36,8 +36,8 @@ const msOf = (clock) => { const [, h, m] = clock.match(/(\d+):(\d+)/); return NO
     await page.waitForSelector('.dep-group', { timeout: 60000 });
     await page.waitForTimeout(1500);
     return page.evaluate(() => [...document.querySelectorAll('.dep-group')].map((g) => ({
-      head: g.querySelector('.dep-group-head').textContent.replace(/\s+/g, ' ').trim(),
-      rows: [...g.querySelectorAll('.sc-row')].map((r) => r.textContent.match(/(Live prediction|Scheduled|Estimated)\D*(\d+:\d+ [AP]M)/).slice(1).join(' ')),
+      head: `Route ${g.querySelector('.badge').textContent.trim()} to ${g.querySelector('.dep-group-head').textContent.replace(/\s+/g, ' ').trim()}`,
+      rows: [...g.querySelectorAll('.sc-row')].map((r) => r.title.match(/(Live prediction|Scheduled|Estimated)\D*(\d+:\d+ [AP]M)/).slice(1).join(' ')),
     })).filter((g) => /Route 40 /.test(g.head)));
   };
   try {

@@ -23,6 +23,7 @@ const load = new Function('STOPS', 'location', 'RBY', `
     flyTo() {}, jumpTo(opts) { calls.push(opts.center); } };
   const rebuild = () => {}, applySelectionStyle = () => {}, showRouteStops = () => {};
   const highlightDartArea = () => {}, announce = () => {}, fitPadding = () => {};
+  let pageBack = null;
   const ribbons = null, routeTitle = (r) => r.id, renderLive = () => {};
   const showRoute = () => { panelView = 'route'; };
   const showStop = (s) => { panelView = 'stop'; calls.push(s.id); };
@@ -40,7 +41,7 @@ const load = new Function('STOPS', 'location', 'RBY', `
     let url;
     const $ = () => ({ addEventListener(event, click) { click(); } });
     const vo = {}, shareTarget = (target) => { url = target.url; };
-    ${cut('    $("#stopShareBtn")', '    const bindStopsAndRoutes =')}
+    ${cut('    $("#stopShareBtn")', '    // the departures are drawn again')}
     return url;
   }
   function back() {

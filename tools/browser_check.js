@@ -12,7 +12,7 @@
   const m = window.__map, a = window.__atlas;
   m.on('error', mapError);
   const idle = async () => { await wait(150); await a.idle(); await wait(100); };
-  const click = async (s) => { document.querySelector(s).click(); await idle(); };
+  const click = async (s) => { const el = document.querySelector(s); if (!el) throw new Error('nothing to click at ' + s); el.click(); await idle(); };
   const text = (s) => document.querySelector(s)?.textContent || '';
   const hash = (h) => { location.hash = h; window.dispatchEvent(new HashChangeEvent('hashchange')); };
   const route = async (id) => {
@@ -25,7 +25,7 @@
   hash(''); await idle();
   try {
     check('map finishes loading', document.querySelector('#loading').hidden);
-    check('eight primary filters', document.querySelectorAll('.fchip').length === 8);
+    check('map key: four groups, a switch for each kind', document.querySelectorAll('.key-group').length === 4 && document.querySelectorAll('.key-item').length >= 10);
     check('home keeps layer controls folded', !document.querySelector('.layer') && !!document.querySelector('#openLayers'));
     await click('#openLayers');
     check('all sixteen layers available', document.querySelectorAll('.layer').length === 16);
@@ -43,8 +43,8 @@
     check('search opens the route and share link', /Route 49/.test(text('.hero h2')) && location.hash === '#route-metro-49');
     check('selected route and stops render', m.getSource('sel')._data.features.length > 0 && m.getSource('selstops')._data.features.length > 5);
     check('route has schedule and stop list', document.querySelectorAll('table.sched tbody tr').length === 6 && document.querySelectorAll('#stoplist li').length > 10);
-    await click('.segmented button[data-i="1"]');
-    check('direction switches', document.querySelector('.segmented button[data-i="1"]').getAttribute('aria-selected') === 'true');
+    await click('.dir-tabs button[data-i="1"]');
+    check('direction switches', document.querySelector('.dir-tabs button[data-i="1"]').getAttribute('aria-selected') === 'true');
     await click('#stoplist button');
     if (document.querySelector('#rdAllDepsBtn')) await click('#rdAllDepsBtn');
     check('stop opens its serving routes', /stop here/i.test(text('.view')) || document.querySelectorAll('#scDeps .row, #scDeps [data-route], .nearby-card, .sc-sub, .sc-name').length > 0);
@@ -57,12 +57,12 @@
     }
     await route('wsf-seattle-bainbridge-island');
     check('ferry route has directions and stops', /Bainbridge/i.test(text('.hero')) && document.querySelectorAll('#stoplist li').length === 2, text('.hero p'));
-    check('direction labels avoid a repeated To', text('.segmented').trim().length > 0 && !/To To /.test(text('.segmented')));
+    check('direction labels avoid a repeated To', text('.dir-tabs').trim().length > 0 && !/To To /.test(text('.dir-tabs')));
     hash(''); await idle();
     check('clearing a shared link clears selection', !document.querySelector('.hero') && !m.getSource('sel')._data.features.length);
     hash('%E0%A4%A'); await idle();
     check('malformed links do not crash the app', errors.length === 0);
-    for (let i = 0; i < 3; i++) await click('#themeBtn');
+    for (const t of ['dark', 'light', '']) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); await idle(); }
     check('theme cycle keeps the map usable', a.lastFeats().length > 0);
     check('no horizontal overflow', document.documentElement.scrollWidth <= innerWidth + 1);
     check('no JavaScript exceptions', errors.length === 0, errors.join(' | '));

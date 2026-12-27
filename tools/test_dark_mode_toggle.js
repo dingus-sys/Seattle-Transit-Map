@@ -42,44 +42,17 @@ assert(applyThemeBody.includes("tripLayers(P, theme)"), "applyTheme must pass th
 
 console.log("PASS 2: applyTheme updates all layer categories with theme palette");
 
-// 3. Verify system-aware theme toggle button logic (#themeBtn)
-const themeBtnStart = appCode.indexOf("const tb = $(\"#themeBtn\");");
-assert(themeBtnStart !== -1, "#themeBtn setup must exist in web/app.js");
-const themeBtnSection = appCode.substring(themeBtnStart, themeBtnStart + 1200);
+// 3. The one appearance switch (Map key and layers, Display): Auto, Light or Dark, saved, and applied through the
+// same data-theme attribute the page watches
+const row = appCode.slice(appCode.indexOf("const SETTING_ROWS = ["), appCode.indexOf("const settingValue = "));
+for (const v of ['["", "Auto"]', '["light", "Light"]', '["dark", "Dark"]']) assert(row.includes(v), `Display must offer ${v}`);
+const bind = appCode.slice(appCode.indexOf("function bindDisplay("), appCode.indexOf("function bindDisplay(") + 1600);
+const pick = appCode.slice(appCode.indexOf("function pickTheme("), appCode.indexOf("function pickTheme(") + 300);
+assert(bind.includes("pickTheme(b.dataset.v)") && pick.includes('setAttribute("data-theme", v)') && pick.includes('removeAttribute("data-theme")'), "Light and Dark set data-theme, Auto removes it");
+assert(pick.includes('store.set("theme", v)'), "the choice must be saved");
+assert(!appCode.includes("themeBtn"), "the old round theme button is gone");
 
-assert(themeBtnSection.includes("next = mq.matches ? \"light\" : \"dark\""),
-  "#themeBtn must switch directly to light when OS is dark and appearance is auto");
-
-// Simulate the toggle cycle logic for both dark and light OS preferences
-function simulateToggle(mqMatches, startVal, steps) {
-  let cur = startVal;
-  const history = [cur];
-  for (let i = 0; i < steps; i++) {
-    let next;
-    if (!cur) {
-      next = mqMatches ? "light" : "dark";
-    } else if (cur === (mqMatches ? "light" : "dark")) {
-      next = mqMatches ? "dark" : "light";
-    } else {
-      next = "";
-    }
-    cur = next;
-    history.push(cur);
-  }
-  return history;
-}
-
-// OS Dark: Auto -> Light -> Dark -> Auto
-const darkOsCycle = simulateToggle(true, "", 3);
-assert.deepStrictEqual(darkOsCycle, ["", "light", "dark", ""],
-  "When OS is dark, clicking #themeBtn once must switch directly to light mode, then dark, then auto");
-
-// OS Light: Auto -> Dark -> Light -> Auto
-const lightOsCycle = simulateToggle(false, "", 3);
-assert.deepStrictEqual(lightOsCycle, ["", "dark", "light", ""],
-  "When OS is light, clicking #themeBtn once must switch directly to dark mode, then light, then auto");
-
-console.log("PASS 3: #themeBtn provides smart system-aware appearance cycling");
+console.log("PASS 3: one saved appearance setting: Auto, Light or Dark");
 
 // 4. Verify CSS background properties on #map and canvas
 assert(cssCode.includes("#map { position: fixed; inset: 0; background: var(--map); }"),
@@ -98,7 +71,7 @@ assert(initIdx !== -1 && letMapIdx !== -1 && initIdx < letMapIdx,
 // 6. Verify no platform emoji introduced
 const EMOJI_REGEX = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 assert(!EMOJI_REGEX.test(applyThemeBody), "No platform emoji in applyTheme");
-assert(!EMOJI_REGEX.test(themeBtnSection), "No platform emoji in themeBtn setup");
+assert(!EMOJI_REGEX.test(row + bind), "No platform emoji in the appearance setting");
 
 console.log("PASS 5 & 6: Startup theme ordering & zero platform emoji verified");
 

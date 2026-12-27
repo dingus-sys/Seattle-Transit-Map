@@ -13,25 +13,23 @@ const cut = (from, to) => {
 
 // One page load over the given localStorage contents.
 function load(saved) {
+  // the map key on the home page: one fake button for each kind or group the real mapKeyHTML draws
   const chips = new Map();
-  const bar = {
-    set innerHTML(html) {
-      chips.clear();
-      for (const m of html.matchAll(/<button[^>]*data-f="([^"]*)"([^>]*)aria-pressed="(\w+)"/g)) {
-        const chip = { dataset: { f: m[1], special: /data-special/.test(m[2]) ? '1' : undefined }, pressed: m[3] === 'true',
-          classList: { toggle() {} }, setAttribute(k, v) { if (k === 'aria-pressed') chip.pressed = v === 'true'; },
-          addEventListener(type, fn) { if (type === 'click') chip.click = fn; } };
-        chips.set(m[1], chip);
-      }
-    },
-    querySelectorAll: () => [...chips.values()],
+  const drawKey = (html) => {
+    chips.clear();
+    for (const m of html.matchAll(/<button type="button" class="key-(item|group)[^"]*" data-f="([^"]*)" aria-pressed="(\w+)"/g)) {
+      const chip = { dataset: { f: m[2] }, pressed: m[3] === 'true', classList: { contains: (c) => c === 'key-' + m[1] },
+        addEventListener(type, fn) { if (type === 'click') chip.click = fn; } };
+      chips.set(m[2], chip);
+    }
+    ctx.bindMapKey({});
   };
   // the Layers page: one fake row and checkbox for each switch the real showLayers draws
   const rows = new Map();
   let drawn = [];
   const view = {
     querySelector: () => null,
-    querySelectorAll: (sel) => (sel === '.layer' ? drawn : []),
+    querySelectorAll: (sel) => (sel === '.layer' ? drawn : sel === '.key-group, .key-item' ? [...chips.values()] : []),
   };
   const setView = (html) => {
     rows.clear();
@@ -45,25 +43,25 @@ function load(saved) {
   };
   const ctx = {
     localStorage: { getItem: (k) => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); } },
-    $: () => bar, esc: String, LINE: { light: {} }, FLEX: {}, theme: 'light',
+    $: () => null, esc: String, LINE: { light: {} }, FLEX: {}, theme: 'light',
     specialFilter: null, selected: null, panelView: 'home',
-    // the real applyLayerToggles redraws the chips; the map work is left out
-    applyLayerToggles() { ctx.renderFilterBar(); }, renderLive() {}, showHome() {}, refreshStations() {}, rebuild() {},
+    // showHome redraws the key; the map work is left out
+    applyLayerToggles() {}, renderLive() {}, showHome() { drawKey(ctx.mapKeyHTML()); }, document: { activeElement: null }, refreshStations() {}, rebuild() {},
     body: () => view, setView, setPanelShell() {}, viewOpts: () => ({}), bindReset() {}, resetViewAC() {},
     layersHead: () => '', swatch: () => '', liveStatusText: () => '', feedText: () => '',
-    settingValue: () => '', SETTING_ROWS: [], ROUTES: [], LINEIDX: {},
+    KEY_NAME: {}, SPECIAL_FILTERS: [], EYE_OFF: '', onlyChipsHTML: () => '', keySymbol: () => '', bikeSwatch: () => '', svcStats: () => null, svcFacts: () => [], bikeLegendCardHTML: () => '', updateLiveHud() {}, redrawLayersHead() {}, showLayers() {}, ROUTES: [], LINEIDX: {},
   };
   vm.createContext(ctx);
   vm.runInContext([
     cut('const store = {', 'const FONT ='),
     cut('const LAYER_GROUPS = [', '// Display settings'),
     cut('const enabled = new Set();', 'let selected = null;'),
-    cut('const FILTERS = [', '// Any row that scrolls sideways'),
-    cut('function renderFilterBar() {', '// Home is deliberately small'),
-    cut('function showLayers(quiet) {', '// The bike key: a row per kind'),
-    'renderFilterBar();',
+    cut('const filterMemory = ', '\n'),
+    cut('const KEY_GROUPS = [', '// Night Owl, Snow and Saved'),
+    cut('function layersTabHTML() {', '// The bike key: a row per kind'),
   ].join('\n'), ctx);
-  const openLayers = () => { ctx.showLayers(); if (!rows.has('pois')) throw new Error('SETUP_FAILURE Layers page has no points-of-interest switch'); };
+  ctx.showHome();
+  const openLayers = () => { setView(ctx.layersTabHTML()); ctx.bindLayerRows({}); if (!rows.has('pois')) throw new Error('SETUP_FAILURE Layers page has no points-of-interest switch'); };
   return {
     on: (name) => chips.get(name).pressed,
     tap: (name) => chips.get(name).click(),
@@ -78,14 +76,14 @@ try {
   // first visit: the rider turns the bike network off, then reloads
   let saved = {};
   let page = load(saved);
-  if (!page.on('Trails')) throw new Error('SETUP_FAILURE bike network is not on for a first visit');
-  page.tap('Trails');
-  if (page.on('Trails')) throw new Error('SETUP_FAILURE chip did not switch off');
-  if (load(saved).on('Trails')) throw new Error('BUG_REPRODUCED bike network switched off by the rider is back on after reload');
+  if (!page.on('trails')) throw new Error('SETUP_FAILURE bike network is not on for a first visit');
+  page.tap('trails');
+  if (page.on('trails')) throw new Error('SETUP_FAILURE chip did not switch off');
+  if (load(saved).on('trails')) throw new Error('BUG_REPRODUCED bike network switched off by the rider is back on after reload');
   // and on again
   page = load(saved);
-  page.tap('Trails');
-  if (!load(saved).on('Trails')) throw new Error('BUG_REPRODUCED bike network switched on again is off after reload');
+  page.tap('trails');
+  if (!load(saved).on('trails')) throw new Error('BUG_REPRODUCED bike network switched on again is off after reload');
 
   // points of interest: off on the Layers page stays off, on again stays on
   saved = {};
@@ -118,7 +116,7 @@ try {
   if (load(saved).on('Buses')) throw new Error('BUG_REPRODUCED buses switched off are back on after reload');
 
   // a list saved before bikes existed still gets the new bike layer
-  if (!load({ 'kctm:layers2': JSON.stringify(['link']) }).on('Trails')) throw new Error('BUG_REPRODUCED older saved list lost the default bike layer');
+  if (!load({ 'kctm:layers2': JSON.stringify(['link']) }).on('trails')) throw new Error('BUG_REPRODUCED older saved list lost the default bike layer');
   console.log('REGRESSION_PASS');
 } catch (e) {
   console.log(e.message.startsWith('BUG_REPRODUCED') || e.message.startsWith('SETUP_FAILURE') ? e.message : 'SETUP_FAILURE ' + e.stack);
