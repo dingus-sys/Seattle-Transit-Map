@@ -34,6 +34,14 @@ check('route ordering removes crossings without adding new ones', () => {
   assert(engine.strandStats.after <= engine.strandStats.before);
   assert(engine.strandStats.after <= 10, JSON.stringify(engine.strandStats));
 });
+check('the whole of a chosen route is laid out aside, and hover paths still read the view on screen', () => {
+  const selIdx = net.lines.indexOf('metro-44'), [x, y] = geom.toM(...net.edges.find((e) => e.l.includes(selIdx)).c[0]);
+  const p = { ...params(15), selIdx, view: [x - 400, y - 400, x + 400, y + 400] };
+  const part = engine.build(p).selFeats, before = JSON.stringify(engine.routePaths([selIdx]));
+  const whole = engine.wholeRoute(p), count = (fs) => fs.reduce((n, f) => n + f.geometry.coordinates.length, 0);
+  assert(count(part) > 0 && count(whole) > count(part), `${count(part)} of ${count(whole)}`);
+  assert.equal(JSON.stringify(engine.routePaths([selIdx])), before);
+});
 for (const z of [10, 12, 14, 16, 18]) check(`all routes draw with finite, usable geometry at zoom ${z}`, () => {
   const b = engine.build(params(z));
   assert(b.feats.length > 0);
