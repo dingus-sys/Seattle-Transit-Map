@@ -47,9 +47,10 @@ console.log("PASS 2: applyTheme updates all layer categories with theme palette"
 const row = appCode.slice(appCode.indexOf("const SETTING_ROWS = ["), appCode.indexOf("const settingValue = "));
 for (const v of ['["", "Auto"]', '["light", "Light"]', '["dark", "Dark"]']) assert(row.includes(v), `Display must offer ${v}`);
 const bind = appCode.slice(appCode.indexOf("function bindDisplay("), appCode.indexOf("function bindDisplay(") + 1600);
-assert(bind.includes('setAttribute("data-theme", b.dataset.v)') && bind.includes('removeAttribute("data-theme")'), "Light and Dark set data-theme, Auto removes it");
-assert(bind.includes('store.set("theme", b.dataset.v)'), "the choice must be saved");
-assert(!appCode.includes("themeBtn"), "one appearance switch, not two");
+const pick = appCode.slice(appCode.indexOf("function pickTheme("), appCode.indexOf("function pickTheme(") + 300);
+assert(bind.includes("pickTheme(b.dataset.v)") && pick.includes('setAttribute("data-theme", v)') && pick.includes('removeAttribute("data-theme")'), "Light and Dark set data-theme, Auto removes it");
+assert(pick.includes('store.set("theme", v)'), "the choice must be saved");
+assert(!appCode.includes("themeBtn"), "the old round theme button is gone");
 
 console.log("PASS 3: one saved appearance setting: Auto, Light or Dark");
 

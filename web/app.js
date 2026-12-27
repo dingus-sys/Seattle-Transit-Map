@@ -6139,6 +6139,10 @@
     if (p) p.dataset.view = view;
     const isHome = view === "home";
     const isDir = view === "directions";
+    if (!isDir && !$("#dirPanel")?.hidden) { // the planner is left, also by the browser's Back: nothing of its form stays open
+      if (mapPickField) cancelMapPick(true);
+      if (!$("#dirCustomPicker")?.hidden) closeCustomDatePicker();
+    }
     const hh = $("#homeHead"), th = $("#taskHead"), dp = $("#dirPanel");
     if (hh) hh.hidden = !isHome;
     if (th) th.hidden = isHome;
@@ -8149,7 +8153,7 @@
     return `<ul class="group" role="list">${rs.map((r) => `<li><button type="button" class="row route-row" data-route="${esc(r.id)}">${badgeHTML(r)}<span class="txt"><span class="name">${esc(routeTitle(r))}</span><span class="desc">${esc(r.name)}</span></span><span class="hw">${esc(freqText(r))}</span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join("")}</ul>`;
   }
   // the back button names where it goes: the street's list of routes, the page before, or the map
-  const cameByLink = /^#(route|stop|station)-/.test(location.hash);
+  const cameByLink = !appPushes && /^#(route|stop|station)-/.test(location.hash); // (a reload isn't a link)
   const backLabel = () => corridorRoutes.length ? "Routes" : appPushes > (cameByLink ? 0 : 1) ? "Back" : "Map";
   function showCorridor(routes = null, quiet = false) {
     if (routes) corridorRoutes = [...new Set(routes.map((r) => r.id))];
@@ -9121,6 +9125,7 @@
     input.addEventListener("input", onSearchInput);
     input.addEventListener("focus", () => {
       openSheet("full");
+      if (input.dataset.quiet) return; // Escape just put the list away
       onSearchInput();
     });
     input.addEventListener("keydown", (e) => {
@@ -13389,7 +13394,7 @@
       if (!$("#dirCustomPicker")?.hidden) { closeCustomDatePicker(); e.preventDefault(); return; }
       if (mapPickField) { cancelMapPick(); e.preventDefault(); return; }
       const rBox = $("#results");
-      if (rBox && !rBox.hidden) { rBox.hidden = true; $("#q")?.focus(); e.preventDefault(); return; }
+      if (rBox && !rBox.hidden) { const q = $("#q"); rBox.hidden = true; q.dataset.quiet = "1"; q.focus(); delete q.dataset.quiet; e.preventDefault(); return; }
       const dsBox = $("#dirSuggestions");
       if (dsBox && !dsBox.hidden) { hideDirSuggestionsBox(); e.preventDefault(); return; }
       if (e.target.closest("input, textarea, select")) return;
@@ -14625,7 +14630,7 @@
     for (const btn of document.querySelectorAll("[data-tool]")) {
       btn.addEventListener("click", () => {
         const t = btn.dataset.tool;
-        if (!map) return; // still loading
+        if (!map && t !== "saved") return; // still loading
         if (t === "layers" && panelView === "layers") { (onTaskBack || toMap)(); return; }
         openPage({ layers: () => showLayers(), alerts: () => showAlerts(), saved: () => showSaved(), nearby: () => openNearby() }[t]);
       });

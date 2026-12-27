@@ -49,7 +49,8 @@ const app = new Function('STOPS', 'ROUTES', 'STOPNAMES', 'SCHED', 'RBY', 'LINEID
   const directionsHTML = () => "", viewOpts = () => ({}), $ = (q) => (q === '#taskHeadActions' || q === '#stopPanelDeps' ? { addEventListener() {}, querySelectorAll: () => [], contains: () => false } : null), body = () => ({ querySelectorAll: () => [] });
   const ensureDepartures = () => {}, fillStopAlerts = () => {}, openSheet = () => {};
   let html, stopDepReqSeq = 0;
-  const corridorRoutes = [], appPushes = 0, pageActionsHTML = () => '';
+  var appPushes = 0;
+  const corridorRoutes = [], pageActionsHTML = () => '';
   const setView = (markup) => { html = markup; };
   ${cut('    for (const s of STOPS.stops) {\n      stopIndex', '    const P = BASE[theme];')}
   buildDepIndex();

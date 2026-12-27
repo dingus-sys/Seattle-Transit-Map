@@ -101,7 +101,7 @@ python3 tools/check_bikes.py [--corners]      # 14 checks: bikes.json matches ne
                                               #   every sharp corner listed with why in tools/bike_outliers.json,
                                               #   repaired ones must stay met), county trails not cut out
 node tools/test_offline_sw.js                 # 8 checks: after one visit, a reload with no network still draws the map
-node tools/test_pages_and_controls.js         # 48 checks: the map key and filters, Layers' tabs, near me, Back and the browser's
+node tools/test_pages_and_controls.js         # 49 checks: the map key and filters, Layers' tabs, near me, Back and the browser's
                                               #   Forward, focus going into a page and back, the planner on a phone,
                                               #   nothing covering anything at 320, 667x375 and 2560 px (one part: desktop,
                                               #   stops, phone or sizes)

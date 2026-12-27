@@ -160,6 +160,16 @@ const check = (name, ok, info = '') => { results.push(!!ok); console.log(`${ok ?
     await page.reload();
     await page.waitForFunction(() => document.getElementById('loading')?.hidden === true && window.__atlas?.sched(), null, { timeout: 60000 });
     await page.waitForSelector('.rd-origin-name', { timeout: 15000 });
+    await page.evaluate(() => document.querySelector('#panelBody [data-dir-orig-lat], #panelBody [data-dir-dest-lat]')?.click());
+    if (await view(page) !== 'directions') await page.evaluate(() => document.getElementById('planTripBtn').click());
+    await page.click('[data-plan-time="depart-at"]');
+    if (await page.$eval('#dirCustomPicker', (e) => e.hidden)) await page.click('#dirTimeTriggerBtn');
+    await page.waitForSelector('#dirCustomPicker:not([hidden])');
+    await page.evaluate(() => { location.hash = 'route-metro-40'; });
+    await page.waitForSelector('#routeFavBtn');
+    check('leaving the planner by the address closes its date picker', await page.evaluate(() => document.getElementById('dirCustomPicker').hidden && document.getElementById('panelBody').getBoundingClientRect().height > 100));
+    await page.goBack();
+    await page.waitForSelector('.rd-origin-name', { timeout: 15000 });
     await page.click('#back');
     await page.waitForSelector('.dep-group', { timeout: 15000 });
     check('and the route goes back to the stop, also after a reload', /James St/.test(await page.$eval('#panelBody h2', (e) => e.textContent)) && await page.$('.dep-group') !== null);
