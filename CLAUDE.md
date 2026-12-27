@@ -148,6 +148,8 @@ node tools/test_highlights.js                 # 20 checks (issues 35-38): a bike
                                               #   the rest fades alike, a snow label lights its route and moves the map to
                                               #   it and back, three people for how full, E Line stops on their own sides
 node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
+node tools/test_smooth_move.js                # 7 checks: a move asks no tiles for empty sources, the glass doesn't blur
+                                              #   while the map moves, stop dots are placed once after it
 node tools/test_stop_live_match.js             # 7 checks: live and timetable buses matched on a stop page, "Kent Station", late trains
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
@@ -288,6 +290,13 @@ inlines it all into one file for the artifact):
   hover path at once and flies right away. Simplified shapes and tag spacing use the
   quarter step `zs`. Native line layers are a fallback (`?noribbons`); `?noworker` tests main-page
   layout. The mesh uses its own VAO, transfers typed buffers, and releases superseded GPU buffers.
+- Smooth moves (Dec 27: "a bit slow when zooming out or on dense areas"). The user's browser is Zen
+  (Firefox), so measure there too; Chrome hid it. Blurring glass over a moving map held Zen to 27 fps, against
+  120 without: `glassWhileMoving` puts `map-moving` on <html> from a move's second frame until 180 ms
+  after it, and the glass goes dense instead (`--glass-moving`). New glass over the map must be in that CSS rule.
+  An empty GeoJSON source says so (`skipWhenEmpty`, MapLibre's `hasTile`), or its tiles are asked for at every zoom.
+  `refreshStops` waits for a layout on its way, and up close sends only the stops near the view. Vehicles redraw
+  as often as they visibly move (`vehicleStep`), not 15 times a second at every zoom.
 - Stop dots sit on the drawn lines from zoom 14.6 (`stopSnapper`/`refreshStops` in `app.js`; Dec 24: at
   their curb positions they floated beside the line). A stop snaps only to a line of its own routes, a
   bus stop to the line's edge on its side of the street; `stops.json` keeps the real positions.

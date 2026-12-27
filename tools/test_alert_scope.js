@@ -88,5 +88,13 @@ const words = [
 ];
 for (const [title, kind, label] of words) { const s = scopeOf(title, '', [{ route: 'x' }]); check(`"${title}"`, s.kind === kind && s.label === label, `${s.kind}, "${s.label}"`); }
 
+// a notice about one direction of a route does not suspend the route; about both, it does
+for (const [name, ents, kind, label] of [
+  ['one direction suspended', [{ route: 'x', dir: 1 }], 'segment', 'One direction suspended'],
+  ['two routes, one direction each', [{ route: 'x', dir: 1 }, { route: 'y', dir: 2 }], 'segment', 'One direction suspended'],
+  ['both directions suspended', [{ route: 'x', dir: 1 }, { route: 'x', dir: 2 }], 'route', 'Route suspended'],
+  ['one route whole, another one way', [{ route: 'x' }, { route: 'y', dir: 2 }], 'route', 'Route suspended'],
+]) { const s = alertScope(ents, 1, 'Route 1 suspended', ''); check(name, s.kind === kind && s.label === label, `${s.kind}, "${s.label}"`); }
+
 console.log(`${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

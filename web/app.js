@@ -2141,10 +2141,15 @@
         geometry: { type: "Point", coordinates: [s.lon, s.lat] } };
     }) };
   }
-  function stopsGeoJSON() {
+  // `near`: only the stops in and well around the view (1.5 views each way, more than one gesture
+  // covers): up close that is a few hundred dots to lay out after every move instead of all 12,500.
+  function stopsGeoJSON(near = false) {
     const anyCatOn = LAYERS.some((l) => enabled.has(l.key) && KEY_NAME[l.key]);
+    const b = near ? map.getBounds() : null, px = b && (b.getEast() - b.getWest()) * 1.5, py = b && (b.getNorth() - b.getSouth()) * 1.5;
+    const W = b && b.getWest() - px, E = b && b.getEast() + px, S = b && b.getSouth() - py, N = b && b.getNorth() + py;
     const list = STOPS.stops.filter((s) => {
       if (s.ext) return false;
+      if (b && (s.lon < W || s.lon > E || s.lat < S || s.lat > N)) return false;
       if (!s.routes) return true;
       if (!specialFilter && !anyCatOn) return false;
       return s.routes.some((id) => {
@@ -2162,7 +2167,7 @@
   // is beside the line (or a street over, where a one-way pair is drawn as one). A bus stop keeps
   // its side of the street, at the line's edge. Only stops in and around the view are worked out.
   const SNAP_STOPS_Z = 14.6; // the stop dots' own minimum zoom
-  let stopSnapIx = null, stopSnapFeats = null, stopSnapKey = "", stopSnapped = new Map();
+  let stopRawTimer = 0, stopSnapIx = null, stopSnapFeats = null, stopSnapKey = "", stopSnapped = new Map();
   function stopSnapper() {
     stopSnapped = new Map();
     if (!map || map.getZoom() < SNAP_STOPS_Z || !lastFeats.length) return null;
@@ -2187,16 +2192,63 @@
       return at;
     };
   }
+  // Over half the map's sources are empty at any time (the hovered route, the chosen one, a trip,
+  // snow routes...), and MapLibre still asked its workers for every tile of each, at every zoom level
+  // passed: 450 of the 870 tiles of one zoom out. An empty source now says it has no tiles. It
+  // changes its mind only when new data has reached the workers, so nothing blinks out early.
+  function skipWhenEmpty(src) {
+    if (!src || src.type !== "geojson") return;
+    const holds = (d) => !d || typeof d !== "object" || !Array.isArray(d.features) || d.features.length > 0;
+    let full = holds(src._data);
+    src.hasTile = () => full;
+    src.on("data", (e) => { if (e.sourceDataType === "content") full = holds(src._data); });
+  }
+  // The glass panels stop blurring the map behind them while it moves (html.map-moving in app.css).
+  // It starts at the second frame of a move, so a single jump doesn't touch them, and ends once
+  // nothing has moved for a moment, so a wheel turned notch by notch is one move.
+  function glassWhileMoving() {
+    const REST = 180, root = document.documentElement;
+    let last = -1e9, on = false;
+    const check = () => {
+      const left = map.isMoving() ? REST : REST - (performance.now() - last);
+      if (left > 0) { setTimeout(check, left); return; }
+      on = false;
+      root.classList.remove("map-moving");
+    };
+    map.on("move", () => {
+      const now = performance.now(), again = now - last < 500; // a slow phone's frames can be 200 ms apart
+      last = now;
+      if (on || !again) return;
+      on = true;
+      root.classList.add("map-moving");
+      setTimeout(check, REST);
+    });
+  }
   // after a new layout or a move: put the stop dots back on the lines
   function refreshStops() {
     const src = map && map.getSource("stops");
     if (!src || !STOPS) return;
+    clearTimeout(stopRawTimer);
+    // a new layout is on its way and calls this again when it is drawn: placing the dots on the
+    // old one first only stalled the end of the move (50 ms on a fast Mac, 190 ms on a phone)
+    if (inFlight || queued || needsRebuild) return;
     const z = map.getZoom(), c = map.getCenter();
     const key = z < SNAP_STOPS_Z ? "raw" : `${z.toFixed(2)}|${c.lng.toFixed(4)}|${c.lat.toFixed(4)}`;
     if (key === stopSnapKey && stopSnapFeats === lastFeats) return;
-    if (key === "raw" && stopSnapKey === "") return;
-    stopSnapKey = key === "raw" ? "" : key;
-    src.setData(stopsGeoJSON());
+    if (key === "raw") {
+      if (stopSnapKey === "") return;
+      // zoomed out the dots are hidden: every stop goes back for the next zoom in, once the map rests
+      const later = () => {
+        if (map.isMoving()) { stopRawTimer = setTimeout(later, 600); return; }
+        if (map.getZoom() >= SNAP_STOPS_Z) return;
+        stopSnapKey = "";
+        src.setData(stopsGeoJSON());
+      };
+      stopRawTimer = setTimeout(later, 600);
+      return;
+    }
+    stopSnapKey = key;
+    src.setData(stopsGeoJSON(true));
   }
   function maskGeoJSON() {
     const R = META.region;
@@ -2651,6 +2703,18 @@
   // The heading is read before the details: Dec 23, a line about car parks or a "modified schedule"
   // heading was filed under a word further down ("closed", "no service on Christmas Day").
   const EFFECT = { NO_SERVICE: 1, REDUCED: 2, DELAYS: 3, DETOUR: 4, MODIFIED: 6, STOP_MOVED: 9 };
+  // The routes a notice names as a whole: with no trip, stop or direction, or with both directions.
+  function wholeRouteKeys(ents) {
+    const dirs = new Map(), whole = new Set(), key = (e) => `${e.agency || ""}_${e.route}`;
+    for (const e of ents) {
+      if (!e.route || e.trip || e.stop) continue;
+      if (!e.dir) { whole.add(key(e)); continue; }
+      const d = dirs.get(key(e)) || new Set();
+      dirs.set(key(e), d.add(e.dir));
+      if (d.size > 1) whole.add(key(e));
+    }
+    return whole;
+  }
   function alertScope(ents, effect, title, desc) {
     ents = ents || [];
     const head = String(title || ""), text = `${head}\n${desc || ""}`;
@@ -2716,6 +2780,7 @@
     }
     // the whole route: the heading (or the feed's own effect) says so, not a line in the details
     if ((effect === EFFECT.NO_SERVICE || CANCEL.test(head)) && (routeOnly || !ents.length)) {
+      if (ents.length && !wholeRouteKeys(ents).size) return none("segment", "One direction suspended");
       const w = /\bfrom\s+(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s+(?:to|until)\s+(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)/i.exec(head);
       return none("route", w ? `No service ${w[1]} – ${w[2]}` : "Route suspended");
     }
@@ -2730,6 +2795,7 @@
     for (const a of raw) {
       const live = !a.periods.length || a.periods.some((q) => (!q.s || q.s <= now + 3600) && (!q.e || q.e >= now));
       if (!live) continue;
+      const whole = wholeRouteKeys(a.ents);
       const routes = new Set(), stops = new Set(), wholeRoutes = new Set(), pairs = new Map(); // pairs: stop → the routes named with it
       const selectors = new Map();
       let agencyWide = !a.ents.length;
@@ -2738,7 +2804,7 @@
         selectors.set(JSON.stringify([ag, e.route, e.dir, e.tripId, e.tripDate, e.tripTime]), e);
         if (e.agency && !e.route && !e.stop && !e.trip) agencyWide = true;
         // a notice naming a route AND a stop, a trip or a direction is about that part of it, not the whole route
-        if (e.route) { const r = RTMAP.get(`${ag}_${e.route}`); if (r) { routes.add(r.id); if (!e.trip && !e.stop && !e.dir) wholeRoutes.add(r.id); } }
+        if (e.route) { const r = RTMAP.get(`${ag}_${e.route}`); if (r) { routes.add(r.id); if (whole.has(`${e.agency || ""}_${e.route}`)) wholeRoutes.add(r.id); } }
         if (e.stop) {
           const id = LIVESTOP.own.get(`${ag}_${e.stop}`) || `${STOP_PREFIX[ag] || ag}-${e.stop}`;
           const r = e.route && RTMAP.get(`${ag}_${e.route}`);
@@ -3992,7 +4058,7 @@
     // vehicles thin out as you zoom out, more than the lines do: hundreds of markers would cover
     // the map. Trains, RapidRide and boats always; frequent buses from 11.5; the rest from 12.5.
     const z = map.getZoom();
-    const bounds = map.getBounds(), pad = (bounds.getNorth() - bounds.getSouth()) * 0.1;
+    const bounds = map.getBounds(), pad = (bounds.getNorth() - bounds.getSouth()) * (map.isMoving() ? 0.5 : 0.1);
     const nearView = (p) => p[0] >= bounds.getWest() - pad && p[0] <= bounds.getEast() + pad && p[1] >= bounds.getSouth() - pad && p[1] <= bounds.getNorth() + pad;
     const tier = Math.min(tierFor(z), z >= 12.5 ? 2 : z >= 11.5 ? 1 : 0);
     const feats = [], markerGrid = new Map(), spacing = 38;
@@ -4225,18 +4291,26 @@
     }
   }
   let liveAnimRaf = 0, lastAnimMs = 0, lastActiveTime = Date.now();
+  // How long until the vehicles are worth drawing again. Up close 15 times a second (enough for the
+  // eased glide); zoomed out a bus covers less than a pixel a second, so once per third of a pixel
+  // at 30 m/s is just as smooth (it was 15 times a second at every zoom, each one laid out in the
+  // workers and repainted under the glass). During a pan the camera gets the frames: the markers are
+  // anchored to the map, and `renderVehicles` draws a wider margin so none are missing at the edge.
+  function vehicleStep(now) {
+    if (map.isMoving()) return 320;
+    if (live.mode === "live") for (const v of live.vehicles.values()) if (v.leaving || (v.born && now - v.born < 600)) return 66; // a fade is under way
+    return Math.max(66, Math.min(500, 1000 * 0.33 * (MPP0 / 2 ** map.getZoom()) / 30));
+  }
   function animVehicles(now) {
     liveAnimRaf = 0;
     if (!enabled.has("live") || document.hidden || !map || !map.getSource("vehicles")) return;
     lastActiveTime = Date.now();
-    // ~15 fps normally (enough for the eased glide); while a pan or pinch is under way the camera gets the frame, so the
-    // markers refresh at ~8 fps (they are world-anchored, and settle fully on moveend)
     // Every redraw hands the map a new set of markers to lay out in its tile workers. While a zoom
     // is under way the markers (anchored to the map) wait: a vehicle moves a few metres in that
     // time, and the workers have the new zoom's streets, labels and lines to lay out first. Nor
     // is a new set handed over before the last one is on the map, so a slow device never builds
     // a queue of them (it was 15 a second, whatever the workers could keep up with).
-    if (now - lastAnimMs >= (map.isMoving() ? 120 : 66) && !map.isZooming() && map.isSourceLoaded("vehicles")) {
+    if (now - lastAnimMs >= vehicleStep(now) && !map.isZooming() && map.isSourceLoaded("vehicles")) {
       lastAnimMs = now;
       renderVehicles(now);
     }
@@ -5124,10 +5198,11 @@
   // Seattle", and "Downtown Seattle Ballard" in the timetable), so one name may begin the other; with
   // other words it is the same trip only at the same stop, since both ways can leave a station together.
   // A later trip goes by the agency's shorter name, so a stop has one group for it.
-  function withTimetable(live, sched) {
+  // `gone`: buses that have left; a timetable trip that left early is no departure to wait for.
+  function withTimetable(live, sched, gone = []) {
     const words = (s) => String(s || "").toLowerCase().replace(/^to\s+/, "").replace(/[^a-z0-9]+/g, " ").trim() + " ";
     const begins = (a, b) => { const x = words(a), y = words(b); return x === " " || y === " " || x.startsWith(y) || y.startsWith(x); };
-    const left = new Set(sched), open = new Set(live);
+    const left = new Set(sched), open = new Set([...live, ...gone]);
     for (const fits of [(l, s) => begins(l.toName, s.toName), (l, s) => l.stopKey && l.stopKey === s.stopKey]) {
       for (const l of open) {
         let best = null, gap = 120001;
@@ -5152,10 +5227,12 @@
     const closedPlatforms = closedPlatformsOf(stopObj);
     const openIds = stopIds.filter((id) => !closedPlatforms.has(id));
     const status = liveStopStatus(openIds);
-    const live = liveDepartures(openIds, opts.limit || 8);
+    const live = liveDepartures(openIds, 36);
     const sched = nextDepartures(keys, 45, 7200, now, closedPlatforms);
-    const useLive = !!(live && live.length);
-    const rawList = useLive ? live.map((d) => asTimetabled(d, sched || [])) : sched;
+    // the agency answers for the routes it tracks; the others keep their timetable departures (Dec 27:
+    // one live bus emptied the card of every route without one)
+    const useLive = !!(live && (live.length || live.gone.length));
+    const rawList = useLive ? withTimetable(live.map((d) => asTimetabled(d, sched || [])), sched || [], live.gone) : sched;
     if (!rawList) return "";
     if (stopClosed) {
       return `<div class="sc-closed-note" role="status" aria-live="polite">Stop temporarily closed — check alerts before boarding.</div>`;
@@ -8251,7 +8328,7 @@
       if (over) return `<div class="sc-foot">${esc(noTimetableText(over))}</div>`;
       return `<div class="sc-foot">No departures in the next 2 hours · ${esc(liveStatusLineHTML(status, "Published timetable"))}</div>`;
     }
-    const merged = withTimetable(live.map((d) => asTimetabled({ ...d, isTp: true }, sched)), sched);
+    const merged = withTimetable(live.map((d) => asTimetabled({ ...d, isTp: true }, sched)), sched, live.gone);
     const groups = new Map();
     for (const d of merged) {
       const dest = (d.toName || placeName(d.to) || "").replace(/^to\s+/i, "");
@@ -13285,6 +13362,7 @@
       if (locateMode === "compass" && currentHeading != null) map.transform.bearing = currentHeading;
       pointCone();
     });
+    glassWhileMoving();
     map.on("dragstart", () => {
       if (locateMode !== "idle") {
         locateMode = "idle";
@@ -14202,6 +14280,7 @@
       timetableTripTimes, planTransitTrip, planArriveBy, pacificAt, currentVehWord, sched: () => SCHED,
       idle: () => new Promise((res) => { if (!inFlight && !queued && !needsRebuild) res(); else idleWaiters.push(res); }),
     };
+    map.on("style.load", () => { for (const id of Object.keys(map.getStyle().sources)) skipWhenEmpty(map.getSource(id)); });
     map.touchZoomRotate.disableRotation();
     // A detail block that isn't there is expected (see TileGap): the base map stands in for it.
     // Every other map error still reaches the console, as it would with no listener.
