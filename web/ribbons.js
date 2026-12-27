@@ -92,6 +92,8 @@ const KCTMRibbons = (() => {
       return s;
     };
     const release = (slot) => { for (const b of slot?.batches || []) if (b.buffer) { gl.deleteBuffer(b.buffer); b.buffer = null; } };
+    const count = (name) => (slots.get(name)?.batches || []).reduce((a, b) => a + b.data.length / STRIDE, 0);
+    const drawn = () => [...slots].filter(([name]) => name !== "under" && name !== "selfar").map(([, slot]) => slot);
     const layer = {
       id: "route-ribbons", type: "custom", renderingMode: "2d",
       onAdd(m, context) {
@@ -102,17 +104,19 @@ const KCTMRibbons = (() => {
         const head = v2 ? "#version 300 es\n" : "";
         const attr = v2 ? "in" : "attribute", vo = v2 ? "out" : "varying", vi = v2 ? "in" : "varying";
         const vs = shader(gl.VERTEX_SHADER, `${head}precision highp float;
-          uniform mat4 u_matrix; uniform float u_pixels;
+          uniform mat4 u_matrix; uniform float u_pixels; uniform float u_wide;
           ${attr} vec2 a_pos; ${attr} vec2 a_extrude; ${attr} float a_side;
           ${attr} float a_half; ${attr} float a_distance; ${attr} vec3 a_color;
-          ${vo} float v_side; ${vo} float v_half; ${vo} float v_distance; ${vo} vec3 v_color;
-          void main() { gl_Position = u_matrix * vec4(a_pos + a_extrude, 0.0, 1.0);
-            v_side = a_side; v_half = a_half * u_pixels; v_distance = a_distance; v_color = a_color; }`);
+          ${vo} float v_side; ${vo} float v_half; ${vo} float v_distance; ${vo} vec3 v_color; ${vo} vec2 v_pos;
+          void main() { v_pos = a_pos; gl_Position = u_matrix * vec4(a_pos + a_extrude * u_wide, 0.0, 1.0);
+            v_side = a_side; v_half = a_half * u_pixels * u_wide; v_distance = a_distance; v_color = a_color; }`);
         const fs = shader(gl.FRAGMENT_SHADER, `${head}precision highp float;
-          uniform vec4 u_color; uniform float u_own; uniform float u_opacity; uniform float u_pattern; uniform float u_soft;
-          ${vi} float v_side; ${vi} float v_half; ${vi} float v_distance; ${vi} vec3 v_color;
+          uniform vec4 u_color; uniform float u_own; uniform float u_opacity; uniform float u_pattern; uniform float u_soft; uniform highp float u_wide;
+          ${vi} float v_side; ${vi} float v_half; ${vi} float v_distance; ${vi} vec3 v_color; ${vi} vec2 v_pos;
+          uniform vec4 u_hole;
           ${v2 ? "out vec4 fragColor;" : ""}
           void main() {
+            if (v_pos.x > u_hole.x && v_pos.x < u_hole.z && v_pos.y > u_hole.y && v_pos.y < u_hole.w) discard;
             float aa = min(1.0, 0.85 / max(0.1, v_half));
             float alpha = 1.0 - smoothstep(1.0 - max(aa, u_soft), 1.0, abs(v_side));
             if (u_pattern > 0.5) {
@@ -125,7 +129,7 @@ const KCTMRibbons = (() => {
               } else {
                 if (along > dash) discard;
                 if (u_pattern < 1.5) {
-                  float pixDist = 1.0 / max(0.1, 2.0 * v_half);
+                  float pixDist = u_wide / max(0.1, 2.0 * v_half); // the dashes keep the layout's lengths
                   float endDist = min(along, dash - along);
                   alpha *= smoothstep(0.0, pixDist, endDist);
                 }
@@ -139,7 +143,7 @@ const KCTMRibbons = (() => {
         gl.deleteShader(vs); gl.deleteShader(fs);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
         attribs = ["pos", "extrude", "side", "half", "distance", "color"].map((n) => gl.getAttribLocation(program, "a_" + n));
-        uniforms = Object.fromEntries(["matrix", "pixels", "color", "own", "opacity", "pattern", "soft"].map((n) => [n, gl.getUniformLocation(program, "u_" + n)]));
+        uniforms = Object.fromEntries(["matrix", "pixels", "color", "own", "opacity", "pattern", "soft", "wide", "hole"].map((n) => [n, gl.getUniformLocation(program, "u_" + n)]));
       },
       update(name, mesh) {
         const old = slots.get(name); if (gl) release(old);
@@ -159,13 +163,24 @@ const KCTMRibbons = (() => {
         if (gl.bindVertexArray) gl.bindVertexArray(vao); else vaoExt?.bindVertexArrayOES(vao);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST);
+        // Zooming out, the ribbons keep the width the next layout will give them instead of thinning to
+        // hairs with the map and snapping back when it settles. Dots, ties and centre lines stay as laid out.
+        const wide = Math.max(1, style.wide || 1);
         const hoverActive = (style.hover[0] || 0) > 0.05 || (style.hover[1] || 0) > 0.05;
-        for (const name of ["net", "sel", "hover", "hover2"]) {
+        // Drawn only where the view's own lines run out (`hole` is their area): "under", the whole network,
+        // and "selfar", the rest of the chosen route.
+        for (const name of ["under", "net", "selfar", "sel", "hover", "hover2"]) {
           const slot = slots.get(name); if (!slot) continue;
-          const opacity = name === "net" ? style.dim : name === "sel" ? (hoverActive ? Math.min(style.dim * 1.5, 0.45) : 1) : style.hover[name === "hover" ? 0 : 1];
+          const under = name === "under", net = under || name === "net", far = name === "selfar";
+          // on the graphics card before the gesture that needs it, not in its first frame
+          if (under) for (const b of slot.batches) if (!b.buffer) { b.buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer); gl.bufferData(gl.ARRAY_BUFFER, b.data, gl.STATIC_DRAW); }
+          if (under && !(style.hole && style.under) || far && !(style.hole && style.selected)) continue;
+          const hole = under || far ? style.hole : [1, 1, 0, 0], w = under ? style.under : wide;
+          gl.uniform4f(uniforms.hole, hole[0], hole[1], hole[2], hole[3]);
+          const opacity = net ? style.dim : far || name === "sel" ? (hoverActive ? Math.min(style.dim * 1.5, 0.45) : 1) : style.hover[name === "hover" ? 0 : 1];
           if (opacity < 0.001) continue;
           for (const b of slot.batches) {
-            if (name === "net" && style.selected && !["body", "dash"].includes(b.role)) continue;
+            if (net && style.selected && !["body", "dash"].includes(b.role)) continue;
             if (b.role === "shadow" && map.getZoom() < 11) continue;
             if (!b.buffer) { b.buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer); gl.bufferData(gl.ARRAY_BUFFER, b.data, gl.STATIC_DRAW); }
             else gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
@@ -175,6 +190,7 @@ const KCTMRibbons = (() => {
             gl.uniform4f(uniforms.color, ...color, 1); gl.uniform1f(uniforms.own, own ? 1 : 0);
             const alpha = b.role === "shadow" ? 0.12 : b.role === "glow" ? 0.28 : b.role === "shine" ? 0.4 * (b.stack ? 1 : style.stripe) : 1;
             gl.uniform1f(uniforms.opacity, opacity * alpha); gl.uniform1f(uniforms.pattern, b.pattern || 0);
+            gl.uniform1f(uniforms.wide, ["shadow", "glow", "case", "body", "dash"].includes(b.role) ? w : 1);
             gl.uniform1f(uniforms.soft, b.role === "shadow" || b.role === "glow" ? 0.9 : 0);
             gl.drawArrays(gl.TRIANGLES, 0, b.data.length / STRIDE);
           }
@@ -187,7 +203,8 @@ const KCTMRibbons = (() => {
         if (program) gl.deleteProgram(program); program = null;
         if (gl.deleteVertexArray) gl.deleteVertexArray(vao); else vaoExt?.deleteVertexArrayOES(vao);
       },
-      stats: () => ({ batches: [...slots.values()].reduce((n, s) => n + s.batches.length, 0), vertices: [...slots.values()].reduce((n, s) => n + s.batches.reduce((a, b) => a + b.data.length / STRIDE, 0), 0) }),
+      stats: () => ({ underVertices: count("under"), farVertices: count("selfar"),
+        batches: drawn().reduce((n, s) => n + s.batches.length, 0), vertices: drawn().reduce((n, s) => n + s.batches.reduce((a, b) => a + b.data.length / STRIDE, 0), 0) }),
     };
     return layer;
   }

@@ -1650,11 +1650,11 @@
   const drawStats = { requested: 0, applied: 0, deferred: 0 };
   let worker = null, engine = null, inFlight = null, queued = null, buildSeq = 0, appliedSeq = 0, lastBuildMs = 0, watchdog = 0;
   const idleWaiters = [];
-  function engineInit() {
+  function engineInit(bikes = true) {
     return { edges: NET.edges, lines: LINES.map((r) => ({ cat: dkey(r), rank: r._rank })), cat: CAT, gap: GAP,
       // each piece's map label is its own street's name: a network of one kind is one route across
       // many streets (Nov 28: every downtown protected lane was labelled "2nd Ave")
-      bikes: BIKES ? { pieces: BIKES.pieces, routes: BIKES.routes, labels: BIKES.pieces.map((pc) => { const pp = BIKES.props[pc.p] || {}; return pp.street || pp.name || ""; }) } : null };
+      bikes: BIKES && bikes ? { pieces: BIKES.pieces, routes: BIKES.routes, labels: BIKES.pieces.map((pc) => { const pp = BIKES.props[pc.p] || {}; return pp.street || pp.name || ""; }) } : null };
   }
   function runHere() {
     if (worker) { worker.terminate(); worker = null; }
@@ -1663,15 +1663,18 @@
     routeFlight = queuedRoute = null;
     if (!engine) engine = KCTMGeom.createEngine(engineInit());
   }
+  function newWorker() {
+    // the website loads geom.js as a file, which the worker reuses from the browser's cache;
+    // the one-file preview has it inline, so the worker starts from that text instead
+    // (the website's geom.js has ribbons.js inside it; the preview keeps both inline)
+    const el = document.getElementById("geom-src"), ribbonEl = document.getElementById("ribbons-src");
+    return new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl ? ribbonEl.textContent : "", "\n", el.textContent], { type: "text/javascript" })));
+  }
+  const workerInit = (bikes = true) => ({ type: "init", init: engineInit(bikes), ribbonsURL: document.getElementById("ribbons-src")?.src || null });
   function startEngine() {
     if (/[?&]noworker\b/.test(location.search)) { runHere(); return; } // for testing the fallback
     try {
-      // the website loads geom.js as a file, which the worker reuses from the browser's cache;
-      // the one-file preview has it inline, so the worker starts from that text instead
-      const el = document.getElementById("geom-src");
-      const ribbonEl = document.getElementById("ribbons-src");
-      // (the website's geom.js has ribbons.js inside it; the preview keeps both inline)
-      worker = new Worker(el.src || URL.createObjectURL(new Blob([ribbonEl ? ribbonEl.textContent : "", "\n", el.textContent], { type: "text/javascript" })));
+      worker = newWorker();
       worker.onmessage = (e) => {
         const m = e.data;
         if (m.type === "route") {
@@ -1681,8 +1684,10 @@
           if (queuedRoute) { const next = queuedRoute; queuedRoute = null; if (!map.isMoving()) sendRoute(next); }
           return;
         }
+        if (m.type === "selfar" && m.id === appliedSeq) ribbons?.update("selfar", m.mesh);
         if (m.type !== "built") return;
         clearTimeout(watchdog);
+        if (inFlight) m.view = inFlight.p.view;
         inFlight = null;
         if (map.isMoving() && lastFeats.length) { needsRebuild = true; drawStats.deferred++; }
         else if (!queued) applyBuild(m);
@@ -1690,7 +1695,7 @@
         settleBuilds();
       };
       worker.onerror = () => { runHere(); rebuild(); };
-      worker.postMessage({ type: "init", init: engineInit(), ribbonsURL: (ribbonEl && ribbonEl.src) || null });
+      worker.postMessage(workerInit());
     } catch (err) {
       runHere();
     }
@@ -1730,10 +1735,12 @@
   function applyBuild(m) {
     if (m.id < appliedSeq || !map || !map.getSource("net")) return;
     appliedSeq = m.id;
+    shownView = m.view;
     routeCache.clear();
     drawStats.applied++;
     lastFeats = m.feats;
     lastSelFeats = m.selFeats;
+    if (ribbons && appliedSelIdx !== m.selIdx) ribbons.update("selfar", []); // (its own comes after the layout)
     appliedSelIdx = m.selIdx;
     if (pendingFit && m.selIdx === pendingFitIdx) requestAnimationFrame(pendingFit);
     vehIx = vehIxSel = hitIx = null; snapMemo.clear();
@@ -1845,6 +1852,78 @@
     requestAnimationFrame(() => renderLive()); // its own frame, so the settle after a gesture isn't one long task
   }
 
+  // How much wider the lines on screen (laid out for another zoom) must be drawn to have this zoom's width.
+  function ribbonWide(zu = lastFeats.length ? lastFeats[0].properties.zu : 0) {
+    const z = map.getZoom();
+    return zu > 0 ? (interp(UNIT, z) * THICK[settings.thickness]) / 2 ** z / zu : 1;
+  }
+  // which kinds of service are drawn, by the layers switched on, the filter and how far in the map is
+  function keysOn(tier, routeFilter) {
+    const anyCatOn = LAYERS.some((l) => enabled.has(l.key) && KEY_NAME[l.key]);
+    const keyOn = {};
+    for (const k of Object.keys(CAT)) {
+      const catBase = CAT[k].base || k;
+      const standardOn = (k === "sounder" ? enabledCat("sounder") || enabledCat("amtrak") : enabledCat(catBase)) && CAT[k].tier <= tier;
+      if (specialFilter) {
+        const catMatches = (routeFilter || []).some((i) => LINES[i] && (dkey(LINES[i]) === k || LINES[i].cat === k || LINES[i].cat === catBase));
+        keyOn[k] = catMatches;
+      } else {
+        keyOn[k] = standardOn;
+      }
+    }
+    return keyOn;
+  }
+  // The lines on screen are laid out for the view and a margin around it, so zooming out ran off their
+  // edge: the rest of the map had no lines until it stopped, and then they all popped in (Dec 27).
+  // The whole network, laid out once for zoom 12 while the map rests, is drawn in that empty part.
+  const UNDER_Z = 12, UNDER_MAX_Z = 14; // closer in, its lanes would lie too far off the streets
+  let underKey = null, underZu = 0, underTimer = 0, underWorker = null;
+  let shownView = null; // the area the lines on screen are laid out for
+  function stopUnder() { if (underWorker) { underWorker.terminate(); underWorker = null; } }
+  // the part of the map the lines on screen are laid out for, once the view reaches past it
+  function shownHole() {
+    if (!shownView) return null;
+    const v = viewBox(0);
+    const [x0, y0, x1, y1] = shownView;
+    if (v[0] >= x0 && v[1] >= y0 && v[2] <= x1 && v[3] <= y1) return null;
+    const [w, n] = KCTMRibbons.project(toLonLat([x0, y1])), [e, s] = KCTMRibbons.project(toLonLat([x1, y0]));
+    return [w, n, e, s];
+  }
+  // p: the layout just asked for; the overview has its services, colours and filter
+  function planUnder(p) {
+    if (!worker || !ribbons || navigator.deviceMemory <= 2) return;
+    const R = META.region, u = interp(UNIT, UNDER_Z) * THICK[settings.thickness];
+    const [x0, y0] = toM(R.west, R.south), [x1, y1] = toM(R.east, R.north);
+    const q = { ...p, light: true, z: UNDER_Z, zs: 11, zNow: UNDER_Z, u, capU: interp(CAP_PX, UNDER_Z) / u, keyOn: keysOn(tierFor(UNDER_Z), p.routeFilter), selIdx: -1,
+      view: [x0, y0, x1, y1], tags: tagSpacing(TAG_DENSITY[settings.tags], UNDER_Z), wscale: minorScale(UNDER_Z), bikes: null };
+    const key = JSON.stringify(q);
+    clearTimeout(underTimer);
+    if (key === underKey) return;
+    if (underZu) { underZu = 0; ribbons.update("under", []); } // never the old colours or services
+    underKey = null;
+    stopUnder();
+    // In a worker of its own, closed when it's done: this takes a phone a second or two, and the
+    // worker that lays out the view must stay free to answer the next move or hover.
+    const ask = () => {
+      if (!worker) return;
+      if (map.isMoving() || inFlight || queued || document.hidden) { underTimer = setTimeout(ask, 500); return; }
+      underKey = key;
+      try {
+        const w = underWorker = newWorker();
+        w.onmessage = ({ data: m }) => {
+          if (m.type === "ready" || w !== underWorker) return;
+          stopUnder();
+          if (m.type !== "under" || !m.mesh || !ribbons) return;
+          underZu = m.zu; drawStats.underMs = m.ms;
+          ribbons.update("under", m.mesh);
+        };
+        w.onerror = stopUnder;
+        w.postMessage(workerInit(false));
+        w.postMessage({ type: "under", p: q });
+      } catch { stopUnder(); }
+    };
+    underTimer = setTimeout(ask, 1200);
+  }
   // Ask for the lines of the current view. Only one request is in the worker at a time; while
   // it works, newer requests replace each other, so a fast zoom only lays out where it stops.
   function rebuild() {
@@ -1867,18 +1946,7 @@
     } else if (specialFilter === "snow") {
       routeFilter = LINES.map((r, i) => (isSnowRoute(r) ? i : -1)).filter((i) => i >= 0);
     }
-    const anyCatOn = LAYERS.some((l) => enabled.has(l.key) && KEY_NAME[l.key]);
-    const keyOn = {};
-    for (const k of Object.keys(CAT)) {
-      const catBase = CAT[k].base || k;
-      const standardOn = (k === "sounder" ? enabledCat("sounder") || enabledCat("amtrak") : enabledCat(catBase)) && CAT[k].tier <= tier;
-      if (specialFilter) {
-        const catMatches = (routeFilter || []).some((i) => LINES[i] && (dkey(LINES[i]) === k || LINES[i].cat === k || LINES[i].cat === catBase));
-        keyOn[k] = catMatches;
-      } else {
-        keyOn[k] = standardOn;
-      }
-    }
+    const keyOn = keysOn(tier, routeFilter);
     const p = { z, zs, zNow, u, capU: interp(CAP_PX, z) / u, keyOn, routeFilter,
       selIdx: selected && selected.type === "route" ? LINEIDX[selected.id] : -1,
       view: (builtView = viewBox(0.45)), tags: tagSpacing(TAG_DENSITY[settings.tags], zNow), theme: theme[0], colors: netColors(theme), focusColors: LINE[theme],
@@ -1889,9 +1957,10 @@
     if (!worker) {
       const t = performance.now();
       const out = engine.build(p); drawStats.requested++;
-      applyBuild({ id: msg.id, ms: performance.now() - t, ...out });
+      applyBuild({ id: msg.id, view: p.view, ms: performance.now() - t, ...out });
     } else if (inFlight) queued = msg;
     else send(msg);
+    planUnder(p);
   }
   // The existing GPU mesh follows the camera during a gesture. Retile and lay out only
   // the final view, so the gesture never competes with a stream of obsolete geometry.
@@ -14174,7 +14243,7 @@
       // Native line layers remain as a fallback for a GPU/driver that rejects the shader.
       // The mesh needs no tile rebuilds for camera motion and uses a handful of draw calls.
       if (typeof KCTMRibbons !== "undefined" && !/[?&]noribbons\b/.test(location.search)) {
-        const layer = KCTMRibbons.createLayer(() => ({ ...BASE[theme], dim: netDim * hovDim.v, selected: !!(selected && selected.type === "route"), hover: hAnim.map((a) => a.v) }));
+        const layer = KCTMRibbons.createLayer(() => ({ ...BASE[theme], dim: netDim * hovDim.v, wide: ribbonWide(), hole: shownHole(), under: underZu && map.getZoom() <= UNDER_MAX_Z ? ribbonWide(underZu) : 0, selected: !!(selected && selected.type === "route"), hover: hAnim.map((a) => a.v) }));
         try {
           map.addLayer(layer, transitLayers(BASE[theme])[0].id); ribbons = layer;
           for (const L of transitLayers(BASE[theme])) if (L.type === "line" && L.source !== "snow") map.setLayoutProperty(L.id, "visibility", "none");
