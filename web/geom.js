@@ -1130,7 +1130,7 @@ const KCTMGeom = (() => {
       // size lines from the same zoom their lanes were laid out for (no gaps opening between them
       // while you zoom, before the next layout arrives)
       const zu = u / 2 ** z;
-      smooth = z >= CURVE_Z;
+      smooth = z >= CURVE_Z && !p.light; // light: seen only in passing, so corners stay corners
       const S = u * MPP0 / 2 ** z; // meters per unit at this zoom
       // line width per service type; all-day and rush-hour buses are drawn slimmer when zoomed out
       const W = (v) => CAT[v].w * ((p.wscale && p.wscale[v]) || 1);
@@ -1522,7 +1522,14 @@ const KCTMGeom = (() => {
       return out;
     }
     const routePath = (idx) => routePaths([idx]);
-    return { build, routePath, routePaths, strandStats };
+    // The chosen route from end to end, laid out alone: what shows of it past the view's own lines
+    // while zooming out. The layout on screen stays the last one, which hover paths are read from.
+    function wholeRoute(p) {
+      const was = last, wasSmooth = smooth;
+      try { return build({ ...p, view: [-1e6, -1e6, 1e6, 1e6], routeFilter: [p.selIdx], bikes: null, light: true }).selFeats; }
+      finally { last = was; smooth = wasSmooth; }
+    }
+    return { build, wholeRoute, routePath, routePaths, strandStats };
   }
 
   return { LAT0, LON0, KX, KY, MPP0, toM, toLL, VKEY, cumLen, prepEdges, createEngine };
@@ -1547,6 +1554,12 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
         const feats = engine.routePaths(m.idxs);
         const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(feats, { hover: true, widthScale: 1.65, zoom: lastZoom }) : null;
         self.postMessage({ type: "route", id: m.id, buildId, feats, mesh }, mesh ? mesh.map((b) => b.data.buffer) : []);
+      } else if (m.type === "under" && engine) {
+        // the whole network once, lightly, to draw around the view's own lines while zooming out
+        // (asked of a worker of its own, see planUnder in app.js)
+        const t0 = performance.now(), out = engine.build(m.p);
+        const mesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.feats, { zoom: 10 }) : null; // no shadows
+        self.postMessage({ type: "under", ms: performance.now() - t0, zu: out.feats.length ? out.feats[0].properties.zu : 0, mesh }, mesh ? mesh.map((b) => b.data.buffer) : []);
       } else if (m.type === "build" && engine) {
         const t = Date.now();
         lastZoom = m.p.zNow;
@@ -1556,6 +1569,10 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
         const selMesh = typeof KCTMRibbons !== "undefined" ? KCTMRibbons.compile(out.selFeats, { selected: true, zoom: m.p.zNow }) : null;
         const transfer = [...(mesh || []), ...(selMesh || [])].map((b) => b.data.buffer);
         self.postMessage({ type: "built", id: m.id, ms: Date.now() - t, ...out, mesh, selMesh }, transfer);
+        if (m.p.selIdx >= 0 && mesh) { // (after the answer, which doesn't wait for it)
+          const far = KCTMRibbons.compile(engine.wholeRoute(m.p), { selected: true, zoom: m.p.zNow });
+          self.postMessage({ type: "selfar", id: m.id, mesh: far }, far.map((b) => b.data.buffer));
+        }
       } else {
         self.postMessage({ type: "error", id: m.id, message: "Unhandled worker message" });
       }

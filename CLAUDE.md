@@ -148,8 +148,9 @@ node tools/test_highlights.js                 # 20 checks (issues 35-38): a bike
                                               #   the rest fades alike, a snow label lights its route and moves the map to
                                               #   it and back, three people for how full, E Line stops on their own sides
 node tools/test_planner_enter.js              # 4 checks: Enter on an address before its lookup answers
-node tools/test_smooth_move.js                # 7 checks: a move asks no tiles for empty sources, the glass doesn't blur
-                                              #   while the map moves, stop dots are placed once after it
+node tools/test_smooth_move.js                # 10 checks: a move asks no tiles for empty sources, the glass doesn't blur
+                                              #   while the map moves, stop dots are placed once after it; zooming out,
+                                              #   lines keep their width and reach past the old view, a chosen route too
 node tools/test_stop_live_match.js             # 7 checks: live and timetable buses matched on a stop page, "Kent Station", late trains
 node tools/test_planner_edges.js              # picker above cards & Seattle time from any zone, Arrive by latest,
                                               #   holiday timetables, "X Station" search, Escape, bad links
@@ -297,6 +298,12 @@ inlines it all into one file for the artifact):
   An empty GeoJSON source says so (`skipWhenEmpty`, MapLibre's `hasTile`), or its tiles are asked for at every zoom.
   `refreshStops` waits for a layout on its way, and up close sends only the stops near the view. Vehicles redraw
   as often as they visibly move (`vehicleStep`), not 15 times a second at every zoom.
+- Zooming out before the new layout (`shownHole`, `hole` in `ribbons.js`): lines are laid out for the view and
+  a 45% margin, so the map past that was blank until it stopped. Three things fill in: `ribbonWide` keeps the
+  shown lines at the width the new zoom gives them (they thinned to hairs), `planUnder` has the whole
+  network laid out once for z12 while the map rests (own short-lived worker, no curves or shadows, slot
+  "under", up to z14), and `wholeRoute` gives the rest of a chosen route ("selfar"). Both slots are drawn
+  only outside the area on screen, and cost nothing at rest. A change of services, theme or filter drops the overview at once.
 - Stop dots sit on the drawn lines from zoom 14.6 (`stopSnapper`/`refreshStops` in `app.js`; Dec 24: at
   their curb positions they floated beside the line). A stop snaps only to a line of its own routes, a
   bus stop to the line's edge on its side of the street; `stops.json` keeps the real positions.
