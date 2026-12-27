@@ -66,7 +66,9 @@ const measure = () => {
     try {
       await p.goto(SITE + '/index.html', { waitUntil: 'load', timeout: 60000 });
       await p.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
-      await wait(p, 900); await go(p); await wait(p, 500);
+      // on a busy machine the lines can come a second after the loading screen goes
+      await p.waitForFunction(() => window.__atlas?.lastFeats?.()?.length > 0, null, { timeout: 60000 });
+      await wait(p, 900); await go(p); await wait(p, 2500); // the map glides to a route and its vehicles are counted when it stops
       all[key] = { ...(await p.evaluate(measure)), errors: errors.length };
       await p.screenshot({ path: path.join(OUT, key + '.png') });
     } catch (e) { all[key] = { failed: e.message.split('\n')[0] }; }
