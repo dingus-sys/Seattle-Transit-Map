@@ -58,6 +58,25 @@ const msOf = (clock) => { const [, h, m] = clock.match(/(\d+):(\d+)/); return NO
     check('a late bus is there once, at its live time, with the next bus close behind it', JSON.stringify(s[0].rows.slice(0, 2)) === JSON.stringify(want), s.map((g) => g.rows.join(', ')).join(' | '));
     check('the timetable goes on after them', s[0].rows[2] === south.rows[2], `${s[0].rows[2]} for ${south.rows[2]}`);
     check("the other way's buses stay", n && JSON.stringify(n.rows) === JSON.stringify(north.rows), n && n.rows.join(', '));
+    // the small stop card: a live answer for one route leaves the other routes' timetable departures in
+    // it (Dec 27: they vanished until the live route's buses had gone), and a bus that left early is not listed again
+    const small = await page.evaluate(async ({ sch }) => {
+      const a = window.__atlas, plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return [...d.querySelectorAll('.sc-row')].map((r) => ({ r: r.dataset.route, t: r.querySelector('.num').textContent, live: /Live/.test(r.textContent) })); };
+      const st = a.stopIndex('kcm-500'), keys = [st.key], ids = ['kcm-500'];
+      const cache = a.depCache().byStop, had = new Map(cache);
+      cache.clear(); const table = plain(a.depRowsHTML(keys, ids, { limit: 40 }));
+      had.forEach((v, k) => cache.set(k, v));
+      const mixed = plain(a.depRowsHTML(keys, ids, { limit: 40 }));
+      const e = cache.get('1_500'), first = e.list[0];
+      e.list = [{ ...first, sch, at: Date.now() - 60000 }]; // left a minute ago, ahead of its timetable time
+      const early = plain(a.depRowsHTML(keys, ids, { limit: 40 }));
+      return { table, mixed, early };
+    }, { sch: times[0] });
+    const others = (l) => l.filter((x) => !/-40$/.test(x.r)).map((x) => x.r + ' ' + x.t);
+    check('a stop card keeps the routes that have no live time', others(small.table).length > 0 && small.mixed.some((x) => x.live)
+      && others(small.table).slice(0, 3).every((x) => others(small.mixed).includes(x)), JSON.stringify({ table: others(small.table).slice(0, 4), mixed: others(small.mixed).slice(0, 4) }));
+    const s40 = (l) => l.filter((x) => /-40$/.test(x.r) && x.t === clockOf(times[0])).length;
+    check('a bus that left early is not listed again as scheduled', s40(small.table) > s40(small.early), `${s40(small.table)} in the timetable, ${s40(small.early)} after it left`);
     await page.close();
 
     // stop 531, across 3rd Ave, is drawn as part of 500 and has its own answer

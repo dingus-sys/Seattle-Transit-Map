@@ -16,6 +16,7 @@
   --tip-glass: rgba(255, 255, 255, .86);
   --glass-clear: rgba(255, 255, 255, .22);
   --glass-solid: rgba(248, 248, 250, .94);
+  --glass-moving: rgba(253, 253, 253, .93); /* what the glass averages to over the map, without the blur */
   --pop-solid: #f8f8fa; /* an opaque card over the panel (a backdrop blur doesn't work inside the glass panel) */
   --rim: rgba(255, 255, 255, .55);
   --rim-hi: rgba(255, 255, 255, 1);
@@ -91,7 +92,7 @@
   :root:not([data-theme="light"]) {
     --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #a1a1a6; --hairline: rgba(84, 84, 88, .6);
     --fill: rgba(118, 118, 128, .24); --fill-2: rgba(118, 118, 128, .34); --group: #1c1f26;
-    --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --pop-solid: #232730;
+    --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --glass-moving: rgba(23, 25, 30, .95); --pop-solid: #232730;
     --rim: rgba(255, 255, 255, .12); --rim-hi: rgba(255, 255, 255, .36); --rim-lo: rgba(255, 255, 255, .05);
     --shine: rgba(255, 255, 255, .16); --glow: rgba(255, 255, 255, .06); --glass-sheen-a: rgba(255, 255, 255, .05); --glass-sheen-b: rgba(255, 255, 255, .02); --shadow: 0 0 0 .5px rgba(0, 0, 0, .6), 0 10px 26px rgba(0, 0, 0, .4), 0 26px 64px rgba(0, 0, 0, .45); --shadow-dropdown: 0 16px 40px rgba(0, 0, 0, .45), 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-hi);
     --accent: #4aa3ff; --accent-fill: #0a6fdc; --on: #30d158; --good: #4cd964;
@@ -128,7 +129,7 @@
 :root[data-theme="dark"] {
   --map: #1c1c1e; --ink: #f5f5f7; --ink-2: #e5e5ea; --muted: #a1a1a6; --hairline: rgba(84, 84, 88, .6);
   --fill: rgba(118, 118, 128, .24); --fill-2: rgba(118, 118, 128, .34); --group: #1c1f26;
-  --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --pop-solid: #232730;
+  --glass: rgba(22, 24, 29, .82); --tip-glass: rgba(22, 24, 29, .90); --glass-clear: rgba(22, 24, 29, .56); --glass-solid: #232730; --glass-moving: rgba(23, 25, 30, .95); --pop-solid: #232730;
   --rim: rgba(255, 255, 255, .12); --rim-hi: rgba(255, 255, 255, .36); --rim-lo: rgba(255, 255, 255, .05);
   --shine: rgba(255, 255, 255, .16); --glow: rgba(255, 255, 255, .06); --glass-sheen-a: rgba(255, 255, 255, .05); --glass-sheen-b: rgba(255, 255, 255, .02); --shadow: 0 0 0 .5px rgba(0, 0, 0, .6), 0 10px 26px rgba(0, 0, 0, .4), 0 26px 64px rgba(0, 0, 0, .45); --shadow-dropdown: 0 16px 40px rgba(0, 0, 0, .45), 0 0 0 1px var(--rim), inset 0 1px 0 var(--rim-hi);
   --accent: #4aa3ff; --accent-fill: #0a6fdc; --on: #30d158; --good: #4cd964;
@@ -207,6 +208,15 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass { background: var(--glass-solid); }
 }
+
+/* While the map moves, the glass over it stops blurring and turns denser instead (`glassWhileMoving`
+   in app.js). The blur has to be worked out again for every frame of a moving map: in Firefox and Zen
+   that alone held a zoom to about 27 frames a second, against 120 without it (Dec 27). */
+html.map-moving .glass, html.map-moving .glass-pop .maplibregl-popup-content, html.map-moving .maplibregl-ctrl-attrib {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html.map-moving .glass { background-color: var(--glass-moving); }
+html.map-moving .glass-pop .maplibregl-popup-content, html.map-moving .maplibregl-ctrl-attrib { background-color: var(--glass-moving) !important; }
 
 /* jelly press: quick squash, springy release */
 .press, .row, .result, .ctl, .back, .chip, .segmented button, .ctl-group {

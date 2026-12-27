@@ -1610,8 +1610,8 @@ def export_schedule(trips, st, stops_idx, shapes, day_services, gtfs_to_slug, sl
             raw_tp = np.zeros(len(stops_t), dtype=bool)
         if raw_tp.any():
             tp_mask = raw_tp
-        elif rix in exact_tp_rix and np.all((np.nan_to_num(tarr) % 60) == 0):
-            tp_mask = np.ones(len(stops_t), dtype=bool)
+        elif rix in exact_tp_rix and tok.any() and np.all(tarr[tok] % 60 == 0):
+            tp_mask = tok.copy()  # a stop with no time in the feed is a guess, never a timepoint
         elif not route_has_tp.get(rix):
             tp_mask = np.array([(not np.isnan(v)) and (v % 60 == 0) for v in times], dtype=bool)
         else:

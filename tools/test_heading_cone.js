@@ -57,7 +57,12 @@ const show = (a) => (a == null ? 'no cone' : `${Math.round(a) % 360}°`);
 
     const settle = async () => {
       await page.waitForFunction(() => !window.__map.isMoving(), null, { timeout: 15000 });
-      await page.waitForTimeout(250); // the cone's own 0.12 s turn
+      // the cone's own 0.12 s turn, until it has ended: a busy computer draws its frames late
+      await page.evaluate(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), cone = () => document.querySelector('.user-heading-cone');
+        await wait(100);
+        for (let i = 0; i < 100 && cone()?.getAnimations().length; i++) await wait(50);
+      });
     };
     const angle = () => page.evaluate(() => window.__coneAngle());
     const bearing = () => page.evaluate(() => (window.__map.getBearing() + 360) % 360);
