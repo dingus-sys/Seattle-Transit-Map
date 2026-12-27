@@ -91,8 +91,9 @@ function feed(vehicles) {
     // ---- the stop's page and its hover card
     await page.evaluate((id) => { location.hash = 'stop-' + id; }, STOP);
     await page.waitForFunction(() => /#9521/.test(document.querySelector('#stopPanelDeps')?.textContent || ''), null, { timeout: 20000 });
-    const read = (sel) => page.$$eval(sel, (els) => els.map((e) => ({ route: e.dataset.route, text: e.textContent.replace(/\s+/g, ' '), aria: e.getAttribute('aria-label') || '' })));
-    const panel = await read('#stopPanelDeps .sc-row');
+    // on the page a departure shows its minutes; its title says where the time comes from, the clock time and the bus
+    const panel = await page.$$eval('#stopPanelDeps .sc-row', (els) => els.map((e) => ({ route: e.closest('[data-route]').dataset.route, aria: e.closest('[data-route]').getAttribute('aria-label') || '',
+      text: e.title.replace(/^(.+?), (\d+:\d+ [AP]M) \([^)]*\)(?:, vehicle (.+))?$/, (m, src, at, bus) => `${src} · ${at}${bus ? ` · #${bus}` : ''}`) })));
     const card = await page.evaluate((id) => {
       const box = document.createElement('div');
       box.innerHTML = window.__atlas.stopCard(id);

@@ -110,7 +110,7 @@ Detours, closed or moved stops, canceled trips and other notices come from each 
 GTFS-realtime alerts through OneBusAway (same key), Intercity Transit's own alert feed, and,
 with the WSDOT access code, Washington State Ferries' bulletins. They're checked every few
 minutes and sorted into disruptions (red), service changes (amber) and notices (blue): all
-of them under Service alerts on the home panel, a route's on its card, a stop's on its card
+of them under Alerts on the home panel, a route's on its card, a stop's on its card
 and hover card, and a marker on a line's hover card.
 
 WSDOT highway reports within the map region appear separately in the alerts panel. They

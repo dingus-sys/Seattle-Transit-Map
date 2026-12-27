@@ -40,9 +40,9 @@ assert(appJs.includes("setNetDim(1)"), "Leaving card must restore full network o
 assert(appJs.includes("focusOff()"), "Leaving card must clear focus with focusOff()");
 console.log("PASS 5: Leaving through-route card restores netDim(1) and turns off focus");
 
-// 6. Verify home widget through-route hover support
-assert(appJs.includes('homeTr.addEventListener("mouseenter"'), "Home through-routes card must have mouseenter listener");
-assert(appJs.includes('homeTr.addEventListener("mouseleave"'), "Home through-routes card must have mouseleave listener");
-console.log("PASS 6: Home screen through-routes widget includes hover preview and reset");
+// 6. Verify the map key's through-route hover support
+assert(appJs.includes('tr.addEventListener("mouseenter"'), "The map key's through-routes card must have mouseenter listener");
+assert(appJs.includes('tr.addEventListener("mouseleave"'), "The map key's through-routes card must have mouseleave listener");
+console.log("PASS 6: Map key through-routes row includes hover preview and reset");
 
 console.log("\nALL THROUGH-ROUTES HOVER & ISOLATION CHECKS PASSED!");

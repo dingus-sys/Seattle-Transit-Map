@@ -39,13 +39,11 @@ assert(mapSvg.includes("<g fill=\"none\" stroke=\"currentColor\""), "map icon mu
 console.log("PASS 3: map icon fold lines are visible with fill=none");
 
 // Test 4: explore row button uses legend icon in nav-row markup & renders in live browser DOM
-assert(appCode.includes('id="openLegendGuide"'), "openLegendGuide button must be present in app.js");
-assert(appCode.includes('${poiIconSVG("legend", 18)}'), "openLegendGuide must use legend transit map icon");
-console.log("PASS 4: openLegendGuide button uses nav-row markup and legend icon");
+assert(appCode.includes('["symbols", "Symbols"]') && appCode.includes("function symbolsTabHTML("), "the key and layers page must have a Symbols tab");
+console.log("PASS 4: the map key and layers page has a Symbols tab");
 
 // Test 5: group hairline dividers are symmetrical and guide CSS exists
 assert(appCss.includes(".group > li + li::before {\n  content: \"\"; position: absolute; top: 0; left: 12px; right: 12px;"), "group dividers must have symmetrical 12px margins aligning with row padding");
-assert(appCss.includes(".guide-hero-ic"), "app.css must define .guide-hero-ic");
 assert(appCss.includes(".legend-guide-view"), "app.css must define .legend-guide-view");
 console.log("PASS 5: group dividers are symmetrical (left: 12px; right: 12px) and legend guide classes are defined in CSS");
 
@@ -70,21 +68,22 @@ const SITE = process.env.SITE || "http://127.0.0.1:8765";
     await page.goto(SITE + "/index.html", { waitUntil: "load" });
     await page.waitForFunction(() => document.getElementById("loading")?.hidden === true, null, { timeout: 60000 });
     const btnSvg = await page.evaluate(() => {
-      const btn = document.getElementById("openLegendGuide");
+      const btn = document.getElementById("toolLayersBtn");
       const svg = btn?.querySelector("svg");
       const r = svg?.getBoundingClientRect();
       return { exists: !!btn, hasSvg: !!svg, w: r?.width || 0, h: r?.height || 0 };
     });
-    assert(btnSvg.exists && btnSvg.hasSvg && btnSvg.w > 10 && btnSvg.h > 10, "Live DOM #openLegendGuide must render visible legend SVG");
-    await page.click("#openLegendGuide");
+    assert(btnSvg.exists && btnSvg.hasSvg && btnSvg.w > 10 && btnSvg.h > 10, "the map's Layers button must show its icon");
+    await page.click("#toolLayersBtn");
+    await page.click("#ltab-symbols");
     await page.waitForSelector(".legend-guide-view", { timeout: 5000 });
     const guideOk = await page.evaluate(() => {
-      const hero = document.querySelector(".guide-hero-ic svg");
+      const hero = document.querySelector(".legend-places svg");
       const r = hero?.getBoundingClientRect();
       return { hasHero: !!hero, w: r?.width || 0, rows: document.querySelectorAll(".legend-row").length };
     });
-    assert(guideOk.hasHero && guideOk.w > 10 && guideOk.rows >= 10, "Opening Legend Guide must render hero icon and legend rows");
-    console.log("PASS 7: Live DOM #openLegendGuide and opened Legend Guide render crisp SVG icons");
+    assert(guideOk.hasHero && guideOk.w > 10 && guideOk.rows >= 10, "the Symbols tab must draw its icons and rows");
+    console.log("PASS 7: the Layers button and the Symbols tab draw their icons");
     console.log("\nALL LEGEND, GUIDE & TRANSFER CHECKS PASSED!");
   } finally {
     await browser.close();

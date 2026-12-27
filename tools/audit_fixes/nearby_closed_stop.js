@@ -29,12 +29,12 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     return page;
   };
   const locate = async (page) => {
-    await page.click('#locateBtn', { timeout: 120000 }); // GitHub's machine can be this slow with three pages open (Dec 24)
+    await page.click('#toolNearBtn', { timeout: 120000 }); // GitHub's machine can be this slow with three pages open (Dec 24)
     await page.waitForSelector('.nearby-card', { timeout: 20000 });
   };
   const cards = (page) => page.$$eval('.nearby-card', (all) => all.map((c) => ({
     stop: c.querySelector('[data-stop]').dataset.stop,
-    rows: [...c.querySelectorAll('.nearby-dep-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()),
+    rows: [...c.querySelectorAll('.dep-group')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()),
     text: c.textContent.replace(/\s+/g, ' ').trim(),
   })));
 

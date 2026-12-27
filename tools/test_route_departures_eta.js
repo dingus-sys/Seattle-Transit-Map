@@ -14,7 +14,7 @@ const stopsData = JSON.parse(fs.readFileSync('site/data/stops.json'));
 
 // 1. Verify CSS styles for Route Departures Card
 assert(appCss.includes('.route-departures-card'), 'app.css must define .route-departures-card');
-assert(appCss.includes('.rd-card-body'), 'app.css must define .rd-card-body');
+assert(appCss.includes('.rd-dep-list'), 'app.css must define .rd-dep-list');
 assert(appCss.includes('.rd-hero-eta'), 'app.css must define .rd-hero-eta');
 assert(appCss.includes('.rd-dep-row'), 'app.css must define .rd-dep-row');
 assert(appCss.includes('.stop-row-btn.is-active'), 'app.css must define .stop-row-btn.is-active');

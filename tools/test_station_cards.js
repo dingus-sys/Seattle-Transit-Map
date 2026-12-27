@@ -23,7 +23,7 @@ const FixedDate = class extends Date {
   static now() { return +clock; }
 };
 
-const app = new Function('STOPS', 'ROUTES', 'STOPNAMES', 'SCHED', 'RBY', 'LINEIDX', 'Date', `
+const app = new Function('STOPS', 'ROUTES', 'STOPNAMES', 'SCHED', 'RBY', 'LINEIDX', 'Date', 'location', `
   ${cut('  const esc = ', '\n')}
   ${cut('  const CAT = ', '  const CAT_NAME = ')}
   ${cut('  const alertActive = ', '  // the whole route is out')}
@@ -46,9 +46,10 @@ const app = new Function('STOPS', 'ROUTES', 'STOPNAMES', 'SCHED', 'RBY', 'LINEID
   const liveStopStatus = (ids) => ({ state: ids.some((id) => liveByPlatform.has(id)) ? "live" : "sched_only" });
   const cancelledAt = () => null, busNumber = () => "", badgeHTML = () => "", poiIconSVG = () => "", freqText = () => "";
   const isFav = () => false, setPanelShell = () => {}, showFerryInfo = () => "", ferryTerminalIds = () => [];
-  const directionsHTML = () => "", viewOpts = () => ({}), $ = () => null, body = () => ({ querySelectorAll: () => [] });
+  const directionsHTML = () => "", viewOpts = () => ({}), $ = (q) => (q === '#taskHeadActions' || q === '#stopPanelDeps' ? { addEventListener() {}, querySelectorAll: () => [], contains: () => false } : null), body = () => ({ querySelectorAll: () => [] });
   const ensureDepartures = () => {}, fillStopAlerts = () => {}, openSheet = () => {};
   let html, stopDepReqSeq = 0;
+  const corridorRoutes = [], appPushes = 0, pageActionsHTML = () => '';
   const setView = (markup) => { html = markup; };
   ${cut('    for (const s of STOPS.stops) {\n      stopIndex', '    const P = BASE[theme];')}
   buildDepIndex();
@@ -58,12 +59,12 @@ const app = new Function('STOPS', 'ROUTES', 'STOPNAMES', 'SCHED', 'RBY', 'LINEID
     parkAndRides: PARK_AND_RIDES, refreshDynamicHubTransit, keysOf, nearbyStops,
     card(s) { showStop(s); return html; },
   };
-`)(STOPS, ROUTES, STOPNAMES, SCHED, RBY, LINEIDX, FixedDate);
+`)(STOPS, ROUTES, STOPNAMES, SCHED, RBY, LINEIDX, FixedDate, { origin: 'https://example.test', pathname: '/' });
 
 const routesIn = (html) => [...html.matchAll(/data-route="([^"]+)"/g)].map(([, id]) => id);
 function sections(html) {
   const [, deps, serving, heading = '', nearby = ''] = html.match(
-    /id="stopPanelDeps" aria-live="polite">([\s\S]*?)<\/div>\s*<h3 class="section">\d+ routes? stop here<\/h3>([\s\S]*?<\/ul>)(?:<h3 class="section">([^<]+)<\/h3>([\s\S]*))?$/);
+    /id="stopPanelDeps" aria-live="polite">([\s\S]*?)<\/div>\s*(?:<div class="[^"]*">\s*<a [\s\S]*?<\/a>\s*<\/div>\s*|<a [\s\S]*?<\/a>\s*)?(?:<h3 class="section">\d+ routes? stops? here<\/h3>|<details class="stop-routes">[\s\S]*?<\/summary>)([\s\S]*?<\/ul>)(?:<\/details>)?\s*(?:<h3 class="section">([^<]+)<\/h3>([\s\S]*))?$/);
   return { deps, serving: routesIn(serving), heading, nearby: routesIn(nearby) };
 }
 function withPrediction(s, fn) {
@@ -88,11 +89,11 @@ if (process.argv.includes('--snapshot')) {
   const federalWay = app.stopIndex['federal-way-downtown-st-s07'];
   const sched = sections(app.card(federalWay)).deps;
   const merged = withPrediction(federalWay, () => sections(app.card(federalWay)).deps);
-  assert.match(merged, /^<div class="sc-next">/);
+  assert.match(merged, /^<div class="sc-one">/);
   assert.doesNotMatch(merged, /dep-group/);
   assert.equal(routesIn(merged).length, 8);
-  assert.deepEqual([...merged.matchAll(/<span class="num">([^<]+)<\/span>/g)].map((m) => m[1]),
-    [...sched.matchAll(/<span class="num">([^<]+)<\/span>/g)].map((m) => m[1]));
+  assert.deepEqual([...merged.matchAll(/<span class="sc-to num">([^<]+)<\/span>/g)].map((m) => m[1]),
+    [...sched.matchAll(/<span class="sc-to num">([^<]+)<\/span>/g)].map((m) => m[1]));
   assert.equal((merged.match(/dep-src is-live/g) || []).length, 1);
 
   const broadway = app.stopIndex['broadway-terrace-st-kcm-41904'];

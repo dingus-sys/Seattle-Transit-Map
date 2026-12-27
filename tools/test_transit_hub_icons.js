@@ -74,11 +74,9 @@ assert(appJs.includes('poiIconSVG("pr", 18)'), 'Search results render Park & Rid
 assert(appJs.includes('poiIconSVG(iconKind, 18)'), 'Search results dynamically render station and ferry badges');
 console.log('PASS 7: Search dropdown and suggestion view render distinct badges');
 
-// 5. Verify Legend Guide lists all 4 distinct transit hub types
-assert(appJs.includes('poiIconSVG("ferry_terminal", 18)'), 'Legend contains ferry_terminal');
-assert(appJs.includes('poiIconSVG("transit_center", 18)'), 'Legend contains transit_center');
-assert(appJs.includes('poiIconSVG("station", 18)'), 'Legend contains station');
-assert(appJs.includes('poiIconSVG("pr", 18)'), 'Legend contains pr');
+// 5. The map key's Symbols page lists all 4 transit hub types
+const placeKey = appJs.slice(appJs.indexOf('const PLACE_KEY = '), appJs.indexOf('function symbolsTabHTML('));
+for (const k of ['ferry_terminal', 'transit_center', 'station', 'pr']) assert(placeKey.includes(`["${k}", `), `Legend contains ${k}`);
 console.log('PASS 8: Transit guide & legend lists all 4 distinct transit hub categories');
 
 // 6. Run getPlaceBadge itself: a place is what it is, not what its name sounds like

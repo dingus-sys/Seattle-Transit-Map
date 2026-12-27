@@ -89,6 +89,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
 
     // ---- the bike key
     await page.waitForTimeout(500);
+    await page.click('#toolLayersBtn');
     const bike = await page.$$eval('.bike-legend-row', (els) => els.map((e) => ({ tag: e.tagName, pressed: e.getAttribute('aria-pressed'), title: e.title, name: e.querySelector('.lbl-name')?.textContent })));
     if (!bike.length) check('bike key is shown with the bike layer on', false, 'no .bike-legend-row');
     else {
@@ -103,6 +104,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await page.keyboard.press('Enter');
       await page.waitForTimeout(300);
     }
+    await page.click('#back');
 
     // ---- the planner, leaving now
     await page.click('#planTripBtn');
@@ -121,7 +123,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
         aria: e.querySelector('.trip-card-main')?.getAttribute('aria-label') || '',
         ride: q('.trip-ribbon') + ' | ' + q('.trip-desc'),
         arrive: q('.trip-arrive'),
-        leaves: q('.soonest-foot-val'),
+        leaves: q('.trip-soonest-pill'),
         runs: e.querySelectorAll('.trip-run').length,
       };
     }));
@@ -135,7 +137,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
         const rides = transit.map((c) => c.ride);
         check('one card per ride: later times of the same ride are on its card, not cards of their own', new Set(rides).size === rides.length, rides.join(' || '));
         const mins = (t) => { const m = /(\d{1,2}):(\d{2})\s*([AP]M)/i.exec(t || ''); return m ? ((+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : null; };
-        const early = transit.filter((c) => { const leave = mins(c.arrive), bus = mins((/\(([^)]+)\)/.exec(c.leaves) || [])[1]); return leave != null && bus != null && (bus - leave + 1440) % 1440 > 720; });
+        const early = transit.filter((c) => { const leave = mins(c.arrive), bus = mins(c.leaves); return leave != null && bus != null && (bus - leave + 1440) % 1440 > 720; });
         check("each card's departure is its own trip's, never before you leave", early.length === 0, early.map((c) => c.arrive + ' / ' + c.leaves).join(' | '));
       }
       const idx = cards.findIndex((c) => c.runs > 1);
@@ -150,7 +152,8 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       } else console.log('note: no ride with later times among the cards; the time buttons were not tried');
     } else console.log('note: no trips leaving now at this hour; planner checks skipped');
     // ---- map-pick mode + cancel
-    await page.click('#dirOrigPick');
+    await page.fill('#dirOrig', '');
+    await page.click('#dirSuggestions >> text=Choose on map');
     await page.waitForTimeout(150);
     const pickVisible = await page.$eval('#dirPickBanner', (el) => !el.hidden);
     await page.click('#dirPickCancel');
@@ -253,8 +256,9 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       });
       await fp.waitForFunction(() => /Last trip 11:17/i.test(document.getElementById('panelBody')?.textContent || ''), null, { timeout: 15000 });
       const sat545 = await fp.$eval('#panelBody', (el) => el.textContent.replace(/\s+/g, ' '));
+      const sat545Rows = await fp.$$eval('#rdDepList .rd-dep-row', (els) => els.map((e) => e.getAttribute('aria-label')).join(' | '));
       check('Route 545 Saturday Dec 12 6:47 PM shows Every 30 min & Last trip 11:17 PM', /Every 30 min/.test(sat545) && /Last trip 11:17/.test(sat545), sat545.slice(0, 160));
-      check('Route 545 Royal Brougham shows mixed Scheduled 7:17 PM + Live prediction 7:48 PM', /7:17/.test(sat545) && /Live prediction.*7:48/.test(sat545));
+      check('Route 545 Royal Brougham shows mixed Scheduled 7:17 PM + Live prediction 7:48 PM', /Scheduled, 7:17 PM/.test(sat545Rows) && /Live prediction, 7:48 PM/.test(sat545Rows), sat545Rows);
 
       const pikeBtn = await fp.locator('#stoplist button', { hasText: '4th Ave & Pike St' }).first();
       await pikeBtn.click();
@@ -283,7 +287,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await fp.locator('#stoplist button').nth(2).click();
       await fp.waitForTimeout(400);
       const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('Stale OBA prediction (>120s) shows Live (3 min old) & Stale live (3 min old)', /Stale live \(3 min old\)/.test(staleTxt) && /Live \(3 min old\)/.test(staleTxt), staleTxt.slice(0, 200));
+      check('Stale OBA prediction (>120s) says Live (3 min old) on its own departure and nothing says Live prediction', /Live \(3 min old\)/.test(staleTxt) && !/Live prediction/.test(staleTxt), staleTxt.slice(0, 200));
 
       obaMode = 'one-old';
       await fp.locator('#stoplist button').nth(3).click();

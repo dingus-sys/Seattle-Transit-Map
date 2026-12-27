@@ -17,10 +17,10 @@ const { chromium } = require('playwright');
   await page.goto(SITE + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading').hidden === true, null, { timeout: 120000 });
   // wait for alerts to arrive
-  await page.waitForFunction(() => /Service alerts/.test(document.body.innerText) && !/Checking…/.test(document.querySelector('#openAlerts')?.innerText || 'Checking…'), null, { timeout: 90000 }).catch(() => {});
-  console.log('home row:', await page.evaluate(() => document.querySelector('#openAlerts')?.innerText.replace(/\s+/g, ' ')));
+  await page.waitForFunction(() => /Alerts/.test(document.body.innerText) && !/Checking…/.test(document.querySelector('#toolAlertsBtn')?.innerText || 'Checking…'), null, { timeout: 90000 }).catch(() => {});
+  console.log('home row:', await page.evaluate(() => document.querySelector('#toolAlertsBtn')?.innerText.replace(/\s+/g, ' ')));
   await page.screenshot({ path: 'shots/al-home.png' });
-  await page.click('#openAlerts');
+  await page.click('#toolAlertsBtn');
   await page.waitForTimeout(700);
   await page.locator('.alerts-view details').first().click();
   await page.waitForTimeout(500);

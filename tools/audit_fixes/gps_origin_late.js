@@ -32,7 +32,7 @@ function fixture(cached = null) {
   const elements = new Map();
   const $ = (sel) => {
     if (!elements.has(sel)) {
-      elements.set(sel, { value: '', hidden: false, style: {}, classList: { toggle: noop, remove: noop }, setAttribute: noop, contains: () => false, focus() { focus.push(sel); } });
+      elements.set(sel, { value: '', hidden: false, style: {}, classList: { add: noop, toggle: noop, remove: noop }, setAttribute: noop, contains: () => false, focus() { focus.push(sel); } });
     }
     return elements.get(sel);
   };

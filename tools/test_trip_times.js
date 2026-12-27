@@ -95,24 +95,24 @@ function earlyTripCards() {
   // Feed later run first, and an early prediction for a different run. Neither moves this walk.
   const other = { ...prediction(first, -7), sch: prediction(first, 0).sch - 8 * 60000 };
   let html = clock(app.update([prediction(later, 2), other, prediction(first, 3)]));
-  assert.match(html, /8:50 AM → 10:11 AM.*in 14 min · 8:58 AM/);
+  assert.match(html, /8:50 AM → 10:11 AM.*<b>in 14 min<\/b> · 8:58 AM/);
   assert.match(html, /81 min<span class="trip-time-unit">/);
   html = clock(app.update([prediction(first, -5, false)]));
   assert.match(html, /8:50 AM → 10:11 AM/);
 
   html = clock(app.update([prediction(later, -3), prediction(first, -5)]));
-  assert.match(html, /8:45 AM → 10:11 AM.*in 6 min · 8:50 AM/);
+  assert.match(html, /8:45 AM → 10:11 AM.*<b>in 6 min<\/b> · 8:50 AM/);
   assert.match(html, /86 min<span class="trip-time-unit">/);
   assert.match(html, /aria-label="Leave in 1 minute, at 8:45 AM, arrive 10:11 AM"/);
   assert.match(html, /Leave at 8:45 AM · 5 min walk/);
-  assert.match(html, /86 min · 1 option/);
+  assert.match(html, /86 min<span class="trip-time-unit">/);
   html = clock(app.pick(later));
-  assert.match(html, /9:07 AM → 10:31 AM.*in 28 min · 9:12 AM/);
+  assert.match(html, /9:07 AM → 10:31 AM.*<b>in 28 min<\/b> · 9:12 AM/);
   assert.match(html, /Leave at 9:07 AM · 5 min walk/);
 
   app.pick(first);
   html = clock(app.update([prediction(first, -7)]));
-  assert.match(html, /8:43 AM → 10:11 AM.*in 4 min · 8:48 AM/);
+  assert.match(html, /8:43 AM → 10:11 AM.*<b>in 4 min<\/b> · 8:48 AM/);
   assert.match(html, /You can't reach the stop in time|You can&#39;t reach the stop in time/);
   assert.match(html, /Needed to leave at 8:43 AM · 5 min walk/);
   assert.match(html, /<b>Too late<\/b>/);
@@ -121,7 +121,7 @@ function earlyTripCards() {
   html = clock(app.update([prediction(first, -6.5)]));
   assert.doesNotMatch(html, /reach the stop in time|Too late/);
   html = clock(app.update([prediction(first, -12)]));
-  assert.match(html, /Already left · 8:43 AM/);
+  assert.match(html, /<b>Already left<\/b> · 8:43 AM/);
   html = clock(app.show([first, later]));
   assert.match(html, /9:10 AM → 10:31 AM/);
   assert.match(html, /<b>Too late<\/b>/);

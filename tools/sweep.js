@@ -38,18 +38,19 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   check('title', (await page.title()) === 'Puget Sound Transit Map', await page.title());
   check('home is simple (no switches)', (await page.locator('.layer').count()) === 0 && (await page.locator('#openLayers').count()) === 1);
   check('map key lists visible line types', (await page.locator('.key-grid li').count()) >= 8, String(await page.locator('.key-grid li').count()));
-  check('filter bar has 8 chips', (await page.locator('.fchip').count()) === 8, String(await page.locator('.fchip').count()));
-  await page.click('.fchip[data-f="Buses"]'); await page.waitForTimeout(400);
+  check('map key has 4 group switches', (await page.locator('.key-group').count()) === 4, String(await page.locator('.key-group').count()));
+  await page.click('.key-group[data-f="Buses"]'); await page.waitForTimeout(400);
   const busesHidden = await page.evaluate(() => {
-    const on = document.querySelector('.fchip[data-f="Buses"]')?.classList.contains('on');
+    const on = document.querySelector('.key-group[data-f="Buses"]')?.getAttribute('aria-pressed') !== 'false';
     const busFeats = (window.__map.getSource('net')?._data?.features || []).filter((f) => ['rapidride', 'frequent', 'local'].includes(f.properties.cat)).length;
     return !on && busFeats === 0;
   });
-  check('Buses chip hides buses', busesHidden);
-  await page.click('.fchip[data-f="Buses"]'); await page.waitForTimeout(400);
-  check('Buses chip brings them back', await page.locator('.fchip[data-f="Buses"].on').count() === 1);
+  check('Buses heading hides buses', busesHidden);
+  await page.click('.key-group[data-f="Buses"]'); await page.waitForTimeout(400);
+  check('Buses heading brings them back', await page.locator('.key-group[data-f="Buses"][aria-pressed="true"]').count() === 1);
   await page.click('#openLayers'); await page.waitForTimeout(500);
   check('legend rows', (await page.locator('.layer').count()) === 16, String(await page.locator('.layer').count()));
+  await page.click('#ltab-display'); await page.waitForTimeout(300);
   check('display settings (4)', (await page.locator('.settings > li').count()) === 4);
   await page.click('.settings li[data-s="tags"] button[data-v="more"]'); await page.waitForTimeout(400);
   check('setting saved', await page.evaluate(() => JSON.parse(localStorage.getItem('kctm:settings') || localStorage.getItem('settings') || '{}').tags === 'more' || Object.keys(localStorage).some((k) => (localStorage.getItem(k) || '').includes('"tags":"more"'))));
@@ -187,11 +188,13 @@ const idle = (page) => page.evaluate(() => new Promise((res) => { const m = wind
   } else check('station visible to click', false);
 
   // theme cycle
+  await page.click('#toolLayersBtn'); await page.waitForTimeout(300);
+  await page.click('#ltab-display'); await page.waitForTimeout(300);
   for (const want of ['dark', 'light', null]) {
-    await page.locator('#themeBtn').click();
+    await page.locator(`.settings li[data-s="theme"] button[data-v="${want || ''}"]`).click();
     await page.waitForTimeout(400);
     const got = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
-    check(`theme button -> ${want || 'auto'}`, got === want, String(got));
+    check(`appearance -> ${want || 'auto'}`, got === want, String(got));
   }
   // zoom buttons
   const z0 = await page.evaluate(() => window.__map.getZoom());

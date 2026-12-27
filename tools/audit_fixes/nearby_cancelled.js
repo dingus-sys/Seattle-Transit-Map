@@ -45,13 +45,13 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     return page;
   };
   const locate = async (page) => {
-    await page.click('#locateBtn');
-    await page.waitForSelector('.nearby-dep-row', { timeout: 20000 });
+    await page.click('#toolNearBtn');
+    await page.waitForSelector('.nearby-card .dep-group', { timeout: 20000 });
   };
-  const rows = (page) => page.$$eval('.nearby-card', (cards) => cards.flatMap((c, card) => [...c.querySelectorAll('.nearby-dep-row')].map((r) => ({
-    card, route: r.dataset.route, to: r.querySelector('.nearby-headsign').textContent, time: r.querySelector('.nearby-time').textContent.trim(),
-    live: r.querySelector('.nearby-time').classList.contains('live'), dot: !!r.querySelector('.sc-live'),
-  }))));
+  const rows = (page) => page.$$eval('.nearby-card', (cards) => cards.flatMap((c, card) => [...c.querySelectorAll('.dep-group')].flatMap((g) => [...g.querySelectorAll('.sc-row')].map((r) => ({
+    card, route: g.dataset.route, to: g.querySelector('.dep-group-head').textContent, time: /^Cancelled/.test(r.title) ? 'Cancelled' : r.querySelector('.dep-eta').textContent.trim(),
+    live: r.classList.contains('is-live'), said: r.title,
+  })))));
   const cancelByNotice = (page, route, minutes) => page.evaluate(({ route, minutes }) => {
     const A = window.__atlas, T = A.alertTools, r = A.routeById(route);
     const [agency, ...rest] = r.rt[0].split('_');
@@ -96,7 +96,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
       const page = await open(() => list);
       if (notice != null && !(await cancelByNotice(page, target.route, notice))) setup('the notice did not attach');
       await locate(page);
-      await page.waitForFunction((h) => [...document.querySelectorAll('.nearby-headsign')].some((e) => e.textContent === h), list[0].tripHeadsign, { timeout: 20000 });
+      await page.waitForFunction((h) => [...document.querySelectorAll('.nearby-card .dep-group-head')].some((e) => e.textContent === h), list[0].tripHeadsign, { timeout: 20000 });
       const got = (await rows(page)).filter((r) => r.card === 0);
       await page.context().close();
       return (headsign) => got.find((r) => r.to === headsign) || setup('no row for ' + headsign + ': ' + JSON.stringify(got));
@@ -109,11 +109,11 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     ]);
     const gone = a('Feed cancelled');
     expect(gone.time === 'Cancelled', `trip cancelled by the live feed is listed as "${gone.time}"`);
-    expect(!gone.live && !gone.dot, 'a cancelled trip still has the live styling: ' + JSON.stringify(gone));
+    expect(!gone.live && !/Live/.test(gone.said), 'a cancelled trip still has the live styling: ' + JSON.stringify(gone));
     const running = a('Still running live');
-    expect(running.time === '20 min' && running.live && running.dot, 'a running live trip lost its countdown or live styling: ' + JSON.stringify(running));
+    expect(running.time === '20 min' && running.live && /Live/.test(running.said), 'a running live trip lost its countdown or live styling: ' + JSON.stringify(running));
     const planned = a('Still running scheduled');
-    expect(planned.time === '30 min' && !planned.live && !planned.dot, 'a running scheduled trip changed: ' + JSON.stringify(planned));
+    expect(planned.time === '30 min' && !planned.live && !/Live/.test(planned.said), 'a running scheduled trip changed: ' + JSON.stringify(planned));
 
     // 3. a feed row with no prediction, cancelled by a notice
     const b = await liveRows([item('Notice cancelled', 10), item('Later trip', 25)], 10);

@@ -77,7 +77,6 @@ class LegendFeaturesTest(unittest.TestCase):
         self.assertIn(".stop-susp-banner", app_css)
         self.assertIn(".stop-susp-pill", app_css)
         self.assertIn(".tt-sched.suspended", app_css)
-        self.assertIn(".legend-nav-btn", app_css)
 
     def test_service_worker_cache_version(self):
         """The service worker precaches the page shell only: the data files are cached as the

@@ -23,7 +23,7 @@ const run = new Function('raw', 'now', 'day', 'clock', `
   const wsfOn = () => false, hasCode = () => false, updateSnow = () => {}, onAlerts = () => {};
   let html;
   const body = () => ({ querySelector: () => null, querySelectorAll: () => [] });
-  const setView = (value) => { html = value; }, setPanelShell = () => {}, bindAlertList = () => {};
+  const setView = (value) => { html = value; }, setPanelShell = () => {}, pageShell = () => {}, bindAlertList = () => {};
   const alertHTML = (a) => '<li>' + a.title + '</li>';
   ${cut('  const alerts =', '  function parseAlerts(')}
   ${cut('  const alertActive =', '  // the whole route is out')}

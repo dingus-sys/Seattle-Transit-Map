@@ -78,6 +78,8 @@ const START = [-122.335, 47.61];
     let { ctx, page } = await open(false);
     await compass(page);
 
+    await page.click('#toolNearBtn');
+    await page.waitForSelector('.nearby-card [data-route]', { timeout: 15000 });
     let want = [-122.335, 47.62];
     await page.evaluate((p) => window.__fix(p), want);
     let c = await eventually(page, at(want));

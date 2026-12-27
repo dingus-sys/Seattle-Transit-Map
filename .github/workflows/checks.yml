@@ -122,6 +122,7 @@ jobs:
               node tools/test_stand_in_vehicles.js   # no internal vehicle id is shown; a timetable stand-in is not live
               node tools/test_ui_layout.js           # 320-1440 px: nothing off screen, no nested controls
               node tools/run_browser_check.js tools/browser_check.js
+              node tools/test_pages_and_controls.js  # map key, Layers, near me, Back, the planner on a phone, nothing covering anything
           - suite: browser-3
             commands: |
               node tools/test_hover_cards.js

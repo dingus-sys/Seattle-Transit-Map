@@ -53,7 +53,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
           states: [station, south, north].map((id) => T.stopState(id)),
           banner: !!document.querySelector('.stop-susp-banner'),
           alert: document.querySelector('#stopAlerts')?.textContent || '',
-          rows: Array.from(document.querySelectorAll('#stopPanelDeps .sc-row'), (row) => row.getAttribute('aria-label')),
+          rows: Array.from(document.querySelectorAll('#stopPanelDeps [data-route]'), (row) => row.getAttribute('aria-label')),
         };
       }, { station: STATION, south: SOUTH, north: NORTH });
     };
@@ -81,7 +81,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     await render([]);
     await page.evaluate(() => { location.hash = ''; });
     await page.locator('.stop-hero').waitFor({ state: 'detached' });
-    await page.click('#locateBtn');
+    await page.click('#toolNearBtn');
     await page.waitForSelector('.nearby-card');
     const nearby = (closed) => page.evaluate(({ station, closed }) => {
       const T = window.__atlas.alertTools;
@@ -90,7 +90,7 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
       T.refresh();
       const card = document.querySelector(`.nearby-card [data-stop="${station}"]`)?.closest('.nearby-card');
       if (!card) throw new Error('station not listed nearby: ' + Array.from(document.querySelectorAll('.nearby-card [data-stop]'), (e) => e.dataset.stop));
-      return { rows: Array.from(card.querySelectorAll('.nearby-dep-row'), (r) => r.textContent), text: card.textContent };
+      return { rows: Array.from(card.querySelectorAll('.dep-group'), (r) => r.textContent), text: card.textContent };
     }, { station: STATION, closed });
     const all = await nearby([]);
     if (all.rows.every(northbound)) throw new Error(`Need a southbound train nearby: ${all.rows.join(' | ')}`);

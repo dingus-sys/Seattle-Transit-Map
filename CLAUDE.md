@@ -101,6 +101,10 @@ python3 tools/check_bikes.py [--corners]      # 14 checks: bikes.json matches ne
                                               #   every sharp corner listed with why in tools/bike_outliers.json,
                                               #   repaired ones must stay met), county trails not cut out
 node tools/test_offline_sw.js                 # 8 checks: after one visit, a reload with no network still draws the map
+node tools/test_pages_and_controls.js         # 46 checks: the map key and filters, Layers' tabs, near me, Back and the browser's
+                                              #   Forward, focus going into a page and back, the planner on a phone,
+                                              #   nothing covering anything at 320, 667x375 and 2560 px (one part: desktop,
+                                              #   stops, phone or sizes)
 node tools/test_ui_layout.js                  # 320-1440 px: nothing off screen, no nested controls, date picker and
                                               #   timetable fit
 node tools/test_live_tracking.js              # 8 checks: a fake noisy WTA bus stays on its line, never backwards or perpendicular;
@@ -372,12 +376,22 @@ inlines it all into one file for the artifact):
 - Bike kinds are one table, `BIKE_KINDS` in `app.js` (name, color light/dark, dashes, width, min zoom,
   family: separated / painted / shared, description): the map layers (`trail-<k>`), widths, swatches,
   the key (a row per kind grouped by family, each kind's share of SDOT's miles; filters by kind or
-  `fam:<family>`), tooltips and cards all read it. The key's "i" (`#bikeInfoBtn`, hover shows, click
-  pins) explains every kind with its share and miles, and how much has nothing solid between bikes
-  and cars. Never add a kind in one place only. The transit key ("On the map") has its own "i"
-  (`#svcInfoBtn`, `svcInfoHTML`): each service type with its routes on the map, midday weekday
-  headway, hours a day and weekend share from `routes.json` `sched`, then how to read the drawing.
-  A quiet home refresh keeps an open "i" open.
+  `fam:<family>`), tooltips and cards all read it. "What each kind means" (`#bikeInfoBtn`) under the key explains every
+  kind with its share and miles, and how much has nothing solid between bikes and cars. Never add a
+  kind in one place only.
+- Panel pages (redesign of Dec 27; the reasons are in `docs/REDESIGN.md`). One panel, one page at a time:
+  - Home (`showHome`) is search, Plan trip, Near me / Saved / Alerts and the map key. The key
+    (`mapKeyHTML`, `KEY_GROUPS`) is also the quick layer switch: a row or a group heading shows or hides its lines.
+  - "Map key and layers" (`showLayers`, the Layers button on the map) has three tabs: Layers (every
+    switch, "Show only", the bike key), Symbols (what drawings, vehicles and alert marks mean, `symbolsTabHTML`)
+    and Display (label and line sizes, light or dark, `displayTabHTML`).
+  - Layers, Alerts, Saved, Near me and About go through `openPage`, which remembers what was up (`rememberPage`,
+    `pageBack`) and which button opened it, so Back returns to the trip, route or stop, and the keyboard to
+    the button. `toMap` is the one way home: it clears the pick, the address and the filters' leftovers.
+  - `history.state.n` counts this visit's steps, so Back is right after the browser's Forward too.
+  - What the map is narrowed to (saved, Night Owl, snow, one bike kind) shows as `#onlyPill` on the map
+    until it is cleared; clearing it never closes the open route or stop.
+  - A page redrawn while it is open goes through `holdFocus`; a list under a text box through `comboBox`.
 - Bike key hover (`setBikeLegendHover`, Dec 24): a kind (or "all") lights on the `bike-hl` layers and
   the rest fades with `setHoverDim(BIKE_KIND_DIM)`, the same fade a bike line under the pointer uses.
   Don't bring back a separate fade: it left vehicles and RapidRide brighter than the lines beside them.
@@ -550,8 +564,8 @@ illegible controls over the light map). `tools/test_theme_consistency.js` checks
 - The MapLibre CSS is vendored in `web/vendor/` (build works offline); the script loads from cdnjs
   with SRI and falls back to jsdelivr. Playwright scripts load via `tools/pw.js`, and a local
   `MAPLIBRE_JS` fulfil needs `Access-Control-Allow-Origin: *` because of `crossorigin`.
-- The home panel footer (unofficial note, privacy, MIT licence, timetable date from `META.built`)
-  is `aboutFooterHTML()`; the subtitle turns amber after `STALE_DAYS` (14).
+- The home panel's last line (`aboutFooterHTML()`) says "Unofficial map" and the timetable date (`META.built`)
+  and opens About (privacy, sources, MIT licence); the subtitle turns amber after `STALE_DAYS` (14).
 - `MPP0` in `geom.js` is 78271.5 × cos(lat) because MapLibre's world is 512 px wide at zoom 0.
   An earlier value twice as big made lanes sit twice as far apart as the lines were wide.
   Don't "fix" it.
@@ -634,7 +648,7 @@ illegible controls over the light map). `tools/test_theme_consistency.js` checks
    every rare variant would require a separate decision about map detail.
 3. The user asked for official agency logos; this was declined (rule 3). The legend now uses the
    map's own vehicle markers (train, streetcar, bus, boat; `vehSymbolURL`/`keySymbol`) beside each
-   line style, on the home key and in the Guide's "Service types" section.
+   line style, in the map key on the home page.
 4. Route ends: `split_at_line_ends` now runs on every layer (it used to be rail only, so the First
    Hill and South Lake Union streetcars stopped ~300 m short of their terminals), and
    `align_ferry_terminals.reach_terminal` brings any crossing that stops short of its own terminal

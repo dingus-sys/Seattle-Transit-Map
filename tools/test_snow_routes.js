@@ -128,13 +128,14 @@ const FIXTURE = fs.readFileSync(path.join(__dirname, 'snow_fixture.geojson'), 'u
     await say(page, [['Metro\'s Emergency Snow Network is in effect today', '', []]]);
     s = await state(page);
     check('the Emergency Snow Network switches the map to the snow routes view', s.esn && s.filter === 'snow', JSON.stringify(s));
-    await page.click('[data-f="snow"]');
+    await page.click('#onlyPill');
     await say(page, [['Metro\'s Emergency Snow Network is in effect today', 'Updated.', []]]);
     s = await state(page);
     check('once the rider turns that view off, it stays off', s.filter !== 'snow', JSON.stringify(s));
     await say(page, []);
 
     // ---- by hand, with no storm
+    await page.click('#toolLayersBtn');
     await page.click('[data-f="snow"]');
     s = await state(page);
     check('the Snow Routes view shows the snow paths any time', s.drawn.includes('metro-11') && s.drawn.includes('metro-2'), JSON.stringify(s));

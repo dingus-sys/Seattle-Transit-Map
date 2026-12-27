@@ -86,14 +86,16 @@ function testRouteCard() {
     const stopState = () => '', closedPlatformsOf = () => new Set(), liveStopStatus = () => ({ state: 'sched_only' });
     const liveDepartures = () => null, cancelledAt = () => null, isRouteSuspended = () => false;
     const routeTitle = (route) => route.label, busNumber = () => '', poiIconSVG = () => '', badgeHTML = () => '';
-    const liveStatusLineHTML = () => 'Published timetable';
+    const liveStatusLineHTML = () => 'Published timetable', CHEV = '';
     return (stop) => routeDeparturesCardHTML(r, stop, r.patterns[0], getRouteDeparturesForStop(r, stop, r.patterns[0]));
   `)(r, stops);
   const terminal = card(stops.seacrest);
-  assert.match(terminal, /class="rd-route-headsign">Downtown Seattle Water Taxi<\/span>/);
+  assert.match(terminal, /class="rd-to">To <span class="rd-route-headsign">Downtown Seattle Water Taxi</);
   assert.match(terminal, /class="rd-hero-eta-val num">in 15 min<\/span>/);
-  assert.match(terminal, /class="rd-dep-dest-name">Downtown Seattle Water Taxi<\/span>/);
-  assert.match(card(stops.downtown), /class="rd-route-headsign">West Seattle Water Taxi<\/span>/);
+  assert.match(terminal, /class="rd-dep-row press is-next"[^>]*\s*aria-label="973 to Downtown Seattle Water Taxi, Scheduled/);
+  // the page says where it goes once: a row names its destination only when it is a different one
+  assert.doesNotMatch(terminal, /rd-dep-dest-name/);
+  assert.match(card(stops.downtown), /aria-label="973 to West Seattle Water Taxi, Scheduled/);
   console.log('PASS the terminal countdown names the return departure and keeps its row');
 }
 
