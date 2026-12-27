@@ -176,7 +176,7 @@
       majorCase: "#d5d3cf", motorway: "#f7f7f5", motorwayCase: "#c9c8c4", rail: "#cfcfcb", runway: "#e1e1dd",
       label: "#6e6e73", halo: "#f2f2ef", place: "#3a3a3c", mask: "#f2f2ef",
       stationFill: "#ffffff", stationStroke: "#3a3a3c", stopFill: "#ffffff", stopStroke: "#8e8e93",
-      casing: "#f8f8f6", shadow: "rgba(20, 28, 48, 0.24)", shine: "#ffffff",
+      casing: "#f8f8f6", shadow: "rgba(20, 28, 48, 0.24)", shine: "#ffffff", dot: "#ffffff", stripe: 1,
     },
     dark: {
       land: "#1c1c1e", water: "#0f2a44", waterLine: "#16395a", waterLabel: "#7aa7d1", park: "#1c3122", wood: "#1d2f22",
@@ -185,6 +185,9 @@
       label: "#98989d", halo: "#1c1c1e", place: "#e5e5ea", mask: "#1c1c1e",
       stationFill: "#1c1c1e", stationStroke: "#e5e5ea", stopFill: "#1c1c1e", stopStroke: "#98989d",
       casing: "#1c1c1e", shadow: "rgba(0, 0, 0, 0.55)", shine: "#ffffff",
+      // the dark map's line colours are light, so white marks on them wash out (Dec 26: the streetcar
+      // and RapidRide): their dots are dark, and the streetcar and monorail have no centre stripe
+      dot: "#1c1c1e", stripe: 0,
     },
   };
 
@@ -737,9 +740,9 @@
         inner(`glass-${g}`, "net", ["all", f, ["==", ["get", "h"], 1]],
           { "line-color": P.shine, "line-opacity": 0, "line-width": px("hm") }, { "line-cap": "round" });
         inner(`center-${g}`, "net", ["all", f, ["==", ["get", "h"], 2]],
-          { "line-color": P.shine, "line-opacity": 0.92, "line-width": px("hm") }, { "line-cap": "round" });
+          { "line-color": P.shine, "line-opacity": g === "rail" ? 0.92 : 0.92 * P.stripe, "line-width": px("hm") }, { "line-cap": "round" });
         inner(`dots-${g}`, "net", ["all", f, ["==", ["get", "h"], 3]],
-          { "line-color": P.shine, "line-opacity": 0.95, "line-width": px("hm"), "line-dasharray": [0.2, 2.4] }, { "line-cap": "round" });
+          { "line-color": P.dot, "line-opacity": 0.95, "line-width": px("hm"), "line-dasharray": [0.2, 2.4] }, { "line-cap": "round" });
         inner(`ties-${g}`, "net", ["all", f, ["==", ["get", "h"], 4]],
           { "line-color": P.casing, "line-width": px("hm"), "line-dasharray": [1.2, 1.6] });
       }
@@ -7475,8 +7478,8 @@
     const tube = (c, w, y, kind) => {
       const d = `M6 ${y} H24`;
       let s = `<path d="${d}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" fill="none"${kind === "dash" ? ' stroke-dasharray="4 6"' : ""}/>`;
-      if (kind === "solid") s += `<path d="${d}" stroke="#fff" stroke-width="${(w * 0.3).toFixed(2)}" stroke-linecap="round" fill="none"/>`;
-      if (kind === "dots") s += `<path d="${d}" stroke="#fff" stroke-width="${(w * 0.34).toFixed(2)}" stroke-linecap="round" stroke-dasharray="0.1 3.4" fill="none"/>`;
+      if (kind === "solid" && (l.key === "link" || BASE[theme].stripe)) s += `<path d="${d}" stroke="#fff" stroke-width="${(w * 0.3).toFixed(2)}" stroke-linecap="round" fill="none"/>`;
+      if (kind === "dots") s += `<path d="${d}" stroke="${BASE[theme].dot}" stroke-width="${(w * 0.34).toFixed(2)}" stroke-linecap="round" stroke-dasharray="0.1 3.4" fill="none"/>`;
       if (kind === "ties") s += `<path d="${d}" stroke="#fff" stroke-width="${(w * 0.6).toFixed(2)}" stroke-dasharray="2 2.5" fill="none"/>`;
       return s;
     };

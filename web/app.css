@@ -3,6 +3,7 @@
    Apple devices; the platform UI face elsewhere). Motion: springs that overshoot slightly,
    so taps, toggles and popups settle with a soft, jelly-like give. */
 :root {
+  color-scheme: light; /* the dark blocks below say dark; a chosen Light stays light on a dark device */
   --map: #f2f2ef;
   --ink: #1d1d1f;
   --ink-2: #3a3a3c;

@@ -497,6 +497,11 @@ the map tiles; the bundled tiles keep only named places of the kinds in `POI_KEE
   its symbol is drawn upright on top (`vglyph:` in `veh-icon`). Without a direction, the round
   badge (`veh:`).
 
+**Theme:** Auto follows the device (`prefers-color-scheme`); the theme button stores a choice (`kctm:theme`).
+CSS and the canvas are themed separately, so a browser extension that restyles CSS leaves them apart:
+`page.html` carries `<meta name="darkreader-lock">` (Dec 26: Dark Reader in Zen gave a dark panel and
+illegible controls over the light map). `tools/test_theme_consistency.js` checks they agree.
+
 ## Timetable and planner notes (audit of Nov 25, 2026)
 
 - `schedule.json` reads every feed's times in Seattle time (`tz_shift_sec`: Amtrak publishes New York time),

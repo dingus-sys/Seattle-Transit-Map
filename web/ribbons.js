@@ -171,9 +171,9 @@ const KCTMRibbons = (() => {
             else gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
             const sizes = [2, 2, 1, 1, 1, 3], offsets = [0, 2, 4, 5, 6, 7];
             for (let i = 0; i < attribs.length; i++) { gl.enableVertexAttribArray(attribs[i]); gl.vertexAttribPointer(attribs[i], sizes[i], gl.FLOAT, false, STRIDE * 4, offsets[i] * 4); }
-            const own = ["body", "dash", "glow"].includes(b.role), color = rgb(b.role === "case" || b.role === "ties" || b.role === "mid" ? style.casing : b.role === "shadow" ? style.shadow : style.shine);
+            const own = ["body", "dash", "glow"].includes(b.role), color = rgb(b.role === "case" || b.role === "ties" || b.role === "mid" ? style.casing : b.role === "shadow" ? style.shadow : b.role === "dots" ? style.dot : style.shine);
             gl.uniform4f(uniforms.color, ...color, 1); gl.uniform1f(uniforms.own, own ? 1 : 0);
-            const alpha = b.role === "shadow" ? 0.12 : b.role === "glow" ? 0.28 : b.role === "shine" ? 0.4 : 1;
+            const alpha = b.role === "shadow" ? 0.12 : b.role === "glow" ? 0.28 : b.role === "shine" ? 0.4 * (b.stack ? 1 : style.stripe) : 1;
             gl.uniform1f(uniforms.opacity, opacity * alpha); gl.uniform1f(uniforms.pattern, b.pattern || 0);
             gl.uniform1f(uniforms.soft, b.role === "shadow" || b.role === "glow" ? 0.9 : 0);
             gl.drawArrays(gl.TRIANGLES, 0, b.data.length / STRIDE);
