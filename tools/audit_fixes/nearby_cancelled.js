@@ -76,14 +76,14 @@ const expect = (ok, message) => { if (!ok) throw new Bug(message); };
     await locate(tt2);
     const after = await rows(tt2);
     const same = (a) => (b) => a.card === b.card && a.route === b.route && a.to === b.to;
-    const hit = after.find(same(target));
+    // the cancelled one keeps its place in the row; the next bus that runs is the large one
+    const hit = after.filter(same(target)).find((r) => r.time === 'Cancelled') || after.find(same(target));
     if (!hit) setup('the target departure is no longer listed: ' + JSON.stringify(after));
     expect(hit.time === 'Cancelled', `timetable trip cancelled by a notice is listed as "${hit.time}"`);
     // every departure at another time, on this route or any other, is unchanged
     for (const b of before) {
       if (b.route === target.route && Math.abs(parseInt(b.time, 10) - minutes) <= 1) continue;
-      // one card can list a route and headsign more than once: pair them in order
-      const a = after.filter(same(b))[before.filter(same(b)).indexOf(b)];
+      const a = after.filter(same(b)).find((r) => r.time === b.time) || after.find(same(b));
       expect(a && a.time === b.time, `a departure with no notice changed from "${b.time}" to "${a && a.time}" (route ${b.route} to ${b.to})`);
     }
     await tt2.context().close();

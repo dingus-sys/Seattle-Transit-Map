@@ -94,6 +94,7 @@ const START = [-122.335, 47.61];
     await eventually(page, (k) => facing(k, 90));
     await still(page);
     const lit = () => page.evaluate(() => window.__atlas.hoverState().key);
+    await page.mouse.move(640, 400); // off whatever row the pointer was left on
     await page.locator('.nearby-card [data-route]').first().hover();
     const before = await lit();
     await page.waitForTimeout(1500);

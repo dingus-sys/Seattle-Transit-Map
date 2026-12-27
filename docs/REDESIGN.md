@@ -32,7 +32,7 @@ TRAVIC and OpenRailwayMap. From store pictures only: Transit, OneBusAway, Cityma
 | First click right, desktop (of 12) | 11 | 11 | 9 | 11 |
 | First click right, phone (of 12) | 11 | 11 | 7 | 6 |
 
-The first-click test gave a model that had not seen the site one picture and one task ("find when the
+The first-click test gave a model that had not seen the site a list of the controls on one resting screen, with their places, and one task ("find when the
 next bus leaves", "hide the ferries") and scored the first place it pressed. It is a cheap stand-in for
 people: good for finding what can't be found, not for taste.
 
@@ -49,3 +49,24 @@ carry words, not only icons (C).
   bus is are in the Symbols tab or under the thing they explain.
 - **Kept as they were:** the map drawing, route colors, hover cards, the planner's searches, the timetable
   page, ferry conditions, the date picker's choices, and the colors and type of the original.
+- **Locate only locates.** It used to open the departures list over the map on the first fix; that list
+  now has its own button, Near me.
+
+## Blind comparison with the old design
+
+Two models that did not know which design was new got the same 16 pictures (eight screens, desktop and
+phone, before and after), one with the old design as "P" and one with it as "Q". Each named the better
+design per screen, then every way each was worse. The new design won 8 of 8 screens with one and 7 of 8
+with the other, which slightly preferred the old empty planner for its labeled Swap button.
+
+What they held against the new one, and what was done:
+
+| Criticism | Done |
+| --- | --- |
+| No one-press dark mode | "Dark mode" at the foot of the home page |
+| Elevator status far down a station's page | Now right under its departures |
+| "Alert feeds unavailable" looked like small print | Drawn as a warning |
+| The chosen direction barely stood out | Unchosen ones are now gray |
+| A blue outline above the Layers tabs | A focus ring on a hidden heading; fixed |
+| Bike filters and the through-Downtown guide left the home page | Kept in Layers and Symbols: few riders need them daily |
+| Save and Share lost their words on route and stop pages | Kept as icons: the space went to departures |

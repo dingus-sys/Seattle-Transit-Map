@@ -31,6 +31,7 @@ const SITE = process.env.SITE || 'http://127.0.0.1:8765';
     const page = await open();
     await page.evaluate(() => window.__map.jumpTo({ center: [-122.33, 47.65], zoom: 11.5 }));
     await page.evaluate(() => window.__atlas.idle());
+    await page.click('#toolLayersBtn');
     const pill = page.locator('.bike-filter-pill', { hasText: 'Painted lanes' }).first();
     await pill.scrollIntoViewIfNeeded(); await pill.hover();
     const lit = await until(page, () => { const h = window.__atlas.hoverDim(); return h.v < 0.33 && window.__map.queryRenderedFeatures({ layers: ['bike-hl'] }).length > 0; });

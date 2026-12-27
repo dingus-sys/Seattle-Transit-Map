@@ -62,8 +62,8 @@ const SAMPLE = +process.env.SAMPLE || 12; // real pointer moves per view
             const others = (A.routesAt({ x: s.x, y: s.y }, 0.5) || []).filter((r) => !so.some(([j]) => A.lineId(j) === r.id));
             const marks = m.queryRenderedFeatures([[s.x - 9, s.y - 9], [s.x + 9, s.y + 9]], { layers: m.getStyle().layers.map((l) => l.id).filter((id) => /stop|badge|station|poi|place|dest/.test(id)) });
             const pk = window.__atlasPick({ x: s.x, y: s.y }) || {};
-            // (the top-right corner holds the live-vehicle note and the zoom buttons, over the map)
-            const bare = !marks.length && !pk.stop && !(s.x > 1080 && s.y < 120);
+            // and nothing of the page lies over the map there (the panel, the vehicle count, the buttons)
+            const bare = !marks.length && !pk.stop && document.elementFromPoint(s.x, s.y) === m.getCanvas();
             out.push({ id: A.lineId(i), x: s.x, y: s.y, px: strandPx, n: so.length, clear: !others.length, bare, pick: pk.r });
           }
         }

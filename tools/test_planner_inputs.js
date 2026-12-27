@@ -11,7 +11,7 @@ const bindInputs = new Function('$', 'dirOrigin', 'dirDest', 'trip', 'calls', 'l
   const clearTripMap = () => calls.push('clear');
   const renderTripPlanView = () => calls.push('render');
   const renderDirSuggestions = (value) => calls.push(value);
-  ${cut('  let appPushes = 0;', '  function selectRoute(')}
+  ${cut('  let appPushes =', '  function selectRoute(')}
   ${cut('    $("#dirTimeInput")?.addEventListener("change",', '    const dirSugBox = ')}
   return () => [dirOrigin, dirDest, currentItineraries, selectedItinerary];
 `);
@@ -71,10 +71,11 @@ const bindToolbar = new Function('document', 'location', 'history', 'pages', `
   const openSheet = (state) => pages.push(state);
   const selected = null, clearSelection = () => {}, showHome = () => {};
   let panelView = 'home';
+  const map = {};
   const onTaskBack = null, stopIndex = {}, RBY = {}, corridorRoutes = [], focusPanelHeading = () => {};
   const showSaved = () => pages.push('saved'), openNearby = () => pages.push('nearby') , setPanelShell = () => {};
   ${cut('  let pageBack = null', '  function closeAllToHome(')}
-  ${cut('  let appPushes = 0;', '  function selectRoute(')}
+  ${cut('  let appPushes =', '  function selectRoute(')}
   ${cut('  function applyHash(', '  // When the timetables were built')}
   ${cut('    for (const btn of document.querySelectorAll("[data-tool]")) {\n      btn.addEventListener', '    $("#onlyPill")')}
   return applyHash;

@@ -39,7 +39,7 @@ function fixture(cached = null) {
   const ctx = vm.createContext({
     $, document: { activeElement: null }, SCHED: true, userCoords: cached, dirOrigin: null, dirDest: null, panelView: 'map',
     mapPickField: null, dirActiveField: null, tripSerial: 0, currentDirSuggestions: [], dirDebounceTimer: null,
-    map: { getCanvas: () => ({ style: {} }) },
+    map: { getCanvas: () => ({ style: {}, focus() {} }) },
     navigator: { geolocation: { getCurrentPosition(success, failure) { pending.push({ success, failure }); } } },
     setTimeout: noop, clearTimeout: noop, isNarrow: () => false, getFavs: () => ({ trips: [] }),
     searchLocalStopsAndPois: () => [{ kind: 'station', name: 'Northgate', desc: 'Light rail / rail station', lat: 47.70, lon: -122.32 }],

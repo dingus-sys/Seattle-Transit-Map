@@ -287,7 +287,7 @@ const { loadPlaywright, routeMapLibre } = require('./pw');
       await fp.locator('#stoplist button').nth(2).click();
       await fp.waitForTimeout(400);
       const staleTxt = await fp.$eval('#routeDepsCardSlot', (el) => el.textContent.replace(/\s+/g, ' '));
-      check('Stale OBA prediction (>120s) says Live (3 min old) on its own departure and nothing says Live prediction', /Live \(3 min old\)/.test(staleTxt) && !/Live prediction/.test(staleTxt), staleTxt.slice(0, 200));
+      check('Stale OBA prediction (>120s) says Live (3 min old) on its own departure and nothing says Live prediction', /Live \(3 min old\)/.test(staleTxt) && !/Live prediction(?!s updated)/.test(staleTxt), staleTxt.slice(0, 200));
 
       obaMode = 'one-old';
       await fp.locator('#stoplist button').nth(3).click();

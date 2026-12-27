@@ -24,7 +24,7 @@ function tap({inside,place=true,distance=0,station=false,cardOpens=true}) {
    return [];
   }
  };
- const context={map,byMouse:false,selected:null,cur:null,mapPickField:null,dirActiveField:null,
+ const context={map,byMouse:false,selected:null,cur:null,mapPickField:null,dirActiveField:null,panelView:'home',
   enabled:new Set(['pois']),DESTINATION_LAYER_IDS:['destinations-hit'],BASE_POI_LAYER_IDS:['poi13'],KEY_DESTINATIONS:[],
   tipHide(){},closePopup(){},showLens(){},isNarrow:()=>false,
   tagAt:()=>inside?{inside,item:{r:0}}:null,

@@ -99,8 +99,8 @@ const check = (name, ok, info = '') => { results.push(!!ok); console.log(`${ok ?
     // ---- the keyboard: into a page and back out to its button; a point on the map without a mouse
     await page.focus('#toolSavedBtn');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(250);
-    check('a page opened from the keyboard takes the keyboard', await page.evaluate(() => document.getElementById('panelBody').contains(document.activeElement)));
+    const inside = await page.waitForFunction(() => document.getElementById('panelBody').contains(document.activeElement), null, { timeout: 5000 }).then(() => true, () => false);
+    check('a page opened from the keyboard takes the keyboard', inside);
     await page.focus('#back');
     await page.keyboard.press('Enter');
     check('and Back returns it to the button', await page.evaluate(() => document.activeElement?.id) === 'toolSavedBtn', await page.evaluate(() => document.activeElement?.id));
@@ -112,7 +112,23 @@ const check = (name, ok, info = '') => { results.push(!!ok); console.log(`${ok ?
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     check('Enter takes the middle of the map as a trip\'s end', /Map location/.test(await page.inputValue('#dirDest')), await page.inputValue('#dirDest'));
+    await page.click('#dirDestClear');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    check('and a second pick is the same end again', /Map location/.test(await page.inputValue('#dirDest')) && !(await page.inputValue('#dirOrig')));
     await page.click('#dirClose');
+    // ---- dark mode in one press, and back
+    const dark = () => page.evaluate(() => document.documentElement.getAttribute('data-dark'));
+    const wasDark = await dark();
+    await page.click('#homeTheme');
+    await page.waitForTimeout(300);
+    const flipped = await dark();
+    await page.click('#homeTheme');
+    await page.waitForTimeout(300);
+    check('dark mode is one press on the home page, and back again', flipped !== wasDark && await dark() === wasDark);
     // ---- near me, without a position
     await page.click('#toolNearBtn');
     await page.waitForSelector('.nearby-card .dep-eta', { timeout: 15000 }).catch(() => {});
@@ -141,8 +157,12 @@ const check = (name, ok, info = '') => { results.push(!!ok); console.log(`${ok ?
     await page.goForward();
     await page.waitForSelector('.rd-origin-name');
     check('the browser\'s Forward keeps the way back', await page.$eval('#taskBackLabel', (e) => e.textContent) !== 'Map');
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('loading')?.hidden === true && window.__atlas?.sched(), null, { timeout: 60000 });
+    await page.waitForSelector('.rd-origin-name', { timeout: 15000 });
     await page.click('#back');
-    check('and the route goes back to the stop', /James St/.test(await page.$eval('#panelBody h2', (e) => e.textContent)) && await page.$('.dep-group') !== null);
+    await page.waitForSelector('.dep-group', { timeout: 15000 });
+    check('and the route goes back to the stop, also after a reload', /James St/.test(await page.$eval('#panelBody h2', (e) => e.textContent)) && await page.$('.dep-group') !== null);
     await page.click('#back');
     check('and the stop goes back to the map', await view(page) === 'home' && !(await page.evaluate(() => location.hash)));
     check('no page errors on the stop and route pages', !page.errors.length, page.errors.join(' | '));

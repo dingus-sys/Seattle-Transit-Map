@@ -3395,9 +3395,9 @@
     const html = `<div class="alerts-view">
       <div class="view-head"><h2 class="view-title">Service alerts</h2></div>
       ${groups.length ? groups.map(([lvl, l]) => `<h2 class="section">${["Notices", "Service changes", "Disruptions"][lvl]} <span class="count">${l.length}</span></h2><ul class="group alerts" role="list">${l.map((a) => alertHTML(a)).join("")}</ul>`).join("")
-        : alerts.road.length ? "" : `<p class="hint" role="status" aria-live="polite">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
+        : alerts.road.length ? "" : `<p class="hint${alerts.got && alerts.failed ? " is-warn" : ""}" role="status" aria-live="polite">${!LIVE ? "Live alert feeds are not enabled in this offline build." : !alerts.got ? "Checking for service alerts…" : alerts.failed ? "Some alert feeds are unavailable. Check your agency before traveling." : "No service alerts right now."}</p>`}
       ${alerts.road.length ? `<h2 class="section">Nearby highway conditions <span class="count">${alerts.road.length}</span></h2><p class="hint">WSDOT road reports in this region. Check your transit agency for route changes.</p><ul class="group alerts" role="list">${alerts.road.map((a) => alertHTML(a, { routes: false })).join("")}</ul>` : ""}
-      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint" role="status" aria-live="polite">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
+      ${alerts.failed && (groups.length || alerts.road.length) ? `<p class="hint is-warn" role="status" aria-live="polite">Some feeds are unavailable. Showing the most recently received notices.</p>` : ""}
       <p class="hint">From the agencies' live alert feeds, checked every few minutes${wsfOn() ? ", including Washington State Ferries bulletins" : ""}. Tap a route number to see it on the map.</p></div>`;
     const existing = body().querySelector(".alerts-view");
     const open = existing ? [...existing.querySelectorAll("details[open]")].map((d) => d.closest(".alert").querySelector(".al-title").textContent) : [];
@@ -5197,7 +5197,7 @@
   const depMinutes = (t) => (t < 60 ? "Due now" : minsUntil(t) + " min");
   function liveStatusLineHTML(status, fallbackNote = "") {
     if (!status) return "";
-    const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt))}` : "";
+    const chk = status.checkedAt ? ` · Checked ${CLOCK.format(new Date(status.checkedAt)).replace(/\s/, "\u00a0")}` : "";
     if (status.state === "offline") return `Offline · showing saved timetable`;
     if (status.state === "rate_limited") return `Live predictions paused (too many requests) · showing scheduled times${chk}`;
     if (status.state === "unavailable") return `Live predictions unavailable · showing scheduled times${chk}`;
@@ -5994,7 +5994,7 @@
   }
   // history entries this page pushed itself: Back may only go "back" onto one of those, never off
   // to whatever site the visitor came from
-  let appPushes = 0;
+  let appPushes = history.state?.n || 0; // a page loaded again is as deep as it was
   // the tab and the history entry name the page they show ("Route 44 · To Ballard ... · Puget Sound
   // Transit Map"), so Back's long-press list and bookmarks aren't all the same title
   const BASE_TITLE = document.title;
@@ -6129,6 +6129,10 @@
   // isn't the map already
   // pages with a plain heading show it in the top bar; a route, stop or place has its own heading below
   const BAR_TITLE = new Set(["directions", "layers", "alerts", "saved", "about", "nearby"]);
+  function pickTheme(v) {
+    if (v) document.documentElement.setAttribute("data-theme", v); else document.documentElement.removeAttribute("data-theme");
+    store.set("theme", v);
+  }
   function setPanelShell(view, title = "", onBack = null, back = "Map") {
     panelView = view;
     const p = $("#panel");
@@ -6723,7 +6727,7 @@
       const k = b.dataset.f;
       if (specialFilter === k) { setSpecialFilter(null); return; }
       specialFilter = k;
-      toMap(); // the list of those routes is the home page while the map is narrowed to them
+      if (pageBack?.label === "Trip") closeTripPlanner(); else toMap(); // the list of those routes is the home page while the map is narrowed to them
       openSheet("half");
       setSpecialFilter(k);
       focusPanelHeading();
@@ -6867,7 +6871,7 @@
   function aboutFooterHTML() {
     const built = builtText({ month: "short", day: "numeric" }), age = dataAgeDays();
     return `<footer class="about-foot">
-      <p>Unofficial map${built ? ` · Timetables from ${esc(built)}${age > STALE_DAYS ? " (may be out of date)" : ""}` : ""} · <button type="button" class="link-btn" id="openAbout">About</button></p>
+      <p>Unofficial map${built ? ` · Timetables from ${esc(built)}${age > STALE_DAYS ? " (may be out of date)" : ""}` : ""} · <button type="button" class="link-btn" id="openAbout">About</button> · <button type="button" class="link-btn" id="homeTheme">${document.documentElement.getAttribute("data-dark") === "1" ? "Light" : "Dark"} mode</button></p>
     </footer>`;
   }
   function showAbout() {
@@ -6975,6 +6979,10 @@
     bindFavListEvents();
     $("#openSaved")?.addEventListener("click", () => openPage(showSaved), opts);
     $("#openAbout")?.addEventListener("click", () => openPage(showAbout), opts);
+    $("#homeTheme")?.addEventListener("click", () => {
+      const want = document.documentElement.getAttribute("data-dark") === "1" ? "light" : "dark";
+      pickTheme(window.matchMedia(`(prefers-color-scheme: ${want})`).matches ? "" : want); // the same as the device: follow it again
+    }, opts);
   }
   // the bike key on the Layers page: each kind filters the map to it, hovering previews it
   function bindBikeKey(opts) {
@@ -7266,9 +7274,7 @@
         buttons.forEach((x) => { x.setAttribute("aria-checked", String(x === b)); x.tabIndex = x === b ? 0 : -1; });
         placeThumb(seg, i, true);
         if (key === "theme") {
-          if (b.dataset.v) document.documentElement.setAttribute("data-theme", b.dataset.v);
-          else document.documentElement.removeAttribute("data-theme");
-          store.set("theme", b.dataset.v);
+          pickTheme(b.dataset.v);
           return;
         }
         settings[key] = b.dataset.v;
@@ -8301,8 +8307,8 @@
       ${suspBanner}
       <div id="stopAlerts"></div>${showFerryInfo(ferryTerminalIds(s))}
       <h3 class="section">Upcoming departures</h3><div id="stopPanelDeps" aria-live="polite">${stopPanelDepsHTML(s, keys, stopIds) || `<p class="hint">${SCHED ? "No upcoming departures listed right now." : "Loading schedule departures…"}</p>`}</div>
-      ${directionsHTML(s.lat, s.lon, s.name)}
       ${elevatorHTML}
+      ${directionsHTML(s.lat, s.lon, s.name)}
       ${rs.length > 1 ? `<details class="stop-routes"><summary><span class="section">${rs.length} routes stop here</span><span class="sc-badges" aria-hidden="true">${rs.slice(0, 12).map((r) => badgeHTML(r)).join("")}${rs.length > 12 ? `<span class="sc-more">+${rs.length - 12}</span>` : ""}</span></summary>${routeRows(rs)}</details>`
         : `<h3 class="section">${rs.length} route${rs.length === 1 ? " stops" : "s stop"} here</h3>${routeRows(rs)}`}`;
     if (s.kind !== "stop") {
@@ -8978,7 +8984,7 @@
   function setupSearch() {
     const input = $("#q"), box = $("#results");
     comboBox(box, [input]);
-    for (const el of [input, box]) el.addEventListener("focusout", (e) => { if (e.relatedTarget && e.relatedTarget !== input && !box.contains(e.relatedTarget)) box.hidden = true; });
+    for (const el of [input, box]) el.addEventListener("focusout", (e) => { if (e.relatedTarget && e.relatedTarget !== input && !box.contains(e.relatedTarget)) { searchGen++; box.hidden = true; } });
 
     const rowHTML = (it, i, attr = "data-i") => {
       const isAct = attr === "data-i" && i === activeSearchIdx;
@@ -11828,7 +11834,7 @@
       name: `Map location (${lngLat.lat.toFixed(4)}, ${lngLat.lng.toFixed(4)})`,
     };
     const target = mapPickField || dirActiveField;
-    if (target === "orig" || (!dirOrigin && dirDest)) {
+    if (target ? target === "orig" : !dirOrigin && dirDest) {
       dirOrigin = pt;
       showToast("From set from map");
     } else {
@@ -12431,6 +12437,8 @@
     updateOnlyPill();
     const hudToggle = $("#hudLiveToggle");
     if (hudToggle) hudToggle.checked = enabled.has("live");
+    const favToggle = $("#toggleFavFilter");
+    if (favToggle) favToggle.checked = specialFilter === "favs";
     if (!map) return;
     const dartOn = enabled.has("dart") && specialFilter !== "snow";
     ["dart-fill", "dart-line", "dart-hl-fill", "dart-hl-casing", "dart-hl-line"].forEach((id) => {
@@ -13376,7 +13384,7 @@
       el.click();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && mapPickField && e.target === map.getCanvas()) { e.preventDefault(); handleMapClickForDirections(map.getCenter()); return; }
+      if (e.key === "Enter" && mapPickField && panelView === "directions" && e.target === map.getCanvas()) { e.preventDefault(); handleMapClickForDirections(map.getCenter()); return; }
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (!$("#dirCustomPicker")?.hidden) { closeCustomDatePicker(); e.preventDefault(); return; }
       if (mapPickField) { cancelMapPick(); e.preventDefault(); return; }
@@ -14425,7 +14433,7 @@
     $("#liveHud")?.classList.toggle("est", mode === "est" || (liveCount === 0 && estCount > 0));
 
     if (mode === "est" || (liveCount === 0 && estCount > 0)) {
-      txt.textContent = count ? `${nWord(count, "vehicle")}, by timetable` : "No live vehicles";
+      txt.textContent = count ? `${nWord(count, "vehicle")}, by timetable` : "No vehicles in view";
     } else if (liveCount > 0 && estCount > 0) {
       txt.textContent = `${nWord(liveCount, "live vehicle")}`;
     } else if (liveCount > 0) {
@@ -14617,6 +14625,7 @@
     for (const btn of document.querySelectorAll("[data-tool]")) {
       btn.addEventListener("click", () => {
         const t = btn.dataset.tool;
+        if (!map) return; // still loading
         if (t === "layers" && panelView === "layers") { (onTaskBack || toMap)(); return; }
         openPage({ layers: () => showLayers(), alerts: () => showAlerts(), saved: () => showSaved(), nearby: () => openNearby() }[t]);
       });
