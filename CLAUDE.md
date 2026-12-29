@@ -130,6 +130,7 @@ node tools/test_boats.js                      # ferry popup goes by WSF's fresh 
 node tools/test_stop_links.js                 # stop links carry the place (?at=stop-x@lat,lon#stop-x), old links still work
 node tools/test_planner_inputs.js             # editing From or To drops the old trip; toolbar pages clear the address
 node tools/test_service_words.js              # "24 hours", "rush hour only", "all day", Today and NOW only where the timetable says so
+node tools/test_loops_and_turns.js            # loops close or join their approach, sharp turns stay near the street
 node tools/test_saved_stops.js                # saved stops keep name and place (`at`), so a renumbered id isn't another stop
 node tools/test_alert_scope.js                # 113 checks: 99 real notices (tools/alert_fixture.json) keep their label and
                                               #   level, and only a notice that takes a stop away closes it
@@ -596,6 +597,10 @@ illegible controls over the light map). `tools/test_theme_consistency.js` checks
 - A check of what runs "now" can fail at night: a station view lists the next two hours, and groups them
   only when two or more directions have a train due. Hold the clock (`page.clock.setFixedTime`), as
   `test_rider_audit.js` does at 2 PM (Dec 23: CI ran it at 2:35 AM Seattle time and it failed).
+- A test that expects exact words, times or coordinates needs frozen input, not `site/data` (Dec 27: a refresh was
+  committed but not published, because Christmas had dropped out of the timetable and a junction had moved 2 m).
+  Freeze the real piece it needs (`tools/service_words_fixture.json`, `tools/loops_fixture.json`), and check the
+  current data by rule, naming no route or date.
 - Never use a shell `pkill -f` pattern that can match its own shell (it exited with 144).
 - A screenshot from the user may be from before the last deploy: check which version it shows
   before chasing a bug that is already fixed.
