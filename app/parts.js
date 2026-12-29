@@ -22,7 +22,7 @@ const tone = (t) => ({ good: 'ok', late: 'warn', very: 'bad', early: 'bad', soft
 export const states = (list) => `<ul class="state">${list.map((s) => `<li class="${tone(s.tone)}" data-f="state">${esc(s.text)}</li>`).join('')}</ul>`;
 const small = (r) => (r ? `<small class="${tone(r.tone)}" data-f="remark">${esc(r.text)}</small>` : '');
 /** What isn't as usual about a line's next departure, then room for cars, then whether it is the last one. */
-const notes = (g, now, all) => { const t = lead(g); return [all && t.from === 'plan' ? null : say.remark(t), t.cancelled ? null : say.cars(t.cars), g.last ? { text: say.lastOne(g, now), tone: 'late' } : null].map(small).join(''); };
+const notes = (g, now, all) => { const t = lead(g); if (g.shut) return small({ text: g.shut, tone: 'very' }); return [all && t.from === 'plan' ? null : say.remark(t), t.cancelled ? null : say.cars(t.cars), g.last ? { text: say.lastOne(g, now), tone: 'late' } : null].map(small).join(''); };
 /** Lines a bus goes on as while you stay on board. */
 export const onward = (list, kind) => (list?.length ? `<ul class="onward">${list.map((x) => `<li><b>${say.STAY}</b><span data-f="onward">${esc(say.onward(x.share, kind))} <button data-go="line" data-i="${x.line}" data-dir="${x.dir}" data-k="on${x.line}.${x.dir}">${badge(x.line)}</button> from ${esc(x.name)}</span></li>`).join('')}</ul>` : '');
 /** How one ride of a trip is doing. */
@@ -30,15 +30,22 @@ export const live = (x, at, now) => small(say.running(x, at, now));
 const lead = (g) => g.times.find((t) => !t.cancelled) || g.times[0], rest = (g) => g.times.filter((t) => t !== lead(g) && !t.cancelled);
 const gone = (g) => g.times.filter((t) => t.cancelled && t !== lead(g)).slice(0, 1);
 
+/** A name too long for the picture of its vehicle: it is written beside it. */
+export const long = (l) => l.label.length > 7 && !/ferry$/i.test(l.label);
+/** Lines as buttons. Boats that share a word ("Ferry") are told apart by where they go. */
+export const chips = (list) => list.map((i) => { const l = lines[i], twin = list.some((k) => k !== i && lines[k].label === l.label); return `<button data-go="line" data-i="${i}" data-k="l${i}">${twin ? `<em style="--c:${colorOf(i)};--on:${inkOn(colorOf(i))}" data-f="line ${i}">${esc(say.ends(l))}</em>` : badge(i)}</button>`; }).join('');
+/** When it leaves; the time in the timetable, struck out, when it won't. */
+const leaves = (g, t, now) => (g.shut || t.cancelled ? `<s>${say.clock(t.at)}</s>` : wait(t.at, now));
+
 /** One line leaving a stop: its drawing, where it goes, when, and anything that isn't as usual. */
 export function departure(g, now, all) {
-  const t = lead(g), l = lines[g.line], more = say.later(rest(g), now);
-  return `<button class="dep" data-go="vehicle" data-id="${esc(t.vehicle || t.trip || '')}" data-line="${g.line}" data-dir="${g.dir}" data-k="d${g.line}|${g.dir}|${esc(g.to)}${esc(g.via || '')}${esc(g.then || '')}${g.off || ''}">${mini(say.drawing(l.kind), color(l.kind), l.label.length > 7 || l.label === 'Ferry' ? '' : l.label, { plan: t.from === 'plan', h: 26, ink: inkOn(color(l.kind)) })}<span class="to" data-f="line ${g.line}"><b data-f="to">${esc(say.OFF[g.off] || g.to)}</b>${g.via || g.bay || g.then ? `<span class="how">${g.via ? `<span data-f="via">via ${esc(g.via)}</span>` : ''}${g.then ? `<span data-f="then">goes on to ${esc(g.then)}</span>` : ''}${g.bay ? `<span>Bay ${esc(String(g.bay).replace(/^bay /i, ''))}</span>` : ''}</span>` : ''}${notes(g, now, all)}${gone(g).map((c) => `<small class="bad">${say.clock(c.at)} is cancelled</small>`).join('')}</span><span class="t" data-f="time">${wait(t.at, now)}${g.off ? ` <small>arrives</small>` : more ? `<small>${more}</small>` : ''}</span></button>`;
+  const t = lead(g), l = lines[g.line], more = g.shut ? '' : say.later(rest(g), now);
+  return `<button class="dep" data-go="vehicle" data-id="${esc(t.vehicle || t.trip || '')}" data-line="${g.line}" data-dir="${g.dir}" data-k="d${g.line}|${g.dir}|${esc(g.to)}${esc(g.via || '')}${esc(g.then || '')}${g.off || ''}">${mini(say.drawing(l.kind), color(l.kind), long(l) || l.label === 'Ferry' ? '' : l.label, { plan: t.from === 'plan', h: 26, ink: inkOn(color(l.kind)) })}<span class="to" data-f="line ${g.line}"><b data-f="to">${esc(say.OFF[g.off] || g.to)}</b>${g.via || g.bay || g.then || long(l) ? `<span class="how">${long(l) ? `<span data-f="line">${esc(l.label)}</span>` : ''}${g.via ? `<span data-f="via">via ${esc(g.via)}</span>` : ''}${g.then ? `<span data-f="then">goes on to ${esc(g.then)}</span>` : ''}${g.bay ? `<span>Bay ${esc(String(g.bay).replace(/^bay /i, ''))}</span>` : ''}</span>` : ''}${notes(g, now, all)}${gone(g).map((c) => `<small class="bad">${say.clock(c.at)} is cancelled</small>`).join('')}</span><span class="t" data-f="time">${leaves(g, t, now)}${g.off ? ` <small>arrives</small>` : more ? `<small>${more}</small>` : ''}</span></button>`;
 }
 /** Whether nothing leaving here is tracked: then it is said once, not on every row. */
-export const planned = (list) => list.length > 0 && list.every((g) => lead(g).from === 'plan' && !lead(g).cancelled);
+export const planned = (list) => list.length > 0 && list.every((g) => lead(g).from === 'plan' && !lead(g).cancelled && !g.shut);
 /** The same facts in one short row, for pointing. */
-export const departureShort = (g, now, all) => { const t = lead(g); return `<p>${badge(g.line)}<span class="to">${way(say.OFF[g.off] || g.to, g.via, g.then)}${notes(g, now, all)}</span><span class="t" data-f="time">${wait(t.at, now)}${g.off ? ' <small>arrives</small>' : ''}</span></p>`; };
+export const departureShort = (g, now, all) => { const t = lead(g); return `<p>${badge(g.line)}<span class="to">${way(say.OFF[g.off] || g.to, g.via, g.then)}${notes(g, now, all)}</span><span class="t" data-f="time">${leaves(g, t, now)}${g.off ? ' <small>arrives</small>' : ''}</span></p>`; };
 
 /** The lines a notice is about: numbers, but boats by where they go, for they all have the same badge. */
 const whom = (ids) => { const boats = ids.filter((i) => say.drawing(lines[i].kind) === 'boat' && !/\d/.test(lines[i].label)), rest = ids.filter((i) => !boats.includes(i)), names = boats.slice(0, 3).map((i) => say.ends(lines[i])); return `<span class="whom">${rest.slice(0, 7).map((i) => badge(i)).join('')}${rest.length > 7 ? `<small>+${rest.length - 7}</small>` : ''}${names.length ? `<small>${esc(names.join(', '))}${boats.length > 3 ? ` +${boats.length - 3}` : ''}</small>` : ''}</span>`; };

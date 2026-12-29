@@ -7,6 +7,7 @@ import { Ways } from '../app/ways.js';
 import { Areas } from '../app/map/areas.js';
 import * as snow from '../app/snow.js';
 import * as say from '../app/say.js';
+import { departure, departureShort, dress, planned } from '../app/parts.js';
 // A street running east. Line 0 runs all day and all night, line 1 only on New Year's Eve night, line 2 has one trip at 1:10 AM.
 const KX = 111195 * Math.cos((47.6 * Math.PI) / 180), at = (m, side = 0) => [-122.32 + m / KX, 47.6 + side / 111195], E6 = (m) => Math.round((m / KX) * 1e6), H = 3600, NOON = Date.parse('2026-12-29T12:00:00-08:00');
 const network = { streets: [{ p: [-122320000, 47600000, E6(4000), 0], row: [['frequent', 0, [0, 1, 2]]] }] }, L = (n, kind) => ({ id: 'metro-' + n, was: [], feed: 'kcm', label: String(n), name: 'A - B', agency: 'Metro', kind, live: ['1_' + n], ways: [{ dir: 0, to: 'East', via: null, path: [1], stops: [[0, 0], [1, 2000], [2, 4000]] }] });
@@ -18,6 +19,17 @@ const make = () => { const ways = new Ways(network, lines), times = new Times({ 
 test('what leaves near a place: nearest stop first, and a line once, at the nearest stop that has it', () => {
   const f = make(), near = f.near(at(100), NOON); assert.deepEqual(near.stops.map((s) => s.name), ['Stop 0 again']); assert.equal(near.stops[0].departures[0].line, 0); assert.ok(near.stops[0].walk >= 1);
   const far = f.near(at(-800), NOON); assert.equal(far.stops[0].name, 'Stop 0', 'nothing within 500 m: it looks up to 1200 m'); const none = f.near(at(-3000), NOON); assert.deepEqual([none.stops.length, none.any], [0, false]); assert.match(say.nearNone(none), /No stop within/);
+});
+test('a stop that is closed is passed over: the line is found at the next stop that is open', () => {
+  const f = make(), shut = { id: 'x', kind: 'stops', label: 'Stop closed', level: 1, lines: [], stops: [3], trips: [] }; f.notices = [shut]; assert.deepEqual(f.near(at(100), NOON).stops.map((s) => s.name), ['Stop 0']);
+  f.notices = [{ ...shut, lines: [1] }]; assert.equal(f.near(at(100), NOON).stops[0].name, 'Stop 0 again', 'closed for another line only'); f.notices = [{ ...shut, kind: 'moved' }]; assert.equal(f.near(at(100), NOON).stops[0].name, 'Stop 0 again', 'a stop that moved still counts'); f.notices = [{ ...shut, level: 0 }]; assert.equal(f.near(at(100), NOON).stops[0].name, 'Stop 0 again', 'not yet');
+});
+test('nothing counts down to a bus that won’t stop: the stop is closed, the line isn’t running, or the trip is cancelled', () => {
+  dress(lines, () => '#0a6'); const f = make(), row = (g) => [departure(g, NOON, false), departureShort(g, NOON, false)], shut = { id: 'x', kind: 'stops', label: 'Stop closed', level: 1, lines: [], stops: [3], trips: [] };
+  assert.ok(row(f.departures([3], NOON)[0]).every((h) => / min/.test(h) && !/<s>/.test(h))); f.notices = [shut]; const [g] = f.departures([3], NOON); assert.equal(g.shut, 'Stop closed'); assert.ok(row(g).every((h) => /<s>/.test(h) && /Stop closed/.test(h) && !/ min/.test(h)), row(g)[0]); assert.equal(planned([g]), false);
+  const both = f.departures([3, 0], NOON).filter((x) => x.line === 0); assert.deepEqual(both.map((x) => [x.stop, x.shut]), [[0, null]], 'the other platform is open');
+  f.notices = [{ ...shut, kind: 'route', label: 'Not running', level: 2, stops: [], lines: [0] }]; assert.equal(f.departures([0], NOON).find((x) => x.line === 0).shut, 'Not running'); assert.equal(f.near(at(100), NOON).stops.length, 0); const s = f.service(0, 0, NOON); assert.deepEqual([s.shut, s.every, s.next], ['Not running', null, null]); assert.deepEqual(say.service(s, lines[0], NOON).map((x) => x.text), ['Not running']);
+  f.notices = []; const c = f.departures([3], NOON)[0]; c.times.forEach((t) => (t.cancelled = true)); assert.ok(row(c).every((h) => /<s>/.test(h) && /cancelled/.test(h) && !/ min/.test(h)));
 });
 test('nothing leaves for two hours: it says when the next one does', () => { const f = make(); f.times.runs[0] = f.times.runs[0].slice(0, 1); const n = f.near(at(4000), NOON); assert.equal(n.stops.length, 0); assert.equal(n.any, false, 'the last stop only lets people off'); });
 test('the lines of the night: a usual night counts, New Year’s Eve doesn’t', () => { const n = make().night(); assert.deepEqual(n.all.map((x) => x.i), [0]); assert.deepEqual(n.some.map((x) => [x.i, x.trips, x.nights]), [[2, 1, 'every']]); assert.equal(say.nightly(n.some[0]), '1 trip between midnight and 4 AM'); });

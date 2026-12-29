@@ -2,7 +2,7 @@ name: Publish the map
 
 # Builds the site at a commit, tries it, publishes it, opens the real page, and puts the version before back if that fails.
 # Going back by hand: Actions, "Publish the map", Run workflow, and give the commit or tag to put up (v1-final is the site before this one).
-# On the branch rebuild-trial it does everything but publish.
+# On the branch rebuild-trial it does all of this except publishing.
 on:
   push:
     branches: [main, rebuild-trial]

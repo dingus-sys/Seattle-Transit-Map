@@ -1,6 +1,9 @@
 // What the browser checks share: a page opened the way a person would find it, and a count of what holds.
+import fs from 'node:fs';
 import { launch } from './browsers.mjs';
-export const NOW = '?now=2026-12-29T17:10:00-08:00', URL0 = process.env.SITE || 'http://localhost:8765/', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 5:10 in the afternoon of the first Tuesday, Wednesday or Thursday the data covers, so a new timetable doesn't break a check written around an old one
+const first = JSON.parse(fs.readFileSync(new URL('../../app/data/manifest.json', import.meta.url))).from, noon = (k) => new Date(Date.UTC(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6) + k, 20)), day = [0, 1, 2, 3, 4, 5, 6].map(noon).find((d) => [2, 3, 4].includes(d.getUTCDay())), summer = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'short' }).format(day).includes('PDT');
+export const NOW = `?now=${day.toISOString().slice(0, 10)}T17:10:00-0${summer ? 7 : 8}:00`, URL0 = process.env.SITE || 'http://localhost:8765/', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Check {
   constructor(who) { this.who = who; this.good = 0; this.bad = 0; }
   ok(yes, what, more = '') { yes ? this.good++ : this.bad++; console.log(`${yes ? 'ok  ' : 'BAD '} ${what}${!yes && more ? ': ' + (typeof more === 'string' ? more : JSON.stringify(more)).slice(0, 700) : ''}`); return yes; }

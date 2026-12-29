@@ -80,6 +80,7 @@ class Check(unittest.TestCase):
         with tempfile.TemporaryDirectory() as f:
             tiny.write(f, d); self.assertEqual(check(f, limits={"S1": 1}).problems, []); self.assertEqual(check(f, limits={"S1": 1}).counts["S1"], 1)
             self.assertEqual([c for c, _ in check(f, limits={"S1": 0}).problems], ["S1"])
+            self.assertEqual(check(f, limits={"S1": 0.9}).problems, [], "a share of the stops"); self.assertEqual([c for c, _ in check(f, limits={"S1": 0.01}).problems], ["S1"])
 
 
 if __name__ == "__main__": unittest.main()

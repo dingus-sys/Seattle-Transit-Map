@@ -36,11 +36,14 @@ SHAPE = {
 
 
 class Report:
-    def __init__(self, limits): self.limits, self.found, self.counts = limits, collections.defaultdict(list), {}
+    def __init__(self, limits): self.limits, self.found, self.counts, self.stops = limits, collections.defaultdict(list), {}, 0
     def add(self, code, what): self.found[code].append(what)
+    def room(self, code):
+        """How many are allowed. A limit under 1 is a share of all the stops on lines: a new timetable brings new ways, and a few more of what was there before is no reason to refuse it."""
+        most = self.limits.get(code, 0); return int(most * self.stops) if 0 < most < 1 else most
     def done(self):
         self.counts = {c: len(w) for c, w in sorted(self.found.items())}
-        self.problems = [(c, w) for c, ws in sorted(self.found.items()) if len(ws) > self.limits.get(c, 0) for w in ws]
+        self.problems = [(c, w) for c, ws in sorted(self.found.items()) if len(ws) > self.room(c) for w in ws]
         return self
 
 
@@ -175,6 +178,7 @@ def check(folder, limits=None):
     for what in seen.values(): r.add("M5", what)
 
     # S: stops
+    r.stops = sum(len(way["stops"]) for l in lines for way in l["ways"])
     for l in lines:
         for way in l["ways"]:
             if not way["path"] or not way["stops"]: continue
@@ -232,5 +236,5 @@ if __name__ == "__main__":
     for code, what in report.problems:
         shown[code] += 1
         if shown[code] <= 8: print(f"{code}  {what}")
-    print("counted:", ", ".join(f"{c} {n} (limit {report.limits.get(c, 0)})" for c, n in report.counts.items()) or "nothing")
+    print("counted:", ", ".join(f"{c} {n} (limit {report.room(c)})" for c, n in report.counts.items()) or "nothing")
     print("REFUSED" if report.problems else "good"); sys.exit(1 if report.problems else 0)

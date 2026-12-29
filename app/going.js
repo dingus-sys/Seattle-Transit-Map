@@ -12,14 +12,14 @@ export class Going {
     for (const v of live.vehicles.values()) if (v.run && v.late != null && live.here(v, now)) set(v.run.ride, v.run.run.start, v.run.day, Math.round(v.late / 1000));
     for (const [id] of live.expected) { const e = live.awaited(id, now); if (e?.late != null) { const [, ride, start, day] = id.split(':').map(Number); set(ride, start, day, Math.round(e.late / 1000)); } }
     for (const [id] of live.off) if (live.dropped(id, now)) { const [, ride, start, day] = id.split(':').map(Number); set(ride, start, day, false); }
-    return { late, out: this.facts.out(now) };
+    return { late, out: new Set(this.facts.out(now).keys()) };
   }
   /** The stops that a chosen stop or station is: there is no walk to it. */
   own({ t, i }) { return t === 'stop' ? [i] : t === 'place' ? this.plan.places[i].stops : []; }
   /** from, to: {at: [lon, lat], t and i when it is a stop or a station}. at: the moment asked for, or null for now; by: be there by then; asked: when it was asked, so the same question keeps its answer. */
   ask({ from, to, at = null, by = false, asked }, now) {
-    const key = JSON.stringify([from, to, at, by, asked]); if (key !== this.key) { const t = at ?? asked, near = Math.abs(t - now) < NEAR, { late, out } = near ? this.changes(now) : { late: null, out: null }; this.found = this.plan.find({ from: from.at, to: to.at, own: { from: this.own(from), to: this.own(to) }, at: t, by, now, late, out }); this.key = key; }
-    const { ways, walk, why } = this.found; return { t: 'trip', id: 'trip', why, walk, asked, ways: ways.map((w) => ({ way: w.way, tags: w.tags, runs: w.runs.map((r) => this.state(r, now)) })) };
+    const key = JSON.stringify([from, to, at, by, asked]); if (key !== this.key) { const t = at ?? asked, near = Math.abs(t - now) < NEAR, { late, out } = near ? this.changes(now) : { late: null, out: null }; this.found = this.plan.find({ from: from.at, to: to.at, own: { from: this.own(from), to: this.own(to) }, at: t, by, now, late, out }); this.key = key; const beside = (e) => [...this.plan.around(e.at, 800)].map(([s]) => s); this.over = this.facts.overAt(this.facts.linesAt([...beside(from), ...beside(to)]), t); }
+    const { ways, walk, why } = this.found; return { t: 'trip', id: 'trip', why, walk, asked, over: this.over, ways: ways.map((w) => ({ way: w.way, tags: w.tags, runs: w.runs.map((r) => this.state(r, now)) })) };
   }
   /** A trip as it stands now. left: its first bus has gone. broken: {what: 'cancelled' | 'missed' | 'late', line, after: the late one before it, at} when it can't be made any more. */
   state(x, now) {

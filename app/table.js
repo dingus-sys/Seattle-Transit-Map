@@ -1,6 +1,8 @@
 // One line's whole timetable, for any day and any of its stops. Works out what it says; the words are in say.js.
 const MIN = 60, DAY = 1440, middle = (g) => [...g].sort((a, b) => a - b)[Math.floor(g.length / 2)];
 
+/** The six days on which nearly every agency changes what it runs. */
+const holiday = (day) => { const d = new Date(day * 86400000), m = d.getUTCMonth() + 1, n = d.getUTCDate(), w = d.getUTCDay(); return (m === 1 && n === 1) || (m === 7 && n === 4) || (m === 12 && n === 25) || (m === 11 && w === 4 && n > 21 && n < 29) || (m === 5 && w === 1 && n > 24) || (m === 9 && w === 1 && n < 8); };
 export class Table {
   /** ends: (line) -> the last day its agency's timetable covers, or null. */
   constructor(times, ends = () => null) { this.times = times; this.ends = ends; this.of = new Map(); times.rides.forEach((r, n) => { let list = this.of.get(r.line); if (!list) this.of.set(r.line, (list = [])); list.push(n); }); this.marks = new Map(); }
@@ -10,8 +12,10 @@ export class Table {
   mark(line, day) {
     if (day < this.times.first || day >= this.times.first + this.times.days || day > (this.ends(line) ?? Infinity)) return null; const k = line + '|' + day; if (!this.marks.has(k)) this.marks.set(k, this.trips(line, day).map((t) => `${t.ride}.${t.run.shape}.${t.run.start}`).sort().join()); return this.marks.get(k);
   }
-  /** Days of the week it runs, Sunday 0: those on which it runs more often than not in the next five weeks. */
-  weekdays(line, from) { const out = []; for (let n = 0; n < 7; n++) { let on = 0, all = 0; for (let w = 0; w < 5; w++) { const m = this.mark(line, from + n + w * 7); if (m == null) continue; all++; if (m) on++; } if (on * 2 > all) out.push(weekday(from + n)); } return out.sort((a, b) => a - b); }
+  /** Days of the week it runs, Sunday 0: those on which it runs more often than not in the next five weeks, holidays left out, or in the week before when there are none ahead. null while a day of the week can't be judged: a timetable about to end says nothing about the days after it. */
+  weekdays(line, from) {
+    const out = []; for (let n = 0; n < 7; n++) { let on = 0, all = 0; for (const w of [0, 1, 2, 3, 4, -1]) { if (w < 0 && all) break; const d = from + n + w * 7, m = holiday(d) ? null : this.mark(line, d); if (m == null) continue; all++; if (m) on++; } if (!all) return null; if (on * 2 > all) out.push(weekday(from + n)); } return out.sort((a, b) => a - b);
+  }
   /** What sets a day apart from the same weekday a week before and after: 'none' (it doesn't run), a weekday whose timetable it runs (0 to 6), 'other', or null: nothing. */
   special(line, day) {
     const own = this.mark(line, day); if (own == null) return null; const near = [day - 7, day + 7].map((d) => this.mark(line, d)).filter((m) => m != null), dow = weekday(day); if (!near.length || near.includes(own)) return null;

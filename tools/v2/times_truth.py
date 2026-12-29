@@ -1,14 +1,23 @@
 """Compares the times in a data folder with the agencies' own timetable files (GTFS): the same line, stop and minute.
 
-    python3 tools/v2/times_truth.py app/data ~/Claude/seattle-transit-map/.cache/gtfs/feeds ct,pt,kt 20261230,20270101,20270102
+    python3 tools/v2/times_truth.py app/data <folder with the agencies' zip files> [ct,pt,kt] [20261230,20270101,20270102]
+
+Without a list: the agencies whose files give a time at every stop, on the next Wednesday, Saturday, Sunday and federal holiday. More than 2% of an agency's
+departures wrong on a day fails. Days we know better than the file (config.py: CLOSED, SHORT_DAYS, ROUTES_OFF) are left out. Use the files the data was built from.
 
 Reads both from scratch and shares no code with the builder, so it can't repeat the builder's mistakes.
 """
 import collections, csv, datetime, io, json, sys, zipfile
 from pathlib import Path
 
-folder, feeds, want, dates = Path(sys.argv[1]), Path(sys.argv[2]).expanduser(), sys.argv[3].split(","), sys.argv[4].split(",")
-m = json.loads((folder / "manifest.json").read_text()); load = lambda n: json.loads((folder / m["files"][n]["path"]).read_text())
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline")); import config                                                                     # noqa: E401, E402
+folder, feeds = Path(sys.argv[1]), Path(sys.argv[2]).expanduser(); m = json.loads((folder / "manifest.json").read_text()); known = lambda feed, date: any(date in (k.get(feed) or {}) for k in (config.CLOSED, config.SHORT_DAYS, config.ROUTES_OFF))
+def coming():
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    a = datetime.datetime.strptime(m["from"], "%Y%m%d"); days = [a + datetime.timedelta(i) for i in range(m["days"])]; off = {d.strftime("%Y%m%d") for d in USFederalHolidayCalendar().holidays(days[0], days[-1])}
+    pick = [next(d for d in days if d.weekday() == w and d.strftime("%Y%m%d") not in off) for w in (2, 5, 6)]; return sorted({d.strftime("%Y%m%d") for d in pick} | set(sorted(off)[:1]))
+want = sys.argv[3].split(",") if len(sys.argv) > 3 else [f for f in "kcm,st,ct,pt,et,kt,it,wta,skagit,wsf,mono".split(",") if (feeds / f"{f}.zip").exists()]; dates = sys.argv[4].split(",") if len(sys.argv) > 4 else coming()
+load = lambda n: json.loads((folder / m["files"][n]["path"]).read_text())
 lines, stops, times = load("lines")["lines"], load("stops")["stops"], load("times"); first = datetime.datetime.strptime(m["from"], "%Y%m%d")
 same = {i: s["id"] for s in stops for i in [s["id"], *s["was"]]}; short = lambda s: "".join(c for c in s.lower() if c.isalnum()); bad = 0
 for feed in want:
@@ -17,6 +26,7 @@ for feed in want:
     for r in read("stop_times.txt"): st[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], r["departure_time"]))
     cal, extra = list(read("calendar.txt")), list(read("calendar_dates.txt")); mine = {i for i, l in enumerate(lines) if l["feed"] == feed}; live = {short(l["label"]) for i, l in enumerate(lines) if i in mine}
     for date in dates:
+        if known(feed, date): print(f"{feed} {date}: left out, its website says other than its file"); continue
         d = datetime.datetime.strptime(date, "%Y%m%d"); n = (d - first).days; on = {c["service_id"] for c in cal if c["start_date"] <= date <= c["end_date"] and c[d.strftime("%A").lower()] == "1"}
         for x in extra:
             if x["date"] == date: (on.add if x["exception_type"] == "1" else on.discard)(x["service_id"])

@@ -86,6 +86,7 @@ jobs:
         run: |
           python3 -m maker.from_old app/data
           python3 -m maker.check app/data
+          python3 tools/v2/times_truth.py app/data "$TRANSIT_CACHE/gtfs/feeds"
           node --test tests/*.test.mjs
           node tools/v2/check-facts.mjs
       - name: Keep these copies as the last good ones

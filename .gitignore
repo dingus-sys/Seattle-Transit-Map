@@ -43,3 +43,6 @@ tools/codex/results/
 
 # The published folder, made by tools/v2/release.mjs
 /dist/
+
+# What tools/v2/check-all.sh writes
+/check-logs/

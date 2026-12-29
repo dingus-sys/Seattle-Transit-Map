@@ -1,7 +1,7 @@
 // A trip: where from, where to and when; the ways to go; the chosen one step by step, drawn on the map with its times.
 import { I, badge, colorOf, esc, live, mini, notices } from './parts.js';
 import { drawing } from './say.js';
-import { fromYmd } from './clock.js';
+import { dayNumber, fromYmd } from './clock.js';
 import { Places, worth } from './places.js';
 import { apart } from './ways.js';
 import { days, moment, start, wall } from './when.js';
@@ -29,32 +29,39 @@ export function trips(Desk) {
   };
   /** Changes something about the trip that is open, or starts one. */
   D.trip_ = function (change) { const p = this.page?.t === 'trip' ? this.page : {}; this.edit = null; this.preview = null; return this.open({ t: 'trip', from: p.from, to: p.to, at: p.at, until: p.until, ...change }); };
+  /** Fills one end with where you are. The answer can take seconds: it is dropped when that end has been filled, or the trip left, in the meantime, and it doesn't take away the end you are writing in. */
+  D.mine = async function (k) {
+    const p = this.page; this.tellAll(this.say.FINDING); const me = await this.me(true); if (!me || this.page !== p) return; const other = this.edit && this.edit !== k ? this.edit : null; if (!other) return this.trip_({ [k]: me });
+    p[k] = me; const el = this.card.querySelector(`[data-end="${k}"]`); if (el) el.value = me.name; if (p.from && p.to) { const typed = this.card.querySelector(`[data-end="${other}"]`)?.value; if (typed === p[other]?.name) this.trip_({}); }
+  };
   /** Goes to (or starts from) a stop, a station or an address. Where you are fills the other end if this browser already may tell. */
   D.toward = async function (k, place) { this.edit = null; this.preview = null; this.open({ t: 'trip', [k]: place }); if (k !== 'to' || !(await this.allowed())) return; const me = await this.me(); if (me && this.page?.t === 'trip' && !this.page.from && this.page.to === place) this.trip_({ from: me }); };
   D.end_ = function (t, i) { const x = t === 'stop' ? this.app.stops[i] : this.app.places[i]; return { name: x.name, at: x.at, t, i }; };
   /** A saved trip, with "your location" meaning where you are today. */
-  D.useTrip = async function (s) { const end = async (e) => { const at = [e.lon, e.lat]; if (!e.isLocation) return { name: e.name, at }; return (await this.me()) || { name: this.say.EARLIER, at }; }; this.trip_({ from: await end(s.orig), to: await end(s.dest), at: null, until: false }); };
-  D.look = async function () { const { from, to } = this.page, again = async (e) => (e.here && (await this.me())) || e; this.trip_({ from: await again(from), to: await again(to) }); };
+  D.useTrip = async function (s) { const end = async (e) => { const at = e.lat == null ? null : [e.lon, e.lat]; if (!e.isLocation) return { name: e.name, at }; return (await this.me()) || (at && { name: this.say.EARLIER, at }); }, p = this.page, from = await end(s.orig), to = await end(s.dest); if (this.page === p) this.trip_({ from, to, at: null, until: false }); };
+  D.look = async function () { const p = this.page, again = async (e) => (e.here && (await this.me())) || e, from = await again(p.from), to = await again(p.to); if (this.page === p) this.trip_({ from, to }); };
 
   // ---- the card
   D.trip = function (f, now) {
     const { say, page: p } = this, ready = p.from && p.to, list = ready && !f.busy ? options(f, p, now) : [], run = this.pickOf(f, now), end = (k) => `<label class="end ${k}"><span class="vh">${say.ENDS[k]}</span><input data-end="${k}" data-k="e${k}" value="${esc(p[k]?.name || '')}" placeholder="${say.ASK[k]}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="${this.edit === k}" aria-controls="picks"><b aria-hidden="true">${esc(p[k]?.name || '')}</b></label>`;
     const head = `${this.tops(ready ? this.tripStar(p) : '')}<h1 class="vh">${esc(say.trip(p))}</h1><div class="ends">${end('from')}${end('to')}<button class="swap" data-go="swap" data-k="sw" aria-label="${say.SWAP}">${I.swap}</button></div>${this.whens(p, now)}`;
     if (this.edit) return [head, `<div id="picks" role="listbox" aria-label="${say.PICKS}">${this.picks()}</div>`]; if (!ready) return [head, ''];
-    if (f.busy) return [head, `<p class="none" role="status">${say.LOOKING}</p>`]; const said = `<p class="vh" role="status">${esc(say.found(list.length, list[0]))}</p>`;
-    if (!list.length) return [head, `<p class="none" role="status">${esc(say.nothing(f.why, p))}</p>${f.why === 'load' || f.why === 'soon' ? `<p class="foot"><button class="act" data-go="look" data-k="lk">${say.LOOK}</button></p>` : ''}`];
+    if (f.busy) return [head, `<p class="none" role="status">${say.LOOKING}</p>`]; const said = `<p class="vh" role="status">${esc(say.found(list.length, list[0], p.at ?? now, now))}</p>`;
+    const over = f.over?.length ? `<p class="all" data-f="over">${esc(say.over(f.over))}</p>` : '';
+    if (!list.length) return [head, `${over}<p class="none" role="status">${esc(say.nothing(f.why, p))}</p>${f.why === 'load' || f.why === 'soon' ? `<p class="foot"><button class="act" data-go="look" data-k="lk">${say.LOOK}</button></p>` : ''}`];
     const old = p.at == null && now - f.asked > FAR, stale = run && !good(run);
-    return [head, `${said}${this.veil(f)}${f.why && f.walk ? `<p class="all">${esc(say.nothing(f.why, p))}</p>` : ''}<div class="opts" role="group" aria-label="${say.WAYS}">${list.map((w) => this.option(w, run, now, list.length)).join('')}</div>${run ? this.steps(run, p, now) : ''}${old || stale ? `<p class="foot"><button class="act" data-go="look" data-k="lk">${I.go}${say.LOOK}</button></p>` : ''}`];
+    return [head, `${said}${this.veil(f)}${over}${f.why && f.walk ? `<p class="all">${esc(say.nothing(f.why, p))}</p>` : ''}<div class="opts" role="group" aria-label="${say.WAYS}">${list.map((w) => this.option(w, run, now, list.length)).join('')}</div>${run ? this.steps(run, p, now) : ''}${old || stale ? `<p class="foot"><button class="act" data-go="look" data-k="lk">${I.go}${say.LOOK}</button></p>` : ''}`];
   };
   D.option = function (w, run, now, many) {
-    const { say } = this, r = shown(w, run?.key), on = r === run, { lines } = this.app, rides = r.legs.filter((l) => l.t === 'ride'), t = say.wait(r.arrive, 0), tag = many > 1 && w.tags.map((x) => say.TAGS[x]).filter(Boolean)[0], bad = say.trouble(r, lines);
-    const pictures = rides.length ? rides.map((l) => mini(drawing(lines[l.line].kind), colorOf(l.line), lines[l.line].label.length > 7 ? '' : lines[l.line].label, { h: 22 })).join('') : I.walk, others = on && w.runs.length > 1 ? `<div class="runs" role="group" aria-label="${say.RUNS}">${w.runs.map((x) => `<button data-go="run" data-key="${esc(x.key)}" data-k="r${esc(x.key)}" aria-pressed="${x === r}"${x.broken || x.left ? ' class="gone"' : ''}>${say.clock(x.leave)}</button>`).join('')}</div>` : '';
-    return `<div class="opt${on ? ' on' : ''}"><button data-go="run" data-key="${esc(r.key)}" data-k="o${esc(w.way)}" aria-pressed="${on}"><span class="vs">${pictures}<span class="vh">${esc(say.by(rides, lines))}</span></span><span class="t"><b>${t.big}</b> ${t.unit}</span><small class="${bad ? 'bad' : ''}"><b>${esc(bad ? bad.short : say.leaves(r.leave, now, r.key === 'walk' && !this.page.until, this.page.at))}</b>${tag ? `<span>${tag}</span>` : ''}</small><small>${say.long(r.arrive - r.leave)}</small></button>${others}</div>`;
+    const { say } = this, r = shown(w, run?.key), on = r === run, { lines } = this.app, rides = r.legs.filter((l) => l.t === 'ride'), t = say.wait(r.arrive, 0), tag = many > 1 && w.tags.map((x) => say.TAGS[x]).filter(Boolean)[0], bad = say.trouble(r, lines), day = say.nextDay(r.arrive, this.page.at ?? now, now);
+    const pictures = rides.length ? rides.map((l) => (lines[l.line].label.length > 7 ? badge(l.line) : mini(drawing(lines[l.line].kind), colorOf(l.line), lines[l.line].label, { h: 22 }))).join('') : I.walk, others = on && w.runs.length > 1 ? `<div class="runs" role="group" aria-label="${say.RUNS}">${w.runs.map((x) => `<button data-go="run" data-key="${esc(x.key)}" data-k="r${esc(x.key)}" aria-pressed="${x === r}"${x.broken || x.left ? ' class="gone"' : ''}>${say.clock(x.leave)}</button>`).join('')}</div>` : '';
+    return `<div class="opt${on ? ' on' : ''}"><button data-go="run" data-key="${esc(r.key)}" data-k="o${esc(w.way)}" aria-pressed="${on}"><span class="vs">${pictures}<span class="vh">${esc(say.by(rides, lines))}</span></span><span class="t"><b>${t.big}</b> ${t.unit}${day ? `<small>${day}</small>` : ''}</span><small class="${bad ? 'bad' : ''}"><b>${esc(bad ? bad.short : say.leaves(r.leave, now, r.key === 'walk' && !this.page.until, this.page.at))}</b>${tag ? `<span>${tag}</span>` : ''}</small><small>${say.long(r.arrive - r.leave)}</small></button>${others}</div>`;
   };
   D.steps = function (r, p, now) {
     const { say } = this, { lines } = this.app, out = [], bad = say.trouble(r, lines), last = r.legs[r.legs.length - 1], trouble = (s) => (s.trouble ? `<small class="warn">${esc(s.trouble)}</small>` : ''), row = (c, at, html, more = '') => out.push(`<li class="${c}"${more}><time>${at == null ? '' : say.clock(at)}</time><i>${c === 'foot' ? I.walk : ''}</i><span>${html}</span></li>`);
     r.legs.forEach((l, k) => {
       const next = r.legs[k + 1]; if (l.t === 'walk') return row('foot', k ? null : r.leave, `<b>${say.walk(l)}</b>`); const c = ` style="--c:${colorOf(l.line)}"`, end = l === last || (next?.t === 'ride' && next.stay);
+      const before = r.legs.slice(0, k).findLast((x) => x.t === 'ride'), idle = before && !l.stay ? l.leave - before.arrive - (r.legs[k - 1].t === 'walk' ? r.legs[k - 1].min * 60000 : 0) : 0; if (idle >= 20 * 60000) row('idle', null, `<b>${say.waits(idle)}</b>`);
       row(l.stay ? 'aboard stay' : 'aboard', l.stay ? null : l.leave, `${l.stay ? `<b>${say.STAY}</b>` : `<b>${esc(say.stop(l.on))}</b>${trouble(l.on)}`}<button class="with" data-go="vehicle" data-id="${esc(l.vehicle || l.trip)}" data-line="${l.line}" data-dir="${l.dir}" data-k="v${k}">${badge(l.line)}<span>${esc(say.sign(l))}</span></button><small>${say.stretch(l)}</small>${live(l.live, l.leave, now)}`, c);
       if (!end) row('off', l.arrive, `<b>${esc(say.off(l.off, next))}</b>${trouble(l.off)}`, c);
     });
@@ -63,7 +70,7 @@ export function trips(Desk) {
   D.tripStar = function (p) { const on = this.store.tripAt(p.from, p.to) >= 0; return `<button class="star" data-go="keep" data-k="star" aria-pressed="${on}" aria-label="${on ? 'Saved. Press to remove' : 'Save this trip'}">${I.star}</button>`; };
   D.whens = function (p, now) {
     const { say } = this, m = this.app.manifest, on = p.at == null ? 'now' : p.until ? 'by' : 'at', w = p.at != null && wall(p.at), list = w ? days(now, fromYmd(m.from) + m.days - 1) : []; if (w && !list.includes(w.day)) list.unshift(w.day);
-    return `<div class="when"><div class="dirs" role="group" aria-label="When">${Object.entries(say.WHEN).map(([k, text]) => `<button data-go="when" data-when="${k}" data-k="w${k}" aria-pressed="${on === k}">${text}</button>`).join('')}</div>${w ? `<div class="clock"><select data-day data-k="day" aria-label="Day">${list.map((d) => `<option value="${d}"${d === w.day ? ' selected' : ''}>${esc(say.day(d, list[0]))}</option>`).join('')}</select><input type="time" step="300" required data-time data-k="time" aria-label="Time in Seattle" value="${w.time}"></div>` : ''}</div>`;
+    return `<div class="when"><div class="dirs" role="group" aria-label="When">${Object.entries(say.WHEN).map(([k, text]) => `<button data-go="when" data-when="${k}" data-k="w${k}" aria-pressed="${on === k}">${text}</button>`).join('')}</div>${w ? `<div class="clock"><select data-day data-k="day" aria-label="Day">${list.map((d) => `<option value="${d}"${d === w.day ? ' selected' : ''}>${esc(say.day(d, dayNumber(now)))}</option>`).join('')}</select><input type="time" step="300" required data-time data-k="time" aria-label="Time in Seattle" value="${w.time}"></div>` : ''}</div>`;
   };
 
   // ---- choosing an end: your location, a spot on the map, saved stops, and what you type
@@ -82,7 +89,7 @@ export function trips(Desk) {
     await new Promise((r) => setTimeout(r, 220)); if (late()) return; const found = await places.find(text); if (found === undefined || late()) return; draw({ text, more: found, list: [...near, ...(found || []).slice(0, 5).map((x) => ({ ...x, key: x.at.join(), group: say.ELSEWHERE }))] });
   };
   D.choose = async function (n) {
-    const x = this.choices.list[n], k = this.edit; if (!x || !k) return; if (x.what === 'saved') return this.useTrip(x.trip); if (x.what === 'map') return this.aim(k); if (x.what === 'here') { this.tellAll(this.say.FINDING); const me = await this.me(true); if (!me || this.page?.t !== 'trip') return; return this.trip_({ [k]: me }); }
+    const x = this.choices.list[n], k = this.edit; if (!x || !k) return; if (x.what === 'saved') return this.useTrip(x.trip); if (x.what === 'map') return this.aim(k); if (x.what === 'here') { return this.mine(k); }
     this.trip_({ [k]: x.t ? this.end_(x.t, x.i) : { name: x.name, at: x.at } });
   };
   /** Starts or stops choosing an end. */
@@ -124,8 +131,9 @@ export function trips(Desk) {
     const { card } = this, end = (e) => e.target.closest?.('[data-end]'), run = (e) => { const b = e.target.closest?.('.opts [data-key]'); return b && this.facts?.t === 'trip' ? options(this.facts, this.page, Date.now()).flatMap((w) => w.runs).find((r) => r.key === b.dataset.key) : null; };
     const see = (r) => { if (this.page?.t !== 'trip' || this.preview === r) return; const now = this.pickOf(this.facts); if (r && r.key === now?.key) r = null; if (!r && !this.preview) return; this.preview = r; this.tripMap(this.facts, true, r || now); this.labels(this.facts, Date.now()); };
     card.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') see(run(e)); }); card.addEventListener('pointerleave', () => see(null));
-    document.addEventListener('focusin', (e) => { const el = end(e); if (el && card.contains(el)) { this.editing(el.dataset.end); el.select(); } else if (this.edit && !e.target.closest?.('#picks')) this.editing(null); });
-    document.addEventListener('pointerdown', (e) => { if (this.edit && !card.contains(e.target)) { document.activeElement?.blur?.(); this.editing(null); } }); card.addEventListener('click', (e) => { const el = end(e); if (el) this.editing(el.dataset.end); }); card.addEventListener('input', (e) => { const el = end(e); if (el) this.suggest(el.value); });
+    document.addEventListener('focusin', (e) => { const el = end(e); if (el && card.contains(el)) { this.editing(el.dataset.end); el.select(); this.entered = el; } else if (this.edit && !e.target.closest?.('#picks')) this.editing(null); });
+    document.addEventListener('pointerdown', (e) => { if (this.edit && !card.contains(e.target)) { document.activeElement?.blur?.(); this.editing(null); } }); card.addEventListener('click', (e) => { const el = end(e); if (!el) return; const just = this.entered === el || this.edit !== el.dataset.end; this.editing(el.dataset.end); if (just && el.selectionStart === el.selectionEnd) el.select(); this.entered = null; });       // Firefox drops the selection when the button comes up
+    card.addEventListener('input', (e) => { const el = end(e); if (el) this.suggest(el.value); });
     let wait; const set = (e) => { if (!e.target.matches?.('[data-day], [data-time]')) return; const p = this.page, at = moment(+card.querySelector('[data-day]').value, card.querySelector('[data-time]').value); clearTimeout(wait); if (at == null || at === p.at) return; wait = setTimeout(() => this.page === p && this.trip_({ at }), e.type === 'change' && e.target.matches('select') ? 0 : 450); }; card.addEventListener('input', set); card.addEventListener('change', set);
   };
   /** The keys that mean something while you choose an end or a spot. Says whether it took the key. */

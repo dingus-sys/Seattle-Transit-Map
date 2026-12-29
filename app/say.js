@@ -24,6 +24,8 @@ export function state(v, now, what = 'bus') {
   if (v.boat) out.push(...crossing(v.boat, now)); const old = v.seen ? Math.floor((now - v.seen) / 60000) : 0; if (v.here === false) out.push({ text: `Not heard from for ${count(Math.max(1, old), 'min', 'min')}`, tone: 'late' }); else if (old >= 3) out.push({ text: `Position is ${old} min old`, tone: 'soft' });
   if (late && v.here !== false && !(v.boat && (!v.boat.left || late.tone === 'early'))) out[v.boat ? 'push' : 'unshift'](late); const s = seats(v.full); if (s) out.push({ text: v.people ? `${s.text}, ${v.people[0]} of ${v.people[1]} taken` : s.text, tone: s.tone }); return out;
 }
+/** A vehicle with no stop ahead of it: it has come to its last one, or we can't tell its direction. */
+export const noStops = (f) => (f.to ? 'It is at its last stop.' : 'We don’t know yet which way it is going.');
 /** The note under a departure, only when something isn't normal. */
 export function remark(t) { if (t.cancelled) return { text: 'This trip is cancelled', tone: 'very' }; if (t.from === 'plan') return { text: NOT_TRACKED, tone: 'soft' }; const l = lateness(t.late); if (l && l.tone !== 'good') return { text: l.tone === 'early' ? `Coming ${l.text}` : l.text, tone: l.tone }; const s = seats(t.full); return s && s.level > 2 ? { text: s.text, tone: s.tone } : null; }
 
@@ -35,7 +37,7 @@ export const ends = (l) => (l.name || line({ ...l, kind: '' })).replace(/^(Stree
 export const drawing = (kind) => (kind === 'streetcar' ? 'streetcar' : RAIL.test(kind) || kind === 'monorail' ? 'train' : BOAT.test(kind) ? 'boat' : 'bus');
 /** How a line runs now, most important first: [{text, tone}]. Of one direction, which is named where the line has two and it matters. */
 export function service(f, l, now) {
-  const out = [], what = vehicle(l.kind); if (f.every) out.push({ text: `Every ${f.every} min now${f.alone ? `, only to ${f.to}` : ''}` }); if (f.running) out.push({ text: `${count(f.running, what, what + (what === 'bus' ? 'es' : 's'))} on the way${f.dirs.length > 1 ? ` to ${f.to}` : ' now'}` });
+  if (f.shut) return [{ text: f.shut, tone: 'very' }]; const out = [], what = vehicle(l.kind); if (f.every) out.push({ text: `Every ${f.every} min now${f.alone ? `, only to ${f.to}` : ''}` }); if (f.running) out.push({ text: `${count(f.running, what, what + (what === 'bus' ? 'es' : 's'))} on the way${f.dirs.length > 1 ? ` to ${f.to}` : ' now'}` });
   if (!f.every && !f.running && f.next) out.push({ text: `Next one leaves at ${when(f.next, now)}` }); if (f.running === 0 && f.every) out.push({ text: 'None on the way now' }); if (f.runs?.length && f.runs.length < 7) out.push({ text: weekdays(f.runs) }); if (f.over) out.push({ text: over([[l.agency, f.over]]), tone: 'soft' }); else if (!out.length) out.push({ text: 'No trips in the next week', tone: 'soft' }); return out;
 }
 /** Where our timetable for some agencies stops: [[agency, its last day], ...]. */
@@ -43,6 +45,7 @@ export const over = (list) => list.map(([agency, last]) => `We have no ${agency}
 const ymd = (s) => date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), 20));
 /** When none of our timetables reach today. */
 export const OFFLINE = 'No network. The map, timetables and trips still work.', ONLINE = 'The network is back.', LIFTS = 'Are the elevators working?';
+export const COUNTED = 'Cloudflare counts visits here, without cookies. The stops, trips and places you look at aren’t sent to it.';
 export const put = (iso) => `The timetables were put together on ${new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'long', day: 'numeric', year: 'numeric' })}.`;
 export const ALL_OVER = 'Our timetables have run out. Only live positions are right.';
 /** A kind of line you have turned off. */
@@ -58,7 +61,7 @@ export const vehicle = (kind) => ({ train: 'train', streetcar: 'streetcar', boat
 export function quiet(f, now) { if (!f.later) return f.over.length ? over(f.over) : 'Nothing is scheduled here in the days we know.'; return f.off ? `Nothing arrives in the next two hours. The next one comes at ${when(f.later, now)}.` : `Nothing in the next two hours. The next one leaves at ${when(f.later, now)}.`; }
 /** The last day a timetable covers, from "20270320". */
 export const until = (last) => `until ${ymd(last)}`;
-export const stopLine = (s) => [s.bay && `Bay ${s.bay}`.replace(/^Bay (bay|platform|zone)/i, '$1'), s.side, s.note, s.code && `Stop ${s.code}`].filter(Boolean);
+export const stopLine = (s) => { const out = [s.bay && `Bay ${s.bay}`.replace(/^Bay (bay|platform|zone)/i, '$1'), s.side, s.note && s.note[0].toUpperCase() + s.note.slice(1), s.code && `Stop ${s.code}`].filter(Boolean), low = out.map((x) => x.toLowerCase()); return out.filter((x, i) => low.indexOf(low[i]) === i); };
 /** Which way buses leave a stop, from degrees: what tells the two sides of a street apart. */
 export const side = (d) => (d == null ? null : ['Northbound', 'Eastbound', 'Southbound', 'Westbound'][Math.round((((d % 360) + 360) % 360) / 90) % 4]);
 /** The kinds of bike lines, best kept apart from cars first: [what they have in common, {kind: [name, what it is]}]. */
@@ -88,7 +91,7 @@ export function often(list) {
 }
 /** The days of the week a line runs, Sunday 0. */
 export function weekdays(list) {
-  const k = list.join(''); if (k === '0123456') return 'Runs every day'; if (!k) return ''; if (k === '06') return 'Runs only on weekends'; if (list.length === 1) return `Runs only on ${DAYS[list[0]]}s`; const week = list.map((d) => (d === 0 ? 7 : d)).sort((a, b) => a - b), name = (d) => DAYS[d % 7]; return week.length > 2 && week.at(-1) - week[0] === week.length - 1 ? `Runs ${name(week[0])} to ${name(week.at(-1))}` : `Runs ${week.slice(0, -1).map(name).join(', ')} and ${name(week.at(-1))}`;
+  if (!list) return ''; const k = list.join(''); if (k === '0123456') return 'Runs every day'; if (!k) return ''; if (k === '06') return 'Runs only on weekends'; if (list.length === 1) return `Runs only on ${DAYS[list[0]]}s`; const week = list.map((d) => (d === 0 ? 7 : d)).sort((a, b) => a - b), name = (d) => DAYS[d % 7]; return week.length > 2 && week.at(-1) - week[0] === week.length - 1 ? `Runs ${name(week[0])} to ${name(week.at(-1))}` : `Runs ${week.slice(0, -1).map(name).join(', ')} and ${name(week.at(-1))}`;
 }
 /** What sets this day apart from others of its name. */
 export function special(f) {
@@ -120,11 +123,13 @@ export const trip = (p) => (p.to ? `Trip to ${p.to.name}` : p.from ? `Trip from 
 export const day = (d, today) => { const noon = d * 86400000 + 20 * 3600000; return d === today ? 'Today' : d === today + 1 ? 'Tomorrow' : `${weekday(noon).slice(0, 3)}, ${date(noon).replace(/^(\w{3})\w*/, '$1')}`; };
 /** When to leave; for: the moment asked about, whose day the card already shows. */
 export const leaves = (at, now, walk, asked) => { if (walk) return 'Leave any time'; const m = minutes(at, now); return m < 1 ? 'Leave now' : m < 60 ? `Leave in ${m} min` : `Leave at ${when(at, asked ?? now)}`; };
-export const long = (ms) => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60); return `${h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`} trip`; };
+export const lasts = (ms) => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; }, long = (ms) => `${lasts(ms)} trip`, waits = (ms) => `Wait ${lasts(ms)}`;
+/** The day something ends when that isn't the day asked about: "tomorrow", "on Friday", or ''. The hours before four belong to the evening before. */
+export const nextDay = (at, asked, now) => { const late = at - 4 * 3600000; return dayNumber(late) <= dayNumber(asked) ? '' : dayNumber(at) - dayNumber(now) === 1 ? 'tomorrow' : `on ${weekday(at)}`; };
 /** The lines of a trip, one after another: "44, then 1 Line". */
 export const by = (rides, lines) => (rides.length ? rides.map((r) => line(lines[r.line]).replace(/^Route /, '')).join(', then ') : 'Walk all the way');
 export const stop = (s) => s.name + (s.bay ? `, ${stopLine({ bay: s.bay })[0]}` : ''), off = (s) => `Get off at ${stop(s)}`;
-export const walk = (l) => `Walk ${l.min} min`, sign = (l) => `to ${l.to}${l.via ? ` via ${l.via}` : ''}`, stretch = (l) => `${count(l.n, 'stop')}, ${Math.max(1, Math.round((l.arrive - l.leave) / 60000))} min`;
+export const walk = (l) => `Walk ${l.min} min`, sign = (l) => `to ${l.to}${l.via ? ` via ${l.via}` : ''}`, stretch = (l) => `${count(l.n, 'stop')}, ${lasts(l.arrive - l.leave)}`;
 /** How one ride of a trip is doing: {text, tone} or null when it is too far ahead to say. */
 export function running(x, at, now) { if (x.cancelled) return { text: 'This trip is cancelled', tone: 'very' }; if (x.from === 'plan') return at - now < 3600000 ? { text: NOT_TRACKED, tone: 'soft' } : null; const l = lateness(x.late), s = seats(x.full); return s && s.level > 2 ? { text: `${l.text}. ${s.text}`, tone: l.tone === 'good' ? s.tone : l.tone } : l; }
 /** Why a trip can't be made any more, or that it has begun: {short, long} or null. */
@@ -132,7 +137,7 @@ export function trouble(r, lines) {
   const b = r.broken, name = (i) => line(lines[i]); if (b?.what === 'cancelled') return { short: 'Cancelled', long: `${name(b.line)} at ${clock(b.at)} is cancelled.` }; if (b?.what === 'missed') return { short: 'Misses a change', long: `${name(b.after)} would now arrive too late for ${name(b.line)} at ${clock(b.at)}.` };
   if (b?.what === 'late') return { short: 'Too late to catch', long: `You would have had to leave at ${clock(b.at)}.` }; if (r.left) return { short: `Left at ${clock(r.left)}`, long: `${name(r.legs.find((l) => l.t === 'ride').line)} left at ${clock(r.left)}.` }; return null;
 }
-export const found = (n, first) => (n ? `${count(n, 'way')} to go. The first gets there at ${clock(first.runs[0].arrive)}.` : '');
+export const found = (n, first, asked, now) => (n ? `${count(n, 'way')} to go. The first gets there at ${clock(first.runs[0].arrive)}${((d) => d && ` ${d}`)(nextDay(first.runs[0].arrive, asked, now))}.` : '');
 /** Why there is no way to go, and what would help. */
 export const nothing = (why, p) => ({ there: 'You are there already. Choose another place.', start: `No bus, train or boat stops near ${p.from.name}.`, end: `No bus, train or boat stops near ${p.to.name}.`, soon: 'Nothing gets there by then from now. Choose a later time.', load: 'The timetables didn’t load. Check your connection.', nowhere: 'One of these places isn’t on this map.' })[why] || (p.at == null ? 'No trip we know of goes between these places in the hours ahead. Try another time.' : 'No trip we know of goes between these places then. Try another time.');
 export const noPlace = (text, failed) => `Nothing by the name “${text}” on this map.${failed ? ` ${NO_ADDRESSES}` : ''}`;

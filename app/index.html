@@ -15,7 +15,7 @@
 <div id="ui">
   <div id="on" aria-hidden="true"></div>
   <section id="who" aria-label="Search and details">
-    <form id="find" role="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a line, stop or address" aria-label="Search a line, stop or address" aria-controls="hits" aria-expanded="false" role="combobox" aria-autocomplete="list"></form>
+    <form id="find" role="search" onsubmit="window.entered=1;return false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a line, stop or address" aria-label="Search a line, stop or address" aria-controls="hits" aria-expanded="false" role="combobox" aria-autocomplete="list"></form>
     <div id="hits" role="listbox" aria-label="Results" hidden></div>
     <div id="card" tabindex="-1" role="region" aria-label="Details" hidden></div>
   </section>

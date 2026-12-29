@@ -441,6 +441,8 @@ def queries(n, seed):
     bands = list(TIMES)
     for i, (a, b) in enumerate(pairs[:n]):
         ymd, kind = WHEN[i % len(WHEN)]
+        if os.environ.get("PLANNER_DATES"):
+            ymd = os.environ["PLANNER_DATES"].split(",")[i % len(os.environ["PLANNER_DATES"].split(","))]
         band = bands[(i // len(WHEN) + i) % len(bands)]
         t = int(rng.uniform(*TIMES[band]) * 60) * 60
         mode = "arrive" if i % 3 == 2 else "leave"
@@ -551,12 +553,14 @@ def verify(F, scan, q, opt, mapid):
     bad, prev = [], None
     for n, leg in enumerate(opt["legs"]):
         found = None
-        for off, t, i in scan.index[date].get((leg["route"], leg["board"]), ()):
+        # a stop two agencies share, or one with an older number, has several raw ids
+        boards, alights = leg.get("boards") or [leg["board"]], leg.get("alights") or [leg["alight"]]
+        for off, t, i in (y for b in boards for y in scan.index[date].get((leg["route"], b), ())):
             x = t["v"]
             if not x[i][4]:
                 continue
             for j in range(i + 1, len(x)):
-                if x[j][1] == leg["alight"] and x[j][5]:
+                if x[j][1] in alights and x[j][5]:
                     err = max(abs(x[i][3] + off - leg["dep"]), abs(x[j][2] + off - leg["arr"]))
                     if found is None or err < found[0]:
                         found = (err, x[i][3] + off, x[j][2] + off, f"{t['key']}|{t['id']}")
@@ -618,7 +622,7 @@ def main():
         json.dump({"queries": qs, "water": water.meta, "now": now}, open(qf, "w"))
         open(wf, "wb").write(water.m)
         node = os.environ.get("NODE") or ("/opt/homebrew/bin/node" if os.path.exists("/opt/homebrew/bin/node") else "node")
-        res = subprocess.run([node, os.path.join(ROOT, "tools/planner_vs_gtfs_run.js"), qf, wf], capture_output=True, text=True)
+        res = subprocess.run([node, os.path.join(ROOT, os.environ.get("PLANNER_RUN", "tools/planner_vs_gtfs_run.js")), qf, wf], capture_output=True, text=True)
         if res.returncode:
             sys.exit(res.stderr[-3000:])
     answers = json.loads(res.stdout)
