@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">
+<title>Puget Sound Transit Map</title>
+<!--start-->
+<meta name="description" content="Every bus, train, streetcar and ferry from Bellingham to Olympia on one map, with times and live positions. Unofficial.">
+<meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0e1826" media="(prefers-color-scheme: dark)"><meta name="darkreader-lock">
+<!--card-->
+<link rel="icon" href="icons/logo-mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin><link rel="preconnect" href="https://transit-proxy.kaparulin95.workers.dev" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre.css"><link rel="stylesheet" href="app.css">
+<script>document.documentElement.dataset.theme=(()=>{try{const c=JSON.parse(localStorage.getItem('stm_v2')||'null'),t=c?c.theme:JSON.parse(localStorage.getItem('kctm:theme')||'null');if(t==='dark'||t==='light')return t}catch(e){}return matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'})()</script>
+<body>
+<div id="map" role="application" aria-label="Map of transit lines. Search for a line or stop to read its times."></div>
+<div id="ui">
+  <div id="on" aria-hidden="true"></div>
+  <section id="who" aria-label="Search and details">
+    <form id="find" role="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a line, stop or address" aria-label="Search a line, stop or address" aria-controls="hits" aria-expanded="false" role="combobox" aria-autocomplete="list"></form>
+    <div id="hits" role="listbox" aria-label="Results" hidden></div>
+    <div id="card" tabindex="-1" role="region" aria-label="Details" hidden></div>
+  </section>
+  <p id="note" role="status" hidden></p>
+  <script>/* works even when nothing else does */ window.amiss=(what)=>{if(window.amissed)return;window.amissed=what;const n=document.getElementById('note');n.innerHTML='<span>'+{load:'The map didn’t load. Check your connection.',times:'Times and search didn’t load. Check your connection.',draw:'This browser can’t draw the map. Turn on WebGL or hardware acceleration in its settings.'}[what]+'</span><button>Try again</button>';n.lastChild.onclick=()=>location.reload();n.hidden=false};if(window.amissEarly)amiss(amissEarly)</script>
+  <div id="tip" hidden></div>
+  <nav id="tools" aria-label="Map"><button id="bikes" aria-pressed="false">Bikes</button><button id="more" aria-expanded="false" aria-controls="menu">Map</button><button id="here" aria-label="Show where I am"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.5 10.5l7.5 2.5 2.5 7.5z"/></svg></button><span><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button></span></nav>
+  <div id="menu" role="group" aria-label="What the map shows" hidden></div>
+</div>
+<script src="vendor/maplibre-gl.js" defer onerror="amiss('load')"></script>
+<script type="module" src="main.js" onerror="amiss('load')"></script>
+</body>
+</html>

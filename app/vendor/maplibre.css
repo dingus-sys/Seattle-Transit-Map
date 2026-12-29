@@ -1,0 +1,15 @@
+/* The few rules of MapLibre GL JS 4.7.1 this map uses. 3-Clause BSD: https://github.com/maplibre/maplibre-gl-js/blob/v4.7.1/LICENSE.txt */
+.maplibregl-map{overflow:hidden;position:relative;-webkit-tap-highlight-color:rgb(0 0 0/0)}
+.maplibregl-canvas{left:0;position:absolute;top:0}
+.maplibregl-canvas-container.maplibregl-interactive{cursor:grab;-webkit-user-select:none;user-select:none}
+.maplibregl-canvas-container.maplibregl-interactive:active{cursor:grabbing}
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate,.maplibregl-canvas-container.maplibregl-touch-zoom-rotate .maplibregl-canvas{touch-action:pan-x pan-y}
+.maplibregl-canvas-container.maplibregl-touch-drag-pan,.maplibregl-canvas-container.maplibregl-touch-drag-pan .maplibregl-canvas{touch-action:pinch-zoom}
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan,.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan .maplibregl-canvas{touch-action:none}
+.maplibregl-ctrl-bottom-right{pointer-events:none;position:absolute;z-index:2;bottom:0;right:0}
+.maplibregl-ctrl{clear:both;pointer-events:auto;transform:translate(0)}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl{float:right}
+.maplibregl-ctrl-attrib a{text-decoration:none}
+.maplibregl-ctrl-attrib a:hover{text-decoration:underline}
+.maplibregl-marker{left:0;position:absolute;top:0;transition:opacity .2s;will-change:transform}
+.maplibregl-boxzoom{background:#fff;border:2px dotted #202020;height:0;left:0;opacity:.5;position:absolute;top:0;width:0}

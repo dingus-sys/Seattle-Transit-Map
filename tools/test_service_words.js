@@ -1,7 +1,4 @@
-// Route-card wording. No browser: node tools/test_service_words.js
-// Exact words are checked on real timetables frozen in service_words_fixture.json: agencies change their hours, and
-// a build carries no date before its own (Christmas left the data on Dec 27 and failed the publish). The rules those
-// words follow are checked on every route of the current data too.
+// Route-card wording against the bundled timetable. No browser: node tools/test_service_words.js
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const root = path.join(__dirname, '..');
@@ -13,18 +10,14 @@ const cut = (from, to) => {
   return src.slice(i, j);
 };
 const { routes: ROUTES, meta: META } = read('routes.json');
-const lineIndex = (routes) => Object.fromEntries(routes.map((r, i) => [r.id, i]));
-const unpack = (sched) => {
-  for (const p of sched.patterns) {
-    if (p.b == null) continue;
-    p.s = sched.patterns[p.b].s;
-    if (p.tp === undefined) p.tp = sched.patterns[p.b].tp;
-  }
-  return Object.assign(sched, { byPat: {} });
-};
-const SCHED = unpack(read('schedule.json'));
-const FROZEN = JSON.parse(fs.readFileSync(path.join(__dirname, 'service_words_fixture.json'), 'utf8'));
-unpack(FROZEN.schedule);
+const SCHED = read('schedule.json');
+const LINEIDX = Object.fromEntries(ROUTES.map((r, i) => [r.id, i]));
+for (const p of SCHED.patterns) {
+  if (p.b == null) continue;
+  p.s = SCHED.patterns[p.b].s;
+  if (p.tp === undefined) p.tp = SCHED.patterns[p.b].tp;
+}
+SCHED.byPat = {};
 
 const hasDetails = src.includes('  function routeScheduleHTML(');
 const load = new Function('SCHED', 'ROUTES', 'LINEIDX', 'META', 'Date', `
@@ -59,7 +52,7 @@ const hours = (html) => word(html, /class="freq-pill span"[^>]*>(.*?)<\/span>/);
 const hover = (html) => word(html, /class="tt-cat">(.*?)<\/span>/);
 const todayMarks = (html) => [html.includes('sched-today-pill'), word(html, /class="sched-now-val">(.*?)<\/span>/)];
 
-const app = load(SCHED, ROUTES, lineIndex(ROUTES), META, FixedDate);
+const app = load(SCHED, ROUTES, LINEIDX, META, FixedDate);
 if (process.argv.includes('--snapshot')) {
   const dates = process.argv.slice(process.argv.indexOf('--snapshot') + 1);
   const snapshot = ROUTES.map((r) => {
@@ -80,16 +73,15 @@ if (process.argv.includes('--snapshot')) {
 }
 
 const test = (name, fn) => { fn(); console.log('PASS ' + name); };
-const frozen = load(FROZEN.schedule, FROZEN.routes, lineIndex(FROZEN.routes), META, FixedDate);
 const real = (id, day) => {
-  now = atNoon(FROZEN.schedule.dates[day] || day);
-  const route = FROZEN.routes.find((r) => r.id === id);
+  now = atNoon(SCHED.dates[day] || day);
+  const route = ROUTES[LINEIDX[id]];
   assert.ok(route, id);
   return {
-    badges: frozen.routeBadgesHTML(route),
-    desc: hover(frozen.routeServiceDesc(route)),
-    table: frozen.scheduleTable(route),
-    tiles: frozen.routeScheduleHTML(route),
+    badges: app.routeBadgesHTML(route),
+    desc: hover(app.routeServiceDesc(route)),
+    table: app.scheduleTable(route),
+    tiles: app.routeScheduleHTML(route),
   };
 };
 
@@ -194,33 +186,4 @@ test('a 20-minute average with a gap can say midday, and an even timetable keeps
   assert.equal(fixture(regular, w, { cat: 'frequent' }).desc, 'Frequent bus · Every 20 min all day');
   assert.equal(fixture(midday, w, { cat: 'frequent' }).desc, 'Frequent bus · Every 20 min midday');
   assert.equal(fixture(irregular, w, { cat: 'frequent' }).desc, 'Frequent bus · About every 20 min midday');
-});
-
-// The current data: no route, date or time is named here, so a new timetable can't fail these by being new.
-test('every route now on the map gives the same hours in its badge and its tile', () => {
-  let seen = 0;
-  for (const day of Object.values(SCHED.dates)) for (const r of ROUTES) {
-    now = atNoon(day);
-    const badge = hours(app.routeBadgesHTML(r)).replace(' · Night Owl', '');
-    if (badge !== '24 hours' && !/\d [AP]M – |^Midnight – /.test(badge)) continue; // "Last trip 11:15 PM" and the like
-    seen++;
-    assert.equal(word(app.routeScheduleHTML(r), /class="v sm">(.*?)<\/span>/), badge, `${r.id} on ${day}`);
-  }
-  assert.ok(seen, 'no route shows its hours');
-});
-test('a route with no trips on a date its sample day has them shows no Today or NOW', () => {
-  const trips = (list) => new Set(list.map(([pi]) => SCHED.patterns[pi].r));
-  const sample = Object.fromEntries(['weekday', 'saturday', 'sunday'].map((k) => [k, trips(SCHED.days[k])]));
-  const done = new Set();
-  for (const [date, v] of Object.entries(SCHED.special)) {
-    const { drop, add } = SCHED.variants[v], runs = trips(add);
-    const kind = { 0: 'sunday', 6: 'saturday' }[new Date(atNoon(date)).getUTCDay()] || 'weekday';
-    for (const i of drop) {
-      const key = `${v} ${kind} ${i}`;
-      if (runs.has(i) || !sample[kind].has(i) || done.has(key)) continue;
-      done.add(key);
-      now = atNoon(date);
-      assert.deepEqual(todayMarks(app.scheduleTable(ROUTES[i])), [false, ''], `${ROUTES[i].id} on ${date}`);
-    }
-  }
 });

@@ -1,0 +1,165 @@
+name: Publish the map
+
+# Builds the site at a commit, tries it, publishes it, opens the real page, and puts the version before back if that fails.
+# Going back by hand: Actions, "Publish the map", Run workflow, and give the commit or tag to put up (v1-final is the site before this one).
+# On the branch rebuild-trial it does everything but publish.
+on:
+  push:
+    branches: [main, rebuild-trial]
+    paths: ["app/**", "maker/**", "tools/v2/**", "site/tiles/**", "site/fonts/**", "tests/**", "worker/**", ".github/workflows/rebuild-publish.yml"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or tag to put up; empty for the newest"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SITE: https://dingus-sys.github.io/Seattle-Transit-Map/
+  HEADLESS: soft
+  LIVE_PROXY: ${{ vars.LIVE_PROXY }}
+  WEB_ANALYTICS_TOKEN: ${{ vars.WEB_ANALYTICS_TOKEN }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      go: ${{ steps.which.outputs.go }}
+      sha: ${{ steps.which.outputs.sha }}
+      before: ${{ steps.which.outputs.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Which version, and which one is up now?
+        id: which
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          sha=$(git rev-parse --verify "${REF:-HEAD}^{commit}")
+          go=true
+          # a run that waited behind a newer change to the site leaves it to that change's own run
+          if [ -z "$REF" ] && [ "$GITHUB_REF_NAME" = main ]; then
+            head=$(git rev-parse origin/main)
+            if [ "$head" != "$sha" ] && ! git diff --quiet "$sha" "$head" -- app maker tools/v2 site/tiles site/fonts tests worker; then go=false; echo "::notice::main has a newer version; its own run publishes it"; fi
+          fi
+          before=$(curl -fsS -m 30 "$SITE"release.json | python3 -c 'import json,re,sys; s=json.load(sys.stdin).get("sha") or ""; print(s if re.fullmatch("[0-9a-f]{40}", s) else "")' || true)
+          printf 'sha=%s\ngo=%s\nbefore=%s\n' "$sha" "$go" "$before" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sh tools/v2/ci-tools.sh
+      - run: pip install -r requirements.txt
+      - name: Small tests
+        run: |
+          node --test tests/*.test.mjs
+          python3 -m unittest $(ls tests/test_*.py | sed 's|/|.|; s|.py$||')
+          python3 -m maker.check app/data
+      - run: sh tools/v2/make-site.sh "${{ steps.which.outputs.sha }}" dist
+      - name: Open it before anyone else does
+        run: |
+          node tools/v2/serve.mjs dist 8765 &
+          sleep 1; node tools/v2/check-live.mjs http://localhost:8765/ --sha=${{ steps.which.outputs.sha }}
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.which.outputs.go == 'true'
+        with:
+          name: site-${{ github.run_attempt }}
+          path: dist
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.up.outputs.page_url }}
+    steps:
+      - id: up
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: site-${{ github.run_attempt }}
+
+  look:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sh tools/v2/ci-tools.sh
+      - name: Open the real page (a second try rules out a hiccup)
+        run: |
+          node tools/v2/check-live.mjs "$SITE" --sha=${{ needs.build.outputs.sha }} --wait=900 || { sleep 60; node tools/v2/check-live.mjs "$SITE" --sha=${{ needs.build.outputs.sha }} --wait=300; }
+
+  # ---- it doesn't work on the real site: the version before goes back up
+  undo:
+    needs: [build, publish, look]
+    if: ${{ always() && needs.publish.result == 'success' && needs.look.result == 'failure' && needs.build.outputs.before != '' && needs.build.outputs.before != needs.build.outputs.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sh tools/v2/ci-tools.sh
+      - run: pip install -r requirements.txt
+      - run: sh tools/v2/make-site.sh "${{ needs.build.outputs.before }}" dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: before-${{ github.run_attempt }}
+          path: dist
+
+  back:
+    needs: undo
+    if: ${{ always() && needs.undo.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: before-${{ github.run_attempt }}
+
+  tell:
+    needs: [build, publish, look, undo, back]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.look.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UNDONE: ${{ needs.look.result == 'failure' && '1' || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -m maker.daily tell

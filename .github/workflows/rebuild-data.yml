@@ -1,0 +1,142 @@
+name: Daily timetables
+
+# Every day: has any agency put out a new timetable? If not, nothing happens. If so: build, check, save, and have it published.
+# One agency's broken file never stops the others: its last good copy is used. Data that fails a check is thrown away and the map stays as it is.
+# On the branch rebuild-data-trial it builds and checks, and saves nothing.
+on:
+  schedule:                 # UTC: 3:17 in the morning in Seattle (4:17 in summer), and two more tries
+    - cron: "17 11 * * *"
+    - cron: "17 15 * * *"
+    - cron: "17 19 * * *"
+  push:
+    branches: [rebuild-data-trial]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timetables-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ github.event_name != 'schedule' || (steps.earlier.outputs.done != 'true' && steps.new.outputs.build == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Did an earlier try today already work?
+        id: earlier
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh run list --workflow rebuild-data.yml --event schedule --branch main --limit 10 --json conclusion,createdAt --jq "[.[] | select(.conclusion == \"success\" and (.createdAt | startswith(\"$(date -u +%F)\")))] | length" || echo 0)
+          [ "$n" -gt 0 ] && echo "done=true" >> "$GITHUB_OUTPUT" || true
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'schedule' && steps.earlier.outputs.done != 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - id: new
+        if: github.event_name == 'schedule' && steps.earlier.outputs.done != 'true'
+        run: pip install -r requirements.txt && python3 -m maker.daily changed
+
+  build:
+    needs: look
+    if: needs.look.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TRANSIT_CACHE: ${{ github.workspace }}/.cache
+      TRANSIT_LAST_GOOD: ${{ github.workspace }}/last-good-feeds
+      TRANSIT_FEEDS_RECORD: ${{ github.workspace }}/pipeline/feeds_built.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - name: Fetch the last good copy of each agency's file
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/refresh_gate.py restore
+      - name: Read the agencies' files and put the lines on their streets
+        run: python3 pipeline/build_all.py --no-tiles --fresh
+      - name: Are the times and ways the agencies' own?
+        run: |
+          python3 tools/validate_data.py
+          python3 tools/check_schedule_release.py --feeds
+          python3 tools/check_times.py --max-share 0.2
+          python3 tools/check_route_accuracy.py --max-bad 25
+      - name: Make the map's own data, and check it
+        run: |
+          python3 -m maker.from_old app/data
+          python3 -m maker.check app/data
+          node --test tests/*.test.mjs
+          node tools/v2/check-facts.mjs
+      - name: Keep these copies as the last good ones
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: feeds-last-good
+          path: last-good-feeds/*.zip
+          retention-days: 90
+          compression-level: 0
+          overwrite: true
+      - name: On a trial, keep the result to look at
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-data
+          path: app/data
+          retention-days: 7
+      - name: Save, and have it published
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "transit-data-bot"
+          git config user.email "transit-data-bot@users.noreply.github.com"
+          from=$(git rev-parse HEAD)
+          git add -A app/data pipeline/feeds_built.json
+          git diff --cached --quiet && { echo "Nothing is different"; exit 0; }
+          git commit -qm "New timetables $(TZ=America/Los_Angeles date +%F)"
+          for i in 1 2 3 4; do
+            git push && break
+            [ "$i" = 4 ] && { echo "::error::could not save after 4 tries"; exit 1; }
+            sleep $((i * 10)); git checkout -q -- . ; git pull --rebase origin main
+            # what builds the data changed while this ran: the next run builds it anew
+            git diff --quiet "$from" HEAD~1 -- pipeline maker app/data || { echo "::error::the builder or the data changed on main meanwhile"; exit 1; }
+          done
+          gh workflow run rebuild-publish.yml --ref main
+
+  tell:
+    needs: [look, build]
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -m maker.daily tell

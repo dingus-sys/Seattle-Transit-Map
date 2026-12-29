@@ -1,0 +1,157 @@
+{
+ "format": 2,
+ "built": "2026-12-29T21:17:44Z",
+ "from": "20261227",
+ "days": 90,
+ "files": {
+  "lines": {
+   "path": "lines.2ed97b1d.json",
+   "bytes": 642089,
+   "sha256": "2ed97b1db35782df6512adb64710ad0c028bd8892da81c1b5d155e2e9765e49d"
+  },
+  "network": {
+   "path": "network.2ec22dd2.json",
+   "bytes": 2193483,
+   "sha256": "2ec22dd2f58cd27ddaed7408f48a67471c334efbd5919aed4e14010c0f9cb2c6"
+  },
+  "stops": {
+   "path": "stops.e0eb790c.json",
+   "bytes": 2217732,
+   "sha256": "e0eb790ccd9c691cc27d4ff49952c52a1bcf415baa6e615b5620bdedc4eb5aa8"
+  },
+  "times": {
+   "path": "times.c5b10528.json",
+   "bytes": 3184806,
+   "sha256": "c5b105282dd11e6dab71be2ffe0882b6b9c03df3712f71f1a33d8b3815011ee5"
+  },
+  "bikes": {
+   "path": "bikes.c7da3d1f.json",
+   "bytes": 369700,
+   "sha256": "c7da3d1f60cee04b1f3e3b06c0cf1cf998338644aaf6bb2c8a849bdae7cfe87f"
+  },
+  "water": {
+   "path": "water.c085d0ca.bin",
+   "bytes": 130568,
+   "sha256": "c085d0ca36599aca60ede7a2b3861c33c43f85846a27902b462f54f9d3fb9d55"
+  },
+  "areas": {
+   "path": "areas.006541a2.json",
+   "bytes": 50615,
+   "sha256": "006541a24335afff6935df4f4b99552e767a48f20ae86ce874e5cad8de12868a"
+  }
+ },
+ "feeds": [
+  {
+   "id": "amtrak",
+   "agency": "Amtrak",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "clallam",
+   "agency": "Clallam Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "ct",
+   "agency": "Community Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "et",
+   "agency": "Everett Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270320"
+  },
+  {
+   "id": "island",
+   "agency": "Island Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "it",
+   "agency": "Intercity Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270109"
+  },
+  {
+   "id": "jefferson",
+   "agency": "Jefferson Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "kcm",
+   "agency": "King County Metro",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "kt",
+   "agency": "Kitsap Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270313"
+  },
+  {
+   "id": "mason",
+   "agency": "Mason Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270201"
+  },
+  {
+   "id": "mono",
+   "agency": "Seattle Center Monorail",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "pt",
+   "agency": "Pierce Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "skagit",
+   "agency": "Skagit Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270103"
+  },
+  {
+   "id": "st",
+   "agency": "Sound Transit",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270326"
+  },
+  {
+   "id": "wsf",
+   "agency": "Washington State Ferries",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270214"
+  },
+  {
+   "id": "wta",
+   "agency": "Whatcom Transportation Authority",
+   "state": "fresh",
+   "since": "20261227",
+   "ends": "20270206"
+  }
+ ]
+}

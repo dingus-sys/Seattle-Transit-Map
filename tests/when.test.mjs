@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { days, moment, start, wall } from '../app/when.js';
+const at = (s) => Date.parse(s), D = (y, m, d) => Date.UTC(y, m - 1, d) / 86400000;
+test('Seattle’s clock, there and back', () => { for (const [day, time, iso] of [[D(2026, 12, 29), '17:05', '2026-12-29T17:05:00-08:00'], [D(2026, 12, 30), '00:00', '2026-12-30T00:00:00-08:00'], [D(2027, 1, 1), '12:30', '2027-01-01T12:30:00-08:00'], [D(2027, 3, 20), '08:15', '2027-03-20T08:15:00-07:00']]) { assert.equal(moment(day, time), at(iso)); assert.deepEqual(wall(at(iso)), { day, time }); } });
+test('the days the clocks change', () => { assert.equal(moment(D(2027, 3, 14), '01:30'), at('2027-03-14T01:30:00-08:00')); assert.equal(moment(D(2027, 3, 14), '08:00'), at('2027-03-14T08:00:00-07:00')); assert.equal(moment(D(2026, 11, 1), '08:00'), at('2026-11-01T08:00:00-08:00')); assert.equal(moment(D(2026, 11, 1), '00:30'), at('2026-11-01T00:30:00-07:00')); const gap = moment(D(2027, 3, 14), '02:30'); assert.ok(Math.abs(gap - at('2027-03-14T03:00:00-07:00')) <= 3600000, 'a time that never comes still gives one close by'); });
+test('half a time is no time', () => { for (const t of ['', '7', '25:00', '10:75', null]) assert.equal(moment(D(2026, 12, 29), t), null); });
+test('what the time starts at', () => { assert.equal(start(at('2026-12-29T17:02:10-08:00'), false), at('2026-12-29T17:20:00-08:00')); assert.equal(start(at('2026-12-29T17:02:10-08:00'), true), at('2026-12-29T18:05:00-08:00')); });
+test('today first, no further than the timetable', () => { const d = days(at('2026-12-29T23:50:00-08:00'), D(2027, 3, 26)); assert.equal(d[0], D(2026, 12, 29)); assert.equal(d.at(-1), D(2027, 3, 26)); assert.equal(days(at('2027-04-02T12:00:00-07:00'), D(2027, 3, 26)).length, 1); });

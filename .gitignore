@@ -35,3 +35,11 @@ tools/hyak/tasks/r8data/
 tools/hyak/tasks/r9data/
 tools/hyak/bakeoff2/src/
 tools/codex/results/
+
+# The design prototypes, built by design/build.py
+/design/out/
+
+/out/
+
+# The published folder, made by tools/v2/release.mjs
+/dist/
