@@ -2,16 +2,17 @@
 // data-f marks a fact, so a test can check that opening something never shows less than pointing at it did.
 import * as say from './say.js';
 import { above, mini, side } from './drawings.js';
-import { inkOn } from './colors.js';
+import { inkOn, signOn } from './colors.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const I = { find: ic('<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>'), x: ic('<path d="M6 6l12 12M18 6 6 18"/>'), go: ic('<path d="M9 5.5 15.5 12 9 18.5"/>'), here: ic('<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.2"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3"/>'), star: ic('<path d="m12 3.6 2.6 5.3 5.8.8-4.200 4.100 1 5.800L12 16.900l-5.200 2.700 1-5.800L3.600 9.700l5.800-.8z"/>'), walk: ic('<circle cx="13" cy="4.5" r="1.8" fill="currentColor" stroke="none"/><path d="m12.5 9-3 2.5-.8 3.5M12.5 9l.8 5.5 3 2.5.7 4M12.8 14.5 9.8 18l-2.5 3.5M13.2 10l2.6 2 2.6.3"/>'), swap: ic('<path d="M8.500 4.500v14L5 15M15.500 19.500v-14L19 9"/>'), spot: ic('<path d="M12 21c4.500-5 6.500-8.200 6.500-11a6.500 6.500 0 0 0-13 0c0 2.800 2 6 6.500 11z"/><circle cx="12" cy="10" r="2.200"/>'), bell: ic('<path d="M12 4 21 19.500H3z"/><path d="M12 10v4.500M12 17v.2"/>') };
 let lines, color; export function dress(l, c) { lines = l; color = c; }
 export const colorOf = (i) => color(lines[i].kind);
 let dead = new Set(); /** Lines that don't run at all now: their number is struck out wherever it stands. */ export function strike(set) { dead = set; }
-export const badge = (i, big) => `<em class="${big ? 'big' : ''}${dead.has(i) ? ' out' : ''}" data-f="line ${i}" style="--c:${colorOf(i)};--on:${inkOn(colorOf(i))}">${esc(say.badge(lines[i]))}</em>`;
-/** A short stretch of a line under its vehicle, as the map draws it: thick for the ones that come often, dashed for rush hour and boats. */
-export const drawn = (kind, picture) => `<i class="drawn">${picture}<svg viewBox="0 0 48 6" width="48" height="6" aria-hidden="true"><path d="M1 3h46" stroke="${color(kind)}" stroke-width="${/^(local|peak|shuttle|dart|ferry|wsf|watertaxi)$/.test(kind) ? 2.6 : 4.6}"${/^(peak|ferry|wsf|watertaxi)$/.test(kind) ? ' stroke-dasharray="7 3.5"' : ''}/></svg></i>`;
+const sign = (i) => { const { fill, ink } = signOn(colorOf(i)); return `--c:${fill};--on:${ink}`; };
+export const badge = (i, big) => `<em class="${big ? 'big' : ''}${big && lines[i].label.length > 5 ? ' wide' : ''}${dead.has(i) ? ' out' : ''}" data-f="line ${i}" style="${sign(i)}">${esc(say.badge(lines[i]))}</em>`;
+/** A short stretch of a line under its vehicle, as the map draws it: thick for the ones that come often, dashed for rush hour, two edges of a beam for the monorail. */
+export const drawn = (kind, picture) => `<i class="drawn">${picture}<svg viewBox="0 0 48 6" width="48" height="6" aria-hidden="true"><path d="M1 3h46" stroke="${color(kind)}" stroke-width="${/^(local|peak|shuttle|dart|ferry|wsf|watertaxi)$/.test(kind) ? 2.6 : 4.6}"${kind === 'peak' ? ' stroke-dasharray="7 3.5"' : ''}/>${kind === 'monorail' ? '<path d="M1 3h46" stroke="var(--paper)" stroke-width="1.7"/>' : ''}</svg></i>`;
 /** A short stretch of bike line, as the map draws it. */
 const DASHES = { offst: '6 4', climb: '9 5', greenway: '11 5', sharrow: '4 4', unknown: '6 5', unpaved: '8 5' };
 export const stripe = (kind) => `<svg class="stripe" viewBox="0 0 40 10" width="40" height="10" aria-hidden="true"><path d="M2 5h36" fill="none" stroke="${color('bike-' + kind)}" stroke-width="4"${DASHES[kind] ? ` stroke-dasharray="${DASHES[kind]}"` : ' stroke-linecap="round"'}/></svg>`;
@@ -31,9 +32,9 @@ const lead = (g) => g.times.find((t) => !t.cancelled) || g.times[0], rest = (g) 
 const gone = (g) => g.times.filter((t) => t.cancelled && t !== lead(g)).slice(0, 1);
 
 /** A name too long for the picture of its vehicle: it is written beside it. */
-export const long = (l) => l.label.length > 7 && !/ferry$/i.test(l.label);
+export const long = (l) => l.label.length > 7 && !/(ferry|taxi|monorail)$/i.test(l.label);
 /** Lines as buttons. Boats that share a word ("Ferry") are told apart by where they go. */
-export const chips = (list) => list.map((i) => { const l = lines[i], twin = list.some((k) => k !== i && lines[k].label === l.label); return `<button data-go="line" data-i="${i}" data-k="l${i}">${twin ? `<em style="--c:${colorOf(i)};--on:${inkOn(colorOf(i))}" data-f="line ${i}">${esc(say.ends(l))}</em>` : badge(i)}</button>`; }).join('');
+export const chips = (list) => list.map((i) => { const l = lines[i], twin = list.some((k) => k !== i && lines[k].label === l.label); return `<button data-go="line" data-i="${i}" data-k="l${i}">${twin ? `<em style="${sign(i)}" data-f="line ${i}">${esc(say.ends(l))}</em>` : badge(i)}</button>`; }).join('');
 /** When it leaves; the time in the timetable, struck out, when it won't. */
 const leaves = (g, t, now) => (g.shut || t.cancelled ? `<s>${say.clock(t.at)}</s>` : wait(t.at, now));
 

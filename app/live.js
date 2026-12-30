@@ -4,7 +4,7 @@ import { flat } from './ways.js';
 import { busNumber } from './feeds.js';
 
 export const ROUND = 20000;                                                              // one round of questions, ms
-const SILENT = 180000, GONE = 60000, FAST = 35, plain = (x) => String(x || '').replace(/^\d+_/, '');
+const SILENT = 180000, GONE = 60000, FAST = 35, SEA = 1500, SLIP = 250, plain = (x) => String(x || '').replace(/^\d+_/, '');
 const EARLY = 6 * 60000, LATE = 40 * 60000;                                              // a vehicle this far off is on some other trip
 
 export class Live {
@@ -19,11 +19,12 @@ export class Live {
   take(agency, list, now) {
     this.heard.set(agency, now); this.last.set(agency, { list, now }); const seen = new Set();
     for (const v of list) {
-      const line = this.byLive.get(`${agency}_${v.route}`), id = `${agency}_${v.id || v.trip}`; if (line == null || !(v.lat > 45 && v.lat < 50 && v.lon > -126 && v.lon < -120) || (v.time && now / 1000 - v.time > 300) || /schedBased/i.test(v.id)) continue;
-      seen.add(id); const old = this.vehicles.get(id), before = old && old.line === line ? old : null, pos = [v.lon, v.lat], st = this.state(id, now, v.trip), stop = this.stopLive.get(v.stop && !/_/.test(v.stop) ? `${agency}_${v.stop}` : v.stop || st?.stop);
-      const about = { id, agency, line, seen: v.time ? v.time * 1000 : now, number: busNumber(plain(v.id)), full: v.full ?? st?.full ?? before?.full ?? null, missing: 0 }, water = /ferry|wsf|watertaxi/.test(this.lines[line].kind), here = before?.way != null ? this.along(before, now) : null;
+      const line = this.byLive.get(`${agency}_${v.route}`), id = `${agency}_${v.id || v.trip}`; let sail = null; if (line == null || !(v.lat > 45 && v.lat < 50 && v.lon > -126 && v.lon < -120) || (v.time && now / 1000 - v.time > 300) || /schedBased/i.test(v.id)) continue;
+      seen.add(id); const old = this.vehicles.get(id), before = old && old.line === line ? old : null, st = this.state(id, now, v.trip), stop = this.stopLive.get(v.stop && !/_/.test(v.stop) ? `${agency}_${v.stop}` : v.stop || st?.stop);
+      let pos = [v.lon, v.lat]; const about = { id, agency, line, seen: v.time ? v.time * 1000 : now, number: busNumber(plain(v.id)), full: v.full ?? st?.full ?? before?.full ?? null, missing: 0 }, water = /ferry|wsf|watertaxi/.test(this.lines[line].kind), here = before?.way != null ? this.along(before, now) : null;
       const at = water ? null : this.ways.place(line, pos, { heading: v.bearing ?? st?.heading ?? null, stop: stop ?? null, close: v.stop ? 80 : 600 }, here != null ? { way: before.way, s: here, point: before.point, sure: before.sure } : null);
-      if (!at) { const from = before ? this.position(before, now) : pos, far = Math.hypot(...flat(from).map((x, i) => x - flat(pos)[i])); this.vehicles.set(id, { ...about, way: null, from: far > 1100 ? pos : from, pos, heading: v.bearing ?? st?.heading ?? before?.heading ?? null, sure: true, t0: now, t1: now + ROUND, run: null }); continue; }
+      if (water && (sail = this.course(line, pos, v.bearing ?? st?.heading ?? before?.heading ?? null))) pos = sail.pos;
+      if (!at) { const from = before ? this.position(before, now) : pos, far = Math.hypot(...flat(from).map((x, i) => x - flat(pos)[i])); this.vehicles.set(id, { ...about, way: null, from: far > 1100 ? pos : from, pos, heading: sail?.heading ?? v.bearing ?? st?.heading ?? before?.heading ?? null, sure: true, t0: now, t1: now + ROUND, run: null }); continue; }
       const point = flat(pos); if (here != null && Math.hypot(point[0] - before.point[0], point[1] - before.point[1]) < 1 && at.way === before.way) { Object.assign(before, about, { sure: before.sure || at.sure }); continue; }   // the same report again
       let s0 = at.s, s1 = at.s; if (before?.way != null) { s0 = at.way === before.way ? here : this.ways.near(this.ways.get(line, at.way), flat(this.position(before, now)), 60).reduce((a, b) => (a == null || Math.abs(b.s - at.s) < Math.abs(a - at.s) ? b.s : a), null) ?? at.s; }
       const gone = s1 - s0, took = before ? now - before.fixed : ROUND; if (gone < 0 && gone > -150) s1 = s0; else if (gone < 0 || gone > Math.max(500, (took / 1000) * FAST)) s0 = s1;     // drifting back at a stop: hold still. A jump nobody could drive: put it there
@@ -35,6 +36,11 @@ export class Live {
   know(agency, list, now) { for (const s of list) this.states.set(`${agency}_${s.id}`, { ...s, got: now }); const last = this.last.get(agency); if (last && now - last.now < 15000) this.take(agency, last.list, now); }
   state(id, now, trip) { const s = this.states.get(id); return s && now - s.got < 600000 && (!trip || !s.trip || s.trip === plain(trip)) ? s : null; }
 
+  /** Where a boat under way stands on the course the map draws for it, and which way it points there. Boats sail beside it, up to a mile off; at a dock each lies in its own slip. */
+  course(line, pos, heading) {
+    let best = null; for (const w of this.ways.all(line)) for (const h of this.ways.near(w, flat(pos), SEA)) if (h.s > SLIP && h.s < w.length - SLIP && (!best || h.off < best.off)) best = { ...h, w }; if (!best) return null;
+    const p = this.ways.point(best.w, best.s), back = heading != null && Math.abs(((p.heading - heading + 540) % 360) - 180) > 90; return { pos: p.pos, heading: heading == null ? null : (p.heading + (back ? 180 : 0)) % 360 };
+  }
   along(v, now) { return v.s0 + (v.s1 - v.s0) * Math.min(1, Math.max(0, (now - v.t0) / (v.t1 - v.t0))); }
   position(v, now) { if (v.way != null) return this.ways.point(this.ways.get(v.line, v.way), this.along(v, now)).pos; const t = Math.min(1, Math.max(0, (now - v.t0) / (v.t1 - v.t0))); return [v.from[0] + (v.pos[0] - v.from[0]) * t, v.from[1] + (v.pos[1] - v.from[1]) * t]; }
 

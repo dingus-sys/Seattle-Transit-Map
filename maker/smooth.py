@@ -19,6 +19,16 @@ CROSSING, RAMP, EXIT = 6, 30, 18                             # how far a place w
 DIVIDED = {"motorway": 30, "trunk": 20, "primary": 16, "secondary": 16, "tertiary": 16}   # two roadways of one road this close (twice, in meters): anywhere between them is on the road
 
 
+def unhook(c, short=20, sharp=140):
+    """Takes out a few meters driven past a corner and straight back: a mark tracing leaves. A longer way in and out again is a real one and stays; so does a street that is nothing else."""
+    c = list(c); kx = 111195 * math.cos(math.radians(c[0][1])); d = lambda a, b: ((b[0] - a[0]) * kx, (b[1] - a[1]) * 111195); k = 1
+    while k < len(c) - 1:
+        a, b = d(c[k - 1], c[k]), d(c[k], c[k + 1]); la, lb = math.hypot(*a), math.hypot(*b)
+        if min(la, lb) < short and (not la or not lb or (a[0] * b[0] + a[1] * b[1]) / (la * lb) < math.cos(math.radians(sharp))) and (len(c) > 3 or math.hypot(*d(c[0], c[-1])) > 1): del c[k]; k = max(1, k - 1)
+        else: k += 1
+    return c
+
+
 def unit(v): n = math.hypot(*v); return v / n if n else v
 
 

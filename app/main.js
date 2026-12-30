@@ -1,11 +1,12 @@
 // Puts the page together: the map, what lies on it, and the one card that tells about what you chose.
 import { Lines } from './map/lines.js';
 import { Labels } from './map/labels.js';
-import { Stops } from './map/stops.js';
+import { Stops, nameSize } from './map/stops.js';
 import { Vehicles } from './map/vehicles.js';
 import { PAPER, repaint, shield, style } from './map/base.js';
 import { Ways } from './ways.js';
 import { Words } from './words.js';
+import { Over } from './map/over.js';
 import { palette } from './colors.js';
 import { dress } from './parts.js';
 import { Desk } from './desk.js';
@@ -57,12 +58,12 @@ app.toggle = (what, kinds) => {
   if (what in EXTRA) { app.choices[what] = !app.choices[what]; EXTRA[what](app.choices[what]); } else if (what === 'bikes') app.choices.bikes = !app.choices.bikes; else { const h = new Set(app.choices.hidden), on = kinds.every((k) => h.has(k)); kinds.forEach((k) => (on ? h.delete(k) : h.add(k))); app.choices.hidden = [...h]; }
   store.choose(app.choices); const now = hiddenNow(), were = app.hidden; app.hidden = now; if (now.size === were.size && [...now].every((k) => were.has(k))) return; app.rail.hidden = new Set(now); app.rail.ask(); app.tags.show(now); app.vehicles.hidden = unseen(); app.vehicles.draw(); app.spots?.show(now);
 };
-app.dress = (theme) => { app.theme = theme; root.dataset.theme = theme; colors(); repaint(map, theme); app.rail.recolor(app.colors, PAPER[theme].edge); app.tags.recolor(paper()); app.vehicles.repaint(); app.spots?.recolor(PAPER[theme]); app.areas?.recolor(paper()); app.desk?.redraw(); };
+app.dress = (theme) => { app.theme = theme; root.dataset.theme = theme; colors(); repaint(map, theme); app.rail.recolor(app.colors, PAPER[theme].edge); app.tags.recolor(paper()); app.vehicles.repaint(); app.spots?.recolor(PAPER[theme]); app.areas?.recolor(paper()); app.desk?.redraw(); app.desk?.shade(); };
 addEventListener('storage', () => { const { theme } = store.choices(); if (theme === app.choices.theme) return; app.choices.theme = theme; const now = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); if (now !== app.theme) app.dress(now); });                         // chosen in another tab
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => app.choices.theme || app.dress(e.matches ? 'dark' : 'light'));
 
 function begin() {
-  if (app.ready || !app.knows || !app.drawn || !app.vehicles || !app.stops) return; app.ready = true; const { stops, places } = app; app.spots = new Stops(map, { stops, places, lines }, app.serves, PAPER[app.theme], 'tags'); app.spots.show(app.hidden); if (!app.choices.stops) app.spots.dots_(false);
+  if (app.ready || !app.knows || !app.drawn || !app.vehicles || !app.stops) return; app.ready = true; const { stops, places } = app; app.spots = new Stops(map, { stops, places, lines }, app.serves, PAPER[app.theme], 'tags'); app.spots.show(app.hidden); if (!app.choices.stops) app.spots.dots_(false); app.vehicles.over = new Over(map, nameSize, () => app.spots.boards);
   app.words = new Words($('on'), map, (id) => app.vehicles.spot(id), () => app.desk.walls(), () => app.spots.inView(400).map((s) => map.project(s.pos))); app.vehicles.after = () => { if (!map.isMoving() && app.words.list.some((l) => l.vehicle)) app.words.place(false); }; app.desk = new Desk(app, { $, store, say }); app.desk.begin(link); app.desk.starsOnMap(); setTimeout(ground, 300);
 }
 /** The areas with rides on request: nobody waits for them. */

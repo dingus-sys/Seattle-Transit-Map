@@ -15,6 +15,18 @@ PARTS = {"station", "center", "p&r", "tc", "district", "park", "terminal", "way"
 SERVICE = re.compile(r"\b(express|special|shuttle|only|water taxi)$", re.I)
 
 
+def at_station(stop, station):
+    """How well a stop's name says it stands at a station: 0 the same name, 1 more than it ("Mountlake Terrace Fwy Station"), 2 part of it ("Bellevue TC" at Bellevue Downtown), or None. Only names with "station" or "transit center" in them count: "Bellevue Way" is a street."""
+    plain = lambda s: {w for w in re.findall(r"[a-z0-9]+", s.lower().replace("int'l", "international").replace("int’l", "international"))} - {"station", "transit", "center", "tc"}
+    want = plain(station); best = None
+    for part in re.split(r" [&/-] ", stop):
+        if not re.search(r"\bstation\b|\btransit center\b|\btc\b", part.lower()): continue
+        own = plain(part)
+        if own and own == want: return 0
+        if own and (own < want or want < own): best = min(best or 2, 1 if want < own else 2)
+    return best
+
+
 def tidy(name):
     s = re.sub(r"\s+", " ", name or "").strip(); letters = [c for c in s if c.isalpha()]
     if len(letters) > 4 and all(c.isupper() for c in letters): s = " ".join(w.capitalize() if len(w) > 2 else w for w in s.split())
@@ -72,3 +84,11 @@ class Splitter:
     def cut(self, s, i):
         """The sign's own spelling, cut after the i-th word of its key ("Park & Ride" is one word there)."""
         words = re.sub(r"\bPark (&|and) Ride\b", lambda m: m[0].replace(" ", "\0"), s, flags=re.I).split(" "); return tuple(" ".join(w).replace("\0", " ") for w in (words[:i], words[i:]))
+
+
+def called(label, name, kind):
+    """What riders call a line whose number says nothing, or the wrong thing: (label, name). A number on the water reads as a bus."""
+    if kind == "monorail": return "Monorail", name
+    if kind == "watertaxi": return "Water taxi", name
+    foot = re.fullmatch(r"Kitsap Transit fast ferry: (.+) Foot Ferry", name)                         # small boats across Sinclair Inlet, not the fast ones to Seattle
+    return ("Foot ferry", f"Kitsap Transit foot ferry: Bremerton – {foot[1]}") if foot else (label, name)

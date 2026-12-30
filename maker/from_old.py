@@ -8,18 +8,22 @@ and ends, the order of the rows, every date's own timetable, and names split int
 import collections, datetime, hashlib, json, math, os, re, sys, time
 from pathlib import Path
 
-from .check import KX, KY, along, check, turn
+from .check import KX, KY, along, check, follow, turn
+from .curb import curb
 from .order import order
 from .pack import flat, pack
 from .route import Finder, nearest
+from .sides import two_sides
 from .signs import signs_of
 from .tags import tags
 from .water import water as wet
-from .words import Splitter, tidy
+from .words import Splitter, at_station, called, tidy
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "pipeline")); from config import FEEDS, REGION                       # noqa: E402  (which agency number the live service gives each feed)
 ROOT = Path(__file__).parent.parent; OLD = ROOT / "site" / "data"
 KINDS = ["ferry", "wsf", "watertaxi", "dart", "shuttle", "peak", "local", "frequent", "swiftGN", "swiftBL", "swiftOR", "rapidride", "monorail", "streetcar", "sounder", "linkT", "link2", "link1"]   # drawn in this order
+LIKE_SHAPE = .3                                             # how much a point of the agency's shape counts beside a stop when a way is looked for: tried .1 to .8, this strays from those shapes the least
+LEFT_DOORS = {"metro-g-line"}                               # its buses open on the left too: its stops stand in the middle of Madison Street
 BOATS = {"ferry", "wsf", "watertaxi"}; TRACKS = {"sounder", "linkT", "link2", "link1"}; RAILS = TRACKS | {"monorail", "streetcar"}     # streetcars run on the street, with the buses
 CACHE = Path(os.environ.get("TRANSIT_CACHE") or Path(__file__).parent.parent / ".cache")       # the agencies' own files, as the old builder downloaded them
 MIN_PIECE = 25                                              # don't cut a street closer than this to its end (meters)
@@ -80,6 +84,25 @@ def tie_bikes(net, routes):
         return json.loads((Path(d) / "data" / "bikes.json").read_text())
 
 
+def path_part(c, at, lo, hi):
+    """The agency's shape between its first and last stop."""
+    part = [q for q, m in zip(c, at) if lo - 1 <= m <= hi + 1]; return part if len(part) > 1 else c
+
+
+def driven(path, places, streets, lengths):
+    """The way as points, from the first stop to the last."""
+    ps = follow(path, streets); at = along(ps); before = sum(lengths[abs(x) - 1][-1] for x in path[:places[-1][0]]); return path_part(ps, at, places[0][1], before + places[-1][1])
+
+
+def stray(mine, theirs, near=45, step=15):
+    """Meters drawn away from the agency's shape, and meters of that shape left out."""
+    import numpy as np, shapely
+    a, b = shapely.LineString(mine), shapely.LineString(theirs); out = []
+    for x, y in ((a, b), (b, a)):
+        p = shapely.line_interpolate_point(x, np.arange(0, x.length, step)); out.append(round(int((shapely.distance(p, y) > near).sum()) * step))
+    return out
+
+
 def known_shapes(lines):
     """{line's number: its ways as the agency gives them, laid on the streets by the old builder}"""
     try: d = json.loads((CACHE / "route_shapes_matched.json").read_text())
@@ -89,18 +112,21 @@ def known_shapes(lines):
 
 def straighten(net, kinds, serves, say):
     """Takes the sideways steps out of the lines on streets (smooth.py). Needs the road tiles the old builder downloads; without them the lines stay as they are, and it says so."""
-    try: import numpy as np, shapely, match_shapes as roads_of; from .join import join; from .smooth import smooth; from .tracks import tracks
+    try: import numpy as np, shapely, match_shapes as roads_of; from .join import join; from .sea import sea, shore; from .settle import settle; from .smooth import smooth, unhook; from .tracks import tracks
     except ImportError as e: return say(f"lines not smoothed: {e}")
     bus = [i for i, e in enumerate(net["edges"]) if any(kinds[net["lines"][l]] not in BOATS | TRACKS for l in e["l"])]; edges = [net["edges"][i] for i in bus]; f = roads_of.fwd.transform
     roads = known_roads(roads_of, [shapely.LineString(np.column_stack(f(*np.asarray(e["c"], float).T[:2]))) for e in edges])
     if len(roads) < len(edges): return say("lines not smoothed: no road tiles here (set TRANSIT_CACHE)")
     shapes = known_shapes(net["lines"]); edges, done = join(edges, roads, f, roads_of.inv.transform, shapes, {l: at for l, at in serves.items() if l in shapes and kinds[net["lines"][l]] not in BOATS | TRACKS}); say("streets joined", done)
-    new, done = smooth(edges, roads, f, roads_of.inv.transform); say("lines smoothed", {k: v for k, v in done.items() if isinstance(v, int)})
+    edges, done = settle(edges, roads, f, roads_of.inv.transform); say("lines put on their roadways", done)
+    new, done = smooth(edges, roads, f, roads_of.inv.transform); say("lines smoothed", {k: v for k, v in done.items() if isinstance(v, int)}); new = [{**e, "c": unhook(e["c"])} for e in new]
     kind_of = lambda e: {kinds[net["lines"][l]] for l in e["l"]}; meters = lambda e: {**e, "c": np.column_stack(f(*np.asarray(e["c"], float).T[:2])).tolist()}; rail = [i for i, e in enumerate(net["edges"]) if kind_of(e) <= TRACKS]
     beside, done = tracks([{**meters(net["edges"][i]), "ends": (net["edges"][i]["c"][0], net["edges"][i]["c"][-1])} for i in rail], [{**meters(e), "bands": len(kind_of(e))} for e in new]); say("tracks", done)
     for e in beside:
         ends = {tuple(f(*q)): list(q) for q in e.pop("ends")}; e["c"] = [ends.get(tuple(q)) or [round(float(v), 6) for v in roads_of.inv.transform(*q)] for q in e["c"]]
-    gone = {*bus, *rail}; net["edges"] = [e for i, e in enumerate(net["edges"]) if i not in gone] + beside + new; return True
+    wet = [i for i, e in enumerate(net["edges"]) if kind_of(e) <= BOATS]; boats, done = sea([{"p": np.column_stack(f(*np.asarray(net["edges"][i]["c"], float).T[:2])), "l": net["edges"][i]["l"]} for i in wet], shore(OLD / "water.json", roads_of.inv.transform), lambda e: (kinds[net["lines"][e["l"][0]]] != "wsf", -shapely.LineString(e["p"]).length)); say("boats side by side", done)
+    boats = [{"c": np.round(np.column_stack(roads_of.inv.transform(*e["p"].T)), 6).tolist(), "l": e["l"], "d": e["d"]} for e in boats]
+    gone = {*bus, *rail, *wet}; net["edges"] = [e for i, e in enumerate(net["edges"]) if i not in gone] + boats + beside + new; return True
 
 
 def apart(ways, stops):
@@ -118,7 +144,7 @@ def apart(ways, stops):
 def main(out):
     t0 = time.time(); say = lambda *a: print(f"{time.time() - t0:6.1f}s", *a)
     load = lambda n: json.loads((OLD / n).read_text())
-    R, net, sched, old, bikes = load("routes.json"), load("network.json"), load("schedule.json"), load("stops.json"), load("bikes.json"); routes = R["routes"]
+    R, net, sched, old, bikes = load("routes.json"), load("network.json"), load("schedule.json"), load("stops.json"), load("bikes.json"); routes = R["routes"]; old["stops"], n = two_sides(old["stops"], CACHE / "gtfs" / "feeds"); say(f"{n} stops across the street from another one get their own place back")
     kinds = [kind(r) for r in routes]; counts = collections.Counter()
     where = {i: (s["lon"], s["lat"]) for s in old["stops"] if not s.get("ext") for i in [s["id"], *s.get("alias", [])]}; number_of = {l: n for n, l in enumerate(net["lines"])}; serves = collections.defaultdict(dict)
     for p in sched["patterns"]:
@@ -202,7 +228,7 @@ def main(out):
     chosen = collections.defaultdict(list); lost = []                                                # line -> [(pattern, path, places)]
     def through(r):
         """All ways of one line: ([(pattern, path, places)], what went wrong, holes filled)"""
-        mine, out, wrong, filled = {}, [], [], 0
+        mine, out, strays, wrong, filled = {}, [], [], [], 0
         for k, p in enumerate(pats):
             if p["r"] == r and busy[k] and len(p["known"]) > 1: mine.setdefault((p["dir"], tuple(index[p["s"][i]] for i in p["known"])), []).append(k)
         mine = sorted(mine.items(), key=lambda t: -sum(busy[k] for k in t[1])); side = kinds[r] not in RAILS | BOATS; done, seen = {}, set(); finder = Finder(meters, lengths, usable[r])
@@ -210,7 +236,7 @@ def main(out):
             p = pats[ks[0]]; c = [(x * KX, y * KY) for x, y in p["c"]]; at = [0.0]
             for (x0, y0), (x1, y1) in zip(p["c"], p["c"][1:]): at.append(at[-1] + math.hypot((x1 - x0) * 111320 * math.cos(math.radians((y0 + y1) / 2)), (y1 - y0) * 111195))   # as today's builder measured
             points = [(p["d"][i], *xy[n], side, 1) for i, n in zip(p["known"], ids)]        # its stops, and between them the shape the agency gives
-            lo, hi = points[0][0], points[-1][0]; points += [(m, *q, False, .2) for m, q in shape(c, at) if lo < m < hi and min(abs(m - t[0]) for t in points[:len(ids)]) > 120]; points.sort(key=lambda q: (q[0], -q[4]))
+            lo, hi = points[0][0], points[-1][0]; points += [(m, *q, False, LIKE_SHAPE) for m, q in shape(c, at) if lo < m < hi and min(abs(m - t[0]) for t in points[:len(ids)]) > 120]; points.sort(key=lambda q: (q[0], -q[4]))
             found = finder.way([q[1:] for q in points])
             if not found:                                                                          # a hole in today's data: allow the streets around
                 near = {j for i in ids for a in (-1, 0, 1) for b in (-1, 0, 1) for j in cells[(round(xy[i][0] / 400) + a, round(xy[i][1] / 400) + b, layer[next(iter(usable[r]))])]} - set(usable[r])
@@ -221,12 +247,15 @@ def main(out):
                 if max(off(meters, lengths, path, q, xy[n]) for q, n in zip(places, ids)) > 60: continue
                 if sum(new for *_, new in spans(path, places, lengths, done)) < 150: continue
             for i, a, b, _ in spans(path, places, lengths, done): done[i] = (min(a, done.get(i, (a, b))[0]), max(b, done.get(i, (a, b))[1]))
-            seen.add(way); out.append((ks[0], path, places))
-        return out, wrong + ([] if out else [f"{routes[r]['id']}: nothing drawn"]), filled
-    for r, (got, wrong, filled) in enumerate(spread(through, len(routes))):                         # the slow part: several lines at a time
+            seen.add(way); out.append((ks[0], path, places)); strays.append((*stray(driven(path, places, meters, lengths), path_part(c, at, lo, hi)), way, ids[0], ids[-1]))
+        return out, strays, wrong + ([] if out else [f"{routes[r]['id']}: nothing drawn"]), filled
+    beyond = []
+    for r, (got, strays, wrong, filled) in enumerate(spread(through, len(routes))):                         # the slow part: several lines at a time
         if got: chosen[r] = got
-        lost += wrong; counts["filled holes"] += filled
+        lost += wrong; counts["filled holes"] += filled; beyond += [(m, n, routes[r]["id"], d, stops[a]["name"], stops[b]["name"]) for m, n, d, a, b in strays]
     say(f"{sum(map(len, chosen.values()))} ways for {len(chosen)} lines;", dict(counts), len(lost), "not found"); [print("       ", x) for x in lost[:25]]
+
+    beyond.sort(key=lambda t: -t[0] - t[1]); say("ways against the agencies' shapes:", f"{sum(t[0] for t in beyond) / 1000:.1f} km drawn where the agency has none, {sum(t[1] for t in beyond) / 1000:.1f} km of theirs left out"); [print("       ", *t) for t in beyond[:int(os.environ.get("STRAYS", 0))]]
 
     # ---- cut the streets where a line begins or ends, then number them anew ----
     cuts = collections.defaultdict(list)
@@ -262,7 +291,7 @@ def main(out):
             for i in range(1, len(stop_at)): stop_at[i] = max(stop_at[i], stop_at[i - 1])
             ways.append({"dir": p["dir"], "to": to, "via": via, "path": new, "stops": [[index[p["s"][i]], round(m, 1)] for i, m in zip(p["known"], stop_at)]})
         ways.sort(key=lambda w: w["dir"]); apart(ways, stops); c = {"link1": "28813F", "link2": "007CAD", "linkT": "F18B21"}.get(kinds[r], ro["color"])
-        lines.append({"id": ro["id"], "was": [], "feed": ro["gtfs"][0].split("|")[0], "agency": ro["agency"], "label": ro["label"], "name": ro["name"], "kind": kinds[r], "color": "#" + c.lower(), "live": ro.get("rt") or [], "url": ro.get("url"), "ways": ways})
+        lines.append({"id": ro["id"], "was": [], "feed": ro["gtfs"][0].split("|")[0], "agency": ro["agency"], **dict(zip(("label", "name"), called(ro["label"], ro["name"], kinds[r]))), "kind": kinds[r], "color": "#" + c.lower(), "live": ro.get("rt") or [], "url": ro.get("url"), "ways": ways})
     used = sorted({abs(x) - 1 for l in lines for w in l["ways"] for x in w["path"]}); number = {s: n for n, s in enumerate(used)}      # the ends that were cut off go
     streets, geo = [streets[s] for s in used], [geo[s] for s in used]
     pieces = {i: [(a, b, number.get(s)) for a, b, s in row] for i, row in pieces.items()}
@@ -273,6 +302,9 @@ def main(out):
             for (a, _), (b, _) in zip(w["stops"], w["stops"][1:]):
                 if stops[a]["name"] == stops[b]["name"]:
                     for x in (a, b): stops[x]["note"] = f"bay {stops[x]['bay']}" if stops[x]["bay"] else f"stop {stops[x]['code'] or stops[x]['id'].split('-', 1)[1]}"
+
+    here = [{"kind": s["kind"], "at": (s["at"][0] * KX, s["at"][1] * KY)} for s in stops]; island = {n for l in lines if l["id"] in LEFT_DOORS for w in l["ways"] for n, _ in w["stops"]}; say("stops", curb(lines, streets, here, island))
+    for s, x in zip(stops, here): s["at"] = [round(x["at"][0] / KX, 6), round(x["at"][1] / KY, 6)]
 
     # ---- rows, sides and strokes ----
     say(f"{len(streets)} streets; ordering"); flows = [collections.defaultdict(set) for _ in streets]
@@ -330,9 +362,9 @@ def main(out):
                 elif y - x > .5: steps.append([(s + 1) * (1 if ahead else -1), *((round(x - lo, 1), round(y - lo, 1)) if ahead else (round(hi - y, 1), round(hi - x, 1))), side, *([abs(st[4])] if len(st) > 4 else [])])
         out_pieces.append({"route": p["b"], "name": tidy(bikes["props"][p["p"]].get("street") or bikes["props"][p["p"]]["name"]), "s": steps})
     for i, s in enumerate(stops):                                                                       # the buses outside a station belong to it: "Roosevelt Station" to Roosevelt
-        if s["place"] is None and "station" in s["name"].lower():
-            near = [p for p in spots if p["kind"] == "rail" and s["name"].lower().startswith(p["name"].lower().removesuffix(" station")) and math.hypot((p["at"][0] - s["at"][0]) * 74977, (p["at"][1] - s["at"][1]) * 111195) < 400]
-            if near: k = min(near, key=lambda p: math.dist(p["at"], s["at"])); s["place"] = spots.index(k); k["stops"].append(i)
+        if s["place"] is not None: continue
+        near = [(fit, d, k) for k, p in enumerate(spots) if p["kind"] == "rail" and (d := math.hypot((p["at"][0] - s["at"][0]) * 74977, (p["at"][1] - s["at"][1]) * 111195)) < 400 and (fit := at_station(s["name"], p["name"])) is not None and (fit < 2 or d < 250)]
+        if near: k = min(near)[2]; s["place"] = k; spots[k]["stops"].append(i)
     data = {"lines": {"lines": lines}, "network": network, "stops": {"stops": stops, "places": spots}, "times": times, "bikes": {"routes": [{"name": tidy(b["n"]), "kind": b["k"], "miles": round(b["km"] / 1.609344, 2)} for b in bikes["routes"]], "pieces": out_pieces}, "water": wet(OLD / "water.json"), "areas": {"areas": areas(load("areas.json"), {l["id"]: i for i, l in enumerate(lines)})}}
     names = {l["feed"]: l["agency"] for l in lines}
     noted = json.loads((ROOT / "pipeline/feeds_built.json").read_text()) if (ROOT / "pipeline/feeds_built.json").exists() else {}; last = ROOT / "app/data/manifest.json"; were = {f["id"]: f for f in json.loads(last.read_text())["feeds"]} if last.exists() else {}

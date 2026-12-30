@@ -1,12 +1,15 @@
 // Every sentence the page can say. Nothing else in the page writes words about a fact, so two cards can't disagree.
 import { clock, date, dayNumber, weekday } from './clock.js';
-const RAIL = /^(link1|link2|linkT|sounder)$/, BOAT = /^(ferry|wsf|watertaxi)$/, OWN = { FH: 'First Hill Streetcar', SLU: 'South Lake Union Streetcar', M: 'Seattle Center Monorail' };
+const RAIL = /^(link1|link2|linkT|sounder)$/, BOAT = /^(ferry|wsf|watertaxi)$/, OWN = { FH: 'First Hill Streetcar', SLU: 'South Lake Union Streetcar', Monorail: 'Seattle Center Monorail' };
 export const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /** Minutes until a moment, whole ones, as a clock on the wall would count them. */
 export const minutes = (at, now) => Math.max(0, Math.floor(at / 60000) - Math.floor(now / 60000));
-/** The time you wait for: {big, unit}. Under an hour in minutes, then the clock. */
-export function wait(at, now) { const m = minutes(at, now); if (m < 1) return { big: 'Now', unit: '' }; if (m < 60) return { big: String(m), unit: 'min' }; const [t, half] = clock(at).split(' '); return { big: t, unit: half }; }
+/** The time you wait for: {big, unit}. "Now" only while it is pulling in: one bus can't be at three stops at once. Under an hour in minutes, then the clock. */
+const NOW = 25000;
+export function wait(at, now) { if (at - now < NOW) return { big: 'Now', unit: '' }; const m = Math.max(1, minutes(at, now)); if (m < 60) return { big: String(m), unit: 'min' }; const [t, half] = clock(at).split(' '); return { big: t, unit: half }; }
+/** A terminal's name on the map: "Lynnwood" for Lynnwood City Center. Downtown Seattle stays what it is. */
+export const short = (to) => (/^downtown seattle$/i.test(to) ? to : to.replace(/ (City Center|Downtown)$/, '').replace(/^Downtown (?=[A-Z])/, ''));
 export const waitText = (at, now) => { const w = wait(at, now); return w.unit ? `${w.big} ${w.unit}` : w.big; };
 /** The times after the first: "18, 33 min" */
 export function later(times, now) { const list = times.slice(0, 2).map((t) => [minutes(t.at, now), t]); if (!list.length) return ''; if (list.every(([m]) => m > 0 && m < 60)) return `${list.map(([m]) => m).join(', ')} min`; return waitText(list[0][1].at, now); }                              // a far-off one after a near one only takes room
@@ -33,8 +36,13 @@ export function remark(t) { if (t.cancelled) return { text: 'This trip is cancel
 export const line = (l) => (/^(streetcar|monorail)$/.test(l.kind) ? OWN[l.label] || l.label : RAIL.test(l.kind) && l.label.length < 3 ? `${l.label} Line` : l.kind === 'rapidride' ? `RapidRide ${l.label}` : /^swift/.test(l.kind) ? `Swift ${l.label}` : BOAT.test(l.kind) ? `${ends(l)} ferry` : /^\d/.test(l.label) ? `Route ${l.label}` : l.label);
 export const badge = (l) => l.label;
 /** Where a line runs: "Ballard – Montlake". The agencies put their own name or the kind of vehicle in front; the badge and the agency already say that. */
-export const ends = (l) => (l.name || line({ ...l, kind: '' })).replace(/^(Streetcar|Washington State Ferries|Kitsap Transit fast ferry|Water Taxi): /, '').replace(/ - /g, ' – ');
-export const drawing = (kind) => (kind === 'streetcar' ? 'streetcar' : RAIL.test(kind) || kind === 'monorail' ? 'train' : BOAT.test(kind) ? 'boat' : 'bus');
+export const ends = (l) => (l.name || line({ ...l, kind: '' })).replace(/^(Streetcar|Washington State Ferries|Kitsap Transit (?:fast|foot) ferry|Water Taxi): /, '').replace(/ - /g, ' – ');
+/** Who runs it, and that it is a bus where its name could be a boat's: "Kingston/North Viking Fast Ferry" is Kitsap's bus 307. */
+export const runBy = (l) => (drawing(l.kind) === 'bus' && /ferry|water taxi/i.test(l.name || '') ? `${l.agency} bus` : l.agency);
+/** Where a boat goes, as short as its number on the map: "Bremerton" from Seattle, both ends elsewhere. */
+export const sails = (l) => { const both = ends(l).split(' – '), there = both.filter((x) => !/^(Downtown )?Seattle$/.test(x)); return there.length === 1 ? there[0] : both.join(' – '); };
+export const boat = (kind) => BOAT.test(kind);
+export const drawing = (kind) => (kind === 'streetcar' || kind === 'monorail' ? kind : kind === 'sounder' ? 'rail' : RAIL.test(kind) ? 'train' : BOAT.test(kind) ? 'boat' : 'bus');
 /** How a line runs now, most important first: [{text, tone}]. Of one direction, which is named where the line has two and it matters. */
 export function service(f, l, now) {
   if (f.shut) return [{ text: f.shut, tone: 'very' }]; const out = [], what = vehicle(l.kind); if (f.every) out.push({ text: `Every ${f.every} min now${f.alone ? `, only to ${f.to}` : ''}` }); if (f.running) out.push({ text: `${count(f.running, what, what + (what === 'bus' ? 'es' : 's'))} on the way${f.dirs.length > 1 ? ` to ${f.to}` : ' now'}` });
@@ -56,7 +64,7 @@ export const OFF = { ends: 'Ends here', drop: 'Drop-off only' };
 export function when(at, now) { const days = dayNumber(at) - dayNumber(now); return clock(at) + (days <= 0 ? '' : days === 1 ? ' tomorrow' : days < 7 ? ` on ${weekday(at)}` : ` on ${date(at)}`); }
 /** Where a vehicle is, for those who can't see it on the line: between one stop and the next. */
 export const where = (l, a, b) => `${line(l)} ${vehicle(l.kind)} ${b ? `between ${a} and ${b}` : `at ${a}`}`;
-export const vehicle = (kind) => ({ train: 'train', streetcar: 'streetcar', boat: 'boat' })[drawing(kind)] || 'bus';
+export const vehicle = (kind) => ({ train: 'train', rail: 'train', monorail: 'train', streetcar: 'streetcar', boat: 'boat' })[drawing(kind)] || 'bus';
 /** When service starts again, for a stop with nothing in the next two hours. */
 export function quiet(f, now) { if (!f.later) return f.over.length ? over(f.over) : 'Nothing is scheduled here in the days we know.'; return f.off ? `Nothing arrives in the next two hours. The next one comes at ${when(f.later, now)}.` : `Nothing in the next two hours. The next one leaves at ${when(f.later, now)}.`; }
 /** The last day a timetable covers, from "20270320". */
@@ -74,7 +82,7 @@ const TYPE = / \((Sharrow|Painted Bike Lane|Protected Bike Lane|Neighborhood Gre
 /** A bike line's street or trail, without its type, which is said beside it. */
 export const bikeName = (s) => s.replace(TYPE, '');
 export const miles = (m) => (m < 0.95 ? `${Math.max(0.1, Math.round(m * 10) / 10)} mile${Math.round(m * 10) === 10 ? '' : 's'}` : m < 9.95 ? `${Math.round(m * 10) / 10} miles` : `${Math.round(m)} miles`).replace(/^1 miles/, '1 mile');
-export const KINDS = [['Link light rail', ['link1', 'link2', 'linkT']], ['RapidRide and Swift', ['rapidride', 'swiftOR', 'swiftBL', 'swiftGN']], ['Frequent buses', ['frequent']], ['Other buses', ['local', 'shuttle', 'dart']], ['Rush-hour buses', ['peak']], ['Streetcars and monorail', ['streetcar', 'monorail']], ['Sounder and Amtrak', ['sounder']], ['Ferries', ['wsf', 'ferry', 'watertaxi']]];
+export const KINDS = [['Link light rail', ['link1', 'link2', 'linkT']], ['RapidRide and Swift', ['rapidride', 'swiftOR', 'swiftBL', 'swiftGN']], ['Frequent buses', ['frequent']], ['Other buses', ['local', 'shuttle', 'dart']], ['Rush-hour buses', ['peak']], ['Streetcars', ['streetcar']], ['Seattle Center Monorail', ['monorail']], ['Sounder and Amtrak', ['sounder']], ['Ferries', ['wsf', 'ferry', 'watertaxi']]];
 
 // ---- timetables: minutes after the day's midnight, past 1440 for the night after it
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], noon = (d) => d * 86400000 + 20 * 3600000;
@@ -160,9 +168,9 @@ export const SNOW = 'Snow routes', SNOW_ON = 'These lines are on their snow rout
 export const snowNews = (s, name) => (s.network ? 'Metro’s Emergency Snow Network is running' : s.all || s.lines.length > 4 ? 'Snow routes are running' : `On snow routes: ${s.lines.map(name).join(', ')}`);
 /** Pages the search box knows: [page, name, words that mean it]. */
 export const GUIDES = [['night', NIGHT, ['night', 'owl', 'late night', 'all night', 'overnight', 'after midnight']], ['snow', SNOW, ['snow', 'winter', 'ice', 'icy']], ['alerts', 'Notices', ['notices', 'alerts', 'delays', 'detours', 'closures', 'cancellations', 'elevators']], ['bikes', 'Bike lines', ['bike', 'bicycle', 'cycling', 'trails']], ['saved', SAVED, ['saved', 'favorites', 'favourites', 'starred', 'my stops']]];
-export const KEY = 'Map key', MARKS_HEAD = 'Marks on the map';
+export const KEY = 'Map key', KEY_FOR = 'What the lines, colors and marks mean', SHADE = { light: 'Dark map', dark: 'Light map' }, MARKS_HEAD = 'Marks on the map';
 export const kindly = (k) => { const n = count(k.lines, 'line'), mid = k.midday * 2 >= k.lines ? `mostly every ${k.some === k.most ? k.some : `${k.some} to ${k.most}`} min at midday` : 'most of them not at midday'; return `${n}, ${mid}. ${k.weekend === k.lines ? 'All run' : k.weekend ? `${k.weekend} ${k.weekend === 1 ? 'runs' : 'run'}` : 'None run'} on weekends.`; };
 export const MARKS = [['live', 'A vehicle where it is now, as it reports it'], ['plan', 'A vehicle where the timetable puts it. It isn’t reporting'], ['oneway', 'Service runs only the way the arrows point'], ['station', 'A station or terminal'], ['stop', 'A stop, once you zoom in'], ['asked', 'Rides on request in this area'], ['out', 'A line that isn’t running']];
-export const LOOKS = [['thick', 'Thicker lines'], ['numbers', 'More line numbers']];
+export const LOOKS = [['thick', 'Thicker lines'], ['numbers', 'More numbers']];
 export const EXTRAS = [['vehicles', 'Vehicles'], ['stops', 'Stops'], ['asked', 'Rides on request'], ['access', 'Access paratransit area'], ['landmarks', 'Parks and landmarks']];
 export const SITE = 'Puget Sound Transit Map', SHARE = 'Share', COPIED = 'Link copied', NOT_COPIED = 'This browser didn’t let the map copy the link. It is in the address bar.';

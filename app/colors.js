@@ -6,4 +6,12 @@ export const palette = (theme) => Object.fromEntries(Object.entries(C).map(([k, 
 const light = (c) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(c.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }, against = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 export const contrast = (a, b) => against(light(a), light(b));
 /** White or black letters on a color, whichever can be read. White where it is good enough: that is how the agencies' own signs look. */
+const OWN = { '#f18b21': '#231f20' };                                                                    // the T Line's sign is black on orange, as Sound Transit's is
+const signs = new Map();
+/** A number's sign: {fill, ink}. Letters are white; a color too light for them is made a little darker behind the number, never on the line. */
+export function signOn(c) {
+  if (OWN[c]) return { fill: c, ink: OWN[c] }; let s = signs.get(c); if (s) return s; let fill = c;
+  for (let k = 0.97; contrast(fill, '#ffffff') < 4.6 && k > 0.6; k -= 0.03) fill = '#' + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+  s = { fill, ink: inkOn(fill) }; signs.set(c, s); return s;
+}
 export const inkOn = (c) => (contrast(c, '#ffffff') >= 4.5 ? '#ffffff' : contrast(c, '#111111') >= 4.5 ? '#111111' : contrast(c, '#ffffff') > contrast(c, '#111111') ? '#ffffff' : '#111111');

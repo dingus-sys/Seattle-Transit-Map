@@ -1,33 +1,33 @@
 {
  "format": 2,
- "built": "2026-12-29T21:17:44Z",
+ "built": "2026-12-30T01:37:31Z",
  "from": "20261227",
  "days": 90,
  "files": {
   "lines": {
-   "path": "lines.2ed97b1d.json",
-   "bytes": 642089,
-   "sha256": "2ed97b1db35782df6512adb64710ad0c028bd8892da81c1b5d155e2e9765e49d"
+   "path": "lines.b9506041.json",
+   "bytes": 644857,
+   "sha256": "b9506041ab6ae7512195ea0175b838bd7e48019a3f547ca0a689b64cd98e6009"
   },
   "network": {
-   "path": "network.2ec22dd2.json",
-   "bytes": 2193483,
-   "sha256": "2ec22dd2f58cd27ddaed7408f48a67471c334efbd5919aed4e14010c0f9cb2c6"
+   "path": "network.02dff7ab.json",
+   "bytes": 2624895,
+   "sha256": "02dff7ab97603f7696347cc128ef39a02bc161c28b97a91724aff92dc597ecfd"
   },
   "stops": {
-   "path": "stops.e0eb790c.json",
-   "bytes": 2217732,
-   "sha256": "e0eb790ccd9c691cc27d4ff49952c52a1bcf415baa6e615b5620bdedc4eb5aa8"
+   "path": "stops.fc6c329a.json",
+   "bytes": 2440789,
+   "sha256": "fc6c329ab0cf81748af5232fb51c31462b835a80529e840f91de0f17c7f6b8b5"
   },
   "times": {
-   "path": "times.c5b10528.json",
-   "bytes": 3184806,
-   "sha256": "c5b105282dd11e6dab71be2ffe0882b6b9c03df3712f71f1a33d8b3815011ee5"
+   "path": "times.7700218a.json",
+   "bytes": 3187278,
+   "sha256": "7700218a1c6fad54e016e368afe161891f5f2a5186d8e15f51815e10d105b98c"
   },
   "bikes": {
-   "path": "bikes.c7da3d1f.json",
-   "bytes": 369700,
-   "sha256": "c7da3d1f60cee04b1f3e3b06c0cf1cf998338644aaf6bb2c8a849bdae7cfe87f"
+   "path": "bikes.20609e1d.json",
+   "bytes": 369751,
+   "sha256": "20609e1deab357347296dbc3514c2c0ad65e86f9c204c6d68bbf483ffa815bac"
   },
   "water": {
    "path": "water.c085d0ca.bin",

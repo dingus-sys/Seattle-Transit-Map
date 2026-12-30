@@ -1,7 +1,7 @@
 """Agencies' signs run the destination and the way there together. These are real signs."""
 import json, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from maker.words import Splitter, tidy
+from maker.words import at_station, called, Splitter, tidy
 
 SIGNS = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "signs.json")))   # every King County Metro sign of December 2026, and names of stops and stations
 PAIRS = {
@@ -42,8 +42,19 @@ class Words(unittest.TestCase):
         self.assertEqual(s.split("Othello Station N Beacon Hill"), ("Othello Station", "N Beacon Hill")); self.assertEqual(s.split("Renton Newcastle"), ("Renton", "Newcastle")); self.assertEqual(s.split("Downtown Seattle Via E Madison St"), ("Downtown Seattle", "E Madison St"))
     def test_names_of_places_in_the_lines_own_names_help(self):
         s = Splitter(SIGNS["signs"], [*SIGNS["places"], "Bitter Lake", "Sand Point", "Green Lake"]); self.assertEqual(s.split("Bitter Lake Pinehurst Station"), ("Bitter Lake", "Pinehurst Station")); self.assertEqual(s.split("Sand Point East Green Lake"), ("Sand Point", "East Green Lake"))
+    def test_the_buses_at_a_station(self):
+        for stop, station, fit in [("Roosevelt Station", "Roosevelt", 0), ("Tukwila International Blvd Station", "Tukwila Int'l Blvd", 0), ("Rainier Ave S & Mount Baker Transit Center", "Mount Baker", 0), ("Auburn Transit Center", "Auburn Station", 0), ("Mountlake Terrace Fwy Station", "Mountlake Terrace", 1), ("SeaTac Station", "SeaTac/Airport", 2), ("Bellevue TC", "Bellevue Downtown", 2),
+                                   ("Bellevue Way NE & NE 4th St", "Bellevue Downtown", None), ("South Bellevue Station", "Bellevue Downtown", None), ("Rainier Ave S & S Mount Baker Blvd", "Mount Baker", None), ("Transit Center", "Mount Baker", None)]: self.assertEqual(at_station(stop, station), fit, stop)
     def test_tidy(self):
         for a, b in {"University Of Washington": "University of Washington", "NE 45th St  & 9th Ave NE ": "NE 45th St & 9th Ave NE", "26th Ave Sw/Sw 100th St": "26th Ave SW/SW 100th St", "Sea Tac": "SeaTac", "NORTHGATE STATION": "Northgate Station", "SODO": "SODO"}.items(): self.assertEqual(tidy(a), b)
+
+
+class Called(unittest.TestCase):
+    def test_boats_and_the_monorail_go_by_name(self):
+        self.assertEqual(called("973", "Water Taxi: West Seattle - Downtown Seattle", "watertaxi")[0], "Water taxi"); self.assertEqual(called("M", "Seattle Center - Westlake", "monorail")[0], "Monorail")
+        self.assertEqual(called("Fast ferry", "Kitsap Transit fast ferry: Annapolis Foot Ferry", "ferry"), ("Foot ferry", "Kitsap Transit foot ferry: Bremerton – Annapolis"))
+    def test_the_rest_keep_theirs(self):
+        for x in (("Fast ferry", "Kitsap Transit fast ferry: Seattle – Kingston", "ferry"), ("Ferry", "Washington State Ferries: Edmonds – Kingston", "wsf"), ("973", "Somewhere", "local"), ("FH", "Streetcar: Pioneer Square - Capitol Hill", "streetcar")): self.assertEqual(called(*x), x[:2])
 
 
 if __name__ == "__main__": unittest.main()

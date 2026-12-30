@@ -74,6 +74,8 @@ export class Facts {
     if (!n) for (const { stops: q } of this.times.rides) { const k = q.indexOf(i); if (k < 0 || q.length < 2) continue; const a = this.stops[q[Math.max(0, k - 1)]].at, b = this.stops[q[Math.min(q.length - 1, k + 1)]].at; add(Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1])); }                             // used only on some days: from the stop before to the one after
     return n && Math.hypot(x, y) / n > 0.8 ? (Math.atan2(x, y) * 180) / Math.PI : null;
   }
+  /** Degrees away from the street at a stop: people drive on the right here, so to the right of its buses. */
+  outward(i) { const k = (this.outs ||= new Map()); if (!k.has(i)) { const h = this.facing(i); k.set(i, h == null ? null : Math.round(h + 450) % 360); } return k.get(i); }
   stop(i, now) {
     const s = this.stops[i], departures = this.departures([i], now); return { t: 'stop', i, id: s.id, name: s.name, side: s.bay ? null : side(this.facing(i)), note: s.note || null, code: s.code || null, bay: s.bay || null, kind: s.kind, pos: s.at, place: s.place, lines: this.linesAt([i]), departures, ...this.rest([i], this.linesAt([i]), departures, now), notices: this.about({ stops: [i], lines: departures.map((d) => d.line) }), ids: [i], docks: this.docks([i]) };
   }

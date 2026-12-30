@@ -4,7 +4,7 @@ import { EARTH, ORIGIN, project } from './geometry.js';
 import { far, top } from '../drawings.js';
 import { Fleet } from './fleet.js';
 import { FAINT } from './lines.js';
-import { drawing } from '../say.js';
+import { boat, drawing } from '../say.js';
 
 const SIZE = [[9, 0.14], [10.5, 0.2], [12, 0.33], [13.3, 0.7], [15, 0.96], [17, 1.3]], TINY = 0.5, NUMBERS = 13.3, SHEET = 92, FADE = 400, FACE = '"Instrument Sans", system-ui, sans-serif';
 const at = (t, z) => { let i = 1; while (i < t.length - 1 && t[i][0] < z) i++; const [a, b] = [t[i - 1], t[i]], k = Math.min(1, Math.max(0, (z - a[0]) / (b[0] - a[0]))); return a[1] + (b[1] - a[1]) * k; };
@@ -59,21 +59,24 @@ export class Vehicles {
   /** inside: the map has just drawn itself. */
   draw(inside) {
     const { x, r, map } = this; if (!x || !this.where.next) return; const z = map.getZoom(); if (z < NUMBERS && !inside) { map.triggerRepaint(); return; } if (this.clean !== true || z >= NUMBERS) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, this.canvas.width, this.canvas.height); } this.clean = z < NUMBERS; if (this.clean) { this.numbered = new Set(); this.after?.(); return; } const shown = this.gather();
-    for (const s of shown) { const { big } = s, pic = this.picture(s.turn == null ? 'dot' : drawing(s.kind), this.color(s.kind), big, s.on, s.plan), turn = ((s.turn ?? 0) * Math.PI) / 180, e = (SHEET * big) / 2; x.globalAlpha = Math.max(0, Math.min(1, s.alpha)); x.setTransform(r * Math.cos(turn), r * Math.sin(turn), -r * Math.sin(turn), r * Math.cos(turn), s.sx * r, s.sy * r); x.drawImage(pic, -e, -e, e * 2, e * 2); }
-    x.setTransform(r, 0, 0, r, 0, 0); this.numbers(shown, z); x.globalAlpha = 1; this.after?.();
+    const over = this.over?.boxes(this.w, this.h) || [], paint = (s) => { const { big } = s, pic = this.picture(s.turn == null ? 'dot' : drawing(s.kind), this.color(s.kind), big, s.on, s.plan), turn = ((s.turn ?? 0) * Math.PI) / 180, e = (SHEET * big) / 2; x.globalAlpha = Math.max(0, Math.min(1, s.alpha)); x.setTransform(r * Math.cos(turn), r * Math.sin(turn), -r * Math.sin(turn), r * Math.cos(turn), s.sx * r, s.sy * r); x.drawImage(pic, -e, -e, e * 2, e * 2); };
+    for (const s of shown) if (s.rank < 8) paint(s);
+    if (over.length) { x.setTransform(r, 0, 0, r, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'destination-out'; x.beginPath(); for (const b of over) x.roundRect(b[0], b[1], b[2] - b[0], b[3] - b[1], 5); x.fill(); x.globalCompositeOperation = 'source-over'; }          // names and numbers stay whole: the vehicle passes under them
+    for (const s of shown) if (s.rank > 7) paint(s);
+    x.setTransform(r, 0, 0, r, 0, 0); this.numbers(shown, z, over); x.globalAlpha = 1; this.after?.();
   }
   /** The line's number on the vehicle, upright, where it fits without covering another. The ones shown keep their place, so numbers don't blink. */
-  numbers(shown, z) {
-    const { x } = this, k = Math.min(1.1, 0.82 + (z - NUMBERS) * 0.1), F = `700 ${13 * k}px ${FACE}`, taken = [], next = new Set(); x.font = F; x.textAlign = 'center'; x.textBaseline = 'middle';
+  numbers(shown, z, over) {
+    const { x } = this, k = Math.min(1.1, 0.82 + (z - NUMBERS) * 0.1), F = `700 ${13 * k}px ${FACE}`, taken = [...over], next = new Set(); x.font = F; x.textAlign = 'center'; x.textBaseline = 'middle';
     for (const s of [...shown].sort((a, b) => b.rank - a.rank || (this.numbered.has(b.v.id) ? 1 : 0) - (this.numbered.has(a.v.id) ? 1 : 0))) {
-      if (s.gone) continue; const l = this.lines[s.v.line], text = l.label.length > 5 ? '' : l.label; if (!text) continue; const wide = Math.max(21 * k, x.measureText(text).width + 10 * k), high = 18 * k, b = [s.sx - wide / 2, s.sy - high / 2, s.sx + wide / 2, s.sy + high / 2]; if (s.rank < 8 && taken.some((t) => b[0] < t[2] + 1 && b[2] > t[0] - 1 && b[1] < t[3] + 1 && b[3] > t[1] - 1)) continue; taken.push(b); next.add(s.v.id);
+      if (s.gone) continue; const l = this.lines[s.v.line], text = l.label.length > 5 || boat(l.kind) ? '' : l.label; if (!text) continue; const wide = Math.max(21 * k, x.measureText(text).width + 10 * k), high = 18 * k, b = [s.sx - wide / 2, s.sy - high / 2, s.sx + wide / 2, s.sy + high / 2]; if (s.rank < 8 && taken.some((t) => b[0] < t[2] + 1 && b[2] > t[0] - 1 && b[1] < t[3] + 1 && b[3] > t[1] - 1)) continue; taken.push(b); next.add(s.v.id);
       const on = s.rank === 9; x.globalAlpha = Math.max(0, Math.min(1, s.alpha)); x.beginPath(); x.roundRect(b[0], b[1], wide, high, 5.5 * k); x.fillStyle = on ? '#0c1b2e' : '#fff'; x.fill(); x.fillStyle = on ? '#fff' : '#0c1b2e'; x.fillText(text, s.sx, s.sy + 0.7);
     }
     this.numbered = next;
   }
   /** The vehicle under a point: its body, not only its middle. {id, off} or null. */
   pick(p, reach) {
-    const z = this.map.getZoom(), size = at(SIZE, z); let best = null; for (const s of this.shown) { const a = ((s.turn ?? 0) * Math.PI) / 180, dx = p.x - s.sx, dy = p.y - s.sy, side = Math.abs(dx * Math.cos(a) + dy * Math.sin(a)), long = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)), what = drawing(s.kind), L = (s.turn == null ? 9 : what === 'train' ? 36 : what === 'bus' ? 25 : 30) * size, W = (s.turn == null ? 9 : 9) * size, body = Math.hypot(Math.max(0, long - L), Math.max(0, side - W)), number = this.numbered.has(s.v.id) ? Math.hypot(Math.max(0, Math.abs(dx) - 12), Math.max(0, Math.abs(dy) - 9)) : 99, off = Math.min(body, number) - s.rank * 0.01; if (off <= reach && (!best || off <= best.off)) best = { id: s.v.id, off }; } return best;
+    const z = this.map.getZoom(), size = at(SIZE, z), under = z >= NUMBERS && this.over?.boxes(this.w, this.h, true).some((b) => p.x > b[0] && p.x < b[2] && p.y > b[1] && p.y < b[3]); let best = null; for (const s of this.shown) { if (under && s.rank < 9) continue; const a = ((s.turn ?? 0) * Math.PI) / 180, dx = p.x - s.sx, dy = p.y - s.sy, side = Math.abs(dx * Math.cos(a) + dy * Math.sin(a)), long = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)), what = drawing(s.kind), L = (s.turn == null ? 9 : /^(train|rail|monorail)$/.test(what) ? 36 : what === 'bus' ? 25 : 30) * size, W = (s.turn == null ? 9 : 9) * size, body = Math.hypot(Math.max(0, long - L), Math.max(0, side - W)), number = this.numbered.has(s.v.id) ? Math.hypot(Math.max(0, Math.abs(dx) - 12), Math.max(0, Math.abs(dy) - 9)) : 99, off = Math.min(body, number) - s.rank * 0.01; if (off <= reach && (!best || off <= best.off)) best = { id: s.v.id, off }; } return best;
   }
   /** Where one is on the screen, or null. */
   spot(id) { const v = this.list.get(id); if (!v) return null; const p = this.stand(v, Date.now()), c = this.map.getCenter(), m = project(c.lng, c.lat), mpp = EARTH / (512 * 2 ** this.map.getZoom()); return { x: (p[0] - m[0]) / mpp + this.w / 2, y: (p[1] - m[1]) / mpp + this.h / 2 }; }

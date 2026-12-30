@@ -13,8 +13,8 @@ export const project = (lon, lat) => [((lon + 180) / 360 - ORIGIN[0]) * EARTH, (
 export const metersPerPixel = (z) => EARTH / (512 * 2 ** z);
 
 // width in pixels by zoom: [zoom, width]. Trains, RapidRide and frequent buses lead; the others start as a hairline.
-const LEAD = [[9, 1.5], [11, 2.4], [13, 3.9], [15, 5.6], [17, 9]], REST = [[9, 0.5], [11, 0.8], [13, 2.0], [15, 4.2], [17, 7]], WATER = [[9, 1], [12, 1.8], [17, 2.4]];
-const SIZE = { link1: 1.15, link2: 1.15, linkT: 1.05, sounder: 0.9, streetcar: 0.95, monorail: 0.8, rapidride: 1.05, swiftOR: 1, swiftBL: 1, swiftGN: 1, frequent: 0.95 };
+const LEAD = [[9, 1.5], [11, 2.4], [13, 3.9], [15, 5.6], [17, 9]], REST = [[9, 0.5], [11, 0.8], [13, 2.0], [15, 4.2], [17, 7]], WATER = [[9, 1.2], [12, 2.1], [17, 3.4]];
+const SIZE = { link1: 1.15, link2: 1.15, linkT: 1.05, sounder: 0.9, streetcar: 0.95, monorail: 0.95, rapidride: 1.05, swiftOR: 1, swiftBL: 1, swiftGN: 1, frequent: 0.95 };
 const at = (table, z) => { let i = 1; while (i < table.length - 1 && table[i][0] < z) i++; const [a, b] = [table[i - 1], table[i]], t = Math.min(1, Math.max(0, (z - a[0]) / (b[0] - a[0]))); return a[1] + (b[1] - a[1]) * t; };
 let BOLD = 1; /** Thicker lines for whoever wants them: every width times this. */ export const bold = (k) => { BOLD = k; };
 export const width = (kind, z, lines = 1) => BOLD * (['ferry', 'wsf', 'watertaxi'].includes(kind) ? at(WATER, z) : at(SIZE[kind] ? LEAD : REST, z) * (SIZE[kind] || 1)) * (1 + Math.min(0.7, Math.log2(Math.max(1, lines)) * 0.22));

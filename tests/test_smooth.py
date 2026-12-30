@@ -3,7 +3,7 @@ import unittest
 
 try:
     import numpy as np, shapely
-    from maker.smooth import measure, smooth, steps
+    from maker.smooth import measure, smooth, steps, unhook
 except ImportError: np = None
 
 SAME = lambda x, y: (x, y)
@@ -42,6 +42,15 @@ class Smooth(unittest.TestCase):
     def test_a_freeway_runs_straight_past_a_ramp_and_the_ramp_follows(self):
         lines = [([(0, 0), (400, 0), (430, 16)], [0]), ([(430, 16), (900, 16)], [0]), ([(430, 16), (520, 80), (700, 300)], [1])]; roads = [road((0, y), (900, y), one=True) for y in (0, 16)] + [road((430, 16), (520, 80), (700, 300), one=True)]
         (a, b, c), _ = run(lines, roads); self.assertEqual(left(a, b), []); self.assertEqual(list(a[-1]), list(b[0])); self.assertEqual(list(a[-1]), list(c[0])); self.assertEqual(list(c[-1]), [700, 300])
+
+
+@unittest.skipUnless(np, "needs numpy and shapely")
+class Hooks(unittest.TestCase):
+    at = staticmethod(lambda *p: [[round(-122.3 + x / 74979, 7), round(47.6 + y / 111195, 7)] for x, y in p])
+    def test_a_few_meters_past_a_corner_and_back_go(self): self.assertEqual(unhook(self.at((0, 0), (100, 0), (107, 0), (100, 0), (100, 80))), self.at((0, 0), (100, 0), (100, 80)))
+    def test_the_way_into_a_terminal_and_out_stays(self): p = self.at((0, 0), (100, 0), (100, 60), (101, 0), (200, 0)); self.assertEqual(unhook(p), p)
+    def test_an_ordinary_corner_stays(self): p = self.at((0, 0), (100, 0), (100, 9), (190, 9)); self.assertEqual(unhook(p), p)
+    def test_a_street_that_is_only_in_and_out_keeps_its_middle(self): p = self.at((0, 0), (17, 0), (0, 0)); self.assertEqual(unhook(p), p)
 
 
 if __name__ == "__main__": unittest.main()
