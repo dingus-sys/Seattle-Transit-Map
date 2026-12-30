@@ -50,6 +50,11 @@ def contrast(a, b):
 
 
 class DarkContrast(unittest.TestCase):
+    def test_swift_badge_text_is_white(self):
+        with open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8") as f:
+            app_js = f.read()
+        self.assertIn('r && r.cat === "swift" ? "#ffffff"', app_js)
+
     def test_light_only_text_reads_on_the_dark_panel(self):
         # A hard-coded text colour with no dark rule shows as-is on the dark panel (#15171c).
         # Dec 17: the timetable's stop, change and notice alerts were 1.6-2.9:1 there.

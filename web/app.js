@@ -394,7 +394,7 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   // "1 stop", "2 stops": every count in a sentence goes through this
   const nWord = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  const tagText = (r, th = theme) => (r && r.cat === "link" && r.label === "T" ? "#231f20" : r && r.cat === "streetcar" && th === "light" ? "#ffffff" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
+  const tagText = (r, th = theme) => (r && r.cat === "swift" ? "#ffffff" : r && r.cat === "link" && r.label === "T" ? "#231f20" : r && r.cat === "streetcar" && th === "light" ? "#ffffff" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
   const isRound = (r) => !!r && (r.cat === "link" || r.cat === "streetcar");
