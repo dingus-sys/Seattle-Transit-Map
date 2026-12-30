@@ -394,14 +394,15 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   // "1 stop", "2 stops": every count in a sentence goes through this
   const nWord = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  const tagText = (r, th = theme) => (r && r.cat === "swift" ? "#ffffff" : r && r.cat === "link" && r.label === "T" ? "#231f20" : r && r.cat === "streetcar" && th === "light" ? "#ffffff" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
+  const tagText = (r, th = theme) => (r && r.cat === "swift" ? "#ffffff" : r && r.cat === "link" && r.label === "T" ? "#231f20" : r && r.cat === "streetcar" ? "#ffffff" : lum(tagColor(r, th)) > 0.206 ? "#1d1d1f" : "#ffffff");
   // The Seattle Streetcar's tag is a round badge with a streetcar drawn in it (Nicholas, Dec 12: its
   // "SLU" and "FH" made a circle too big); the line's name sits beside it, as for Link's 1 and 2.
   const isRound = (r) => !!r && (r.cat === "link" || r.cat === "streetcar");
   const isIconTag = (r) => !!r && r.cat === "streetcar";
   // the streetcar seen from the front (body with its window and two lamps cut out, and the rail under it)
   const CAR_PATH = "M8.2 2h7.6a3.7 3.7 0 0 1 3.7 3.7v9.1a3.7 3.7 0 0 1-3.7 3.7H8.2a3.7 3.7 0 0 1-3.7-3.7V5.7A3.7 3.7 0 0 1 8.2 2ZM8.7 5a1.2 1.2 0 0 0-1.2 1.2v3.9a1.2 1.2 0 0 0 1.2 1.2h6.6a1.2 1.2 0 0 0 1.2-1.2V6.2A1.2 1.2 0 0 0 15.3 5ZM8.9 13.4a1.45 1.45 0 1 0 0 2.9a1.45 1.45 0 1 0 0-2.9ZM15.1 13.4a1.45 1.45 0 1 0 0 2.9a1.45 1.45 0 1 0 0-2.9ZM6.6 19.8h10.8a1.1 1.1 0 0 1 0 2.2H6.6a1.1 1.1 0 0 1 0-2.2Z";
-  const carSVG = () => `<svg class="bt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CAR_PATH}"/></svg>`;
+  const CAR_TOP_PATH = "M12 2V0.8M9.2 0.8h5.6";
+  const carSVG = () => `<svg class="bt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CAR_PATH}"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="${CAR_TOP_PATH}"/></svg>`;
   const shortLabel = (r) => {
     if (r.cat === "watertaxi") return /Vashon/.test(r.short) ? "Vashon Water Taxi" : "Water Taxi";
     if (r.cat === "ferry") {
@@ -912,7 +913,7 @@
   const VEH_LABEL_OFFX = ["interpolate", ["linear"], ["zoom"], 9, ["literal", [0.69, 0]], 11, ["literal", [0.77, 0]], 12.5, ["literal", [0.9, 0]],
     14, ["literal", [1.07, 0]], 15.5, ["literal", [1.22, 0]], 18, ["literal", [1.33, 0]]];
   // what a vehicle is, for its badge
-  const vehKind = (r) => (["link", "sounder", "amtrak"].includes(r.cat) ? "rail" : ["streetcar", "monorail"].includes(r.cat) ? "tram"
+  const vehKind = (r) => (["link", "sounder", "amtrak"].includes(r.cat) ? "rail" : r.cat === "streetcar" ? "streetcar" : r.cat === "monorail" ? "monorail"
     : ["ferry", "watertaxi"].includes(r.cat) ? "boat" : "bus");
   // ---------------------------------------------------------------- places and highway signs
   // So you can find your way: parks, schools and colleges, museums, the zoo, hospitals, stadiums
@@ -2039,9 +2040,12 @@
     }
     // the streetcar drawn white inside its circle, d across, centred at (cx, cy)
     const car = new Path2D(CAR_PATH);
+    const carTop = new Path2D(CAR_TOP_PATH);
     const drawCar = (cx, cy, d, fg) => {
       ctx.save(); ctx.translate(cx - d / 2, cy - d / 2); ctx.scale(d / 24, d / 24);
-      ctx.fillStyle = fg; ctx.fill(car, "evenodd"); ctx.restore();
+      ctx.fillStyle = fg; ctx.fill(car, "evenodd");
+      ctx.strokeStyle = fg; ctx.lineWidth = 1.4; ctx.lineCap = "round"; ctx.stroke(carTop);
+      ctx.restore();
     };
     // Route tags remain upright for legibility.  On a north/south road their
     // pills stack in the direction of the road instead of becoming one long
@@ -4461,6 +4465,18 @@
       dot(-0.27, 0.24, 0.085); fillC(); dot(0.27, 0.24, 0.085); fillC();
       line([[-0.3, 0.5], [-0.52, 0.88]], 0.13); line([[0.3, 0.5], [0.52, 0.88]], 0.13);
       if (mode === "tram") { line([[-0.28, -0.62], [0, -0.94], [0.28, -0.62]], 0.11); line([[-0.2, -0.94], [0.2, -0.94]], 0.11); }
+    } else if (mode === "streetcar") {
+      rr(-0.62, -0.68, 1.24, 1.42, 0.22); fillW();
+      rr(-0.46, -0.48, 0.92, 0.5, 0.08); fillC();
+      dot(-0.34, 0.28, 0.1); fillC(); dot(0.34, 0.28, 0.1); fillC();
+      line([[-0.32, 0.54], [-0.52, 0.88]], 0.12); line([[0.32, 0.54], [0.52, 0.88]], 0.12);
+      line([[-0.28, -0.68], [0, -0.98], [0.28, -0.68]], 0.11);
+      line([[-0.18, -0.98], [0.18, -0.98]], 0.11);
+    } else if (mode === "monorail") {
+      rr(-0.66, -0.72, 1.32, 1.42, 0.48); fillW();
+      rr(-0.48, -0.5, 0.96, 0.54, 0.24); fillC();
+      rr(-0.44, 0.18, 0.88, 0.22, 0.11); fillC();
+      rr(-0.3, 0.48, 0.18, 0.22, 0.06); fillC(); rr(0.12, 0.48, 0.18, 0.22, 0.06); fillC();
     } else { // boat
       ctx.beginPath(); ctx.moveTo(-0.9, 0.02); ctx.lineTo(0.9, 0.02); ctx.lineTo(0.62, 0.5); ctx.lineTo(-0.62, 0.5); ctx.closePath(); fillW();
       rr(-0.52, -0.4, 0.94, 0.46, 0.08); fillW();
@@ -4491,7 +4507,7 @@
   // the vehicle symbol for each service type in the key (none for on-demand areas)
   function keySymbol(key) {
     const P = LINE[theme];
-    const m = { link: ["rail", P.link1], rail: ["rail", P.sounder], streetcar: ["tram", P.streetcar], monorail: ["tram", P.monorail],
+    const m = { link: ["rail", P.link1], rail: ["rail", P.sounder], streetcar: ["streetcar", P.streetcar], monorail: ["monorail", P.monorail],
       rapid: ["bus", P.rapidride], frequent: ["bus", P.frequent], local: ["bus", P.local], peak: ["bus", P.peak], water: ["boat", P.wsf] }[key];
     if (!m) return "";
     const url = vehSymbolURL(m[1], m[0]);
